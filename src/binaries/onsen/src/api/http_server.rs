@@ -22,14 +22,13 @@ use apistos::info::{Contact, License};
 use apistos::paths::ExternalDocumentation;
 use apistos::spec::Spec;
 use std::net::TcpListener;
-use std::path::PathBuf;
 
 use ainari_api::auth_middleware::*;
 use ainari_api::cors_middleware::cors_middleware;
 use ainari_api::endpoints::get_version_v1_0::GIT_VERSION;
 
-use crate::api::http_endpoints::StorageLocation;
 use crate::config;
+use crate::core::backend::Backend;
 
 use super::routes::v1alpha::v1alpha_routes;
 
@@ -41,10 +40,14 @@ use super::routes::v1alpha::v1alpha_routes;
 /// of a user, which is verified with the keys of miko, and the internal endpoints also the internal
 /// API-key.
 ///
+/// # Arguments
+///
+/// * `backend` - Storage-backend, where the files are stored
+///
 /// # Returns
 ///
 /// `Ok(())` after the server was stopped, or the error, which made the server fail to start.
-pub async fn run_server() -> std::io::Result<()> {
+pub async fn run_server(backend: Backend) -> std::io::Result<()> {
     log::debug!("initialize server");
 
     // get server-address from config
@@ -74,8 +77,7 @@ pub async fn run_server() -> std::io::Result<()> {
     // synced in the background
     api_validation_config.start_token_verifier();
 
-    let storage = StorageLocation(PathBuf::from(&config::CONFIG.storage.location));
-    create_server(public, internal, api_validation_config, storage)?.await
+    create_server(public, internal, api_validation_config, backend)?.await
 }
 
 /// Creates the http-server of the onsen on already bound sockets.
@@ -85,7 +87,7 @@ pub async fn run_server() -> std::io::Result<()> {
 /// * `public` - Socket of the public address
 /// * `internal` - Socket of the internal address
 /// * `api_validation_config` - Settings of the authorization of the requests
-/// * `storage` - Storage-location, where the files are stored
+/// * `backend` - Storage-backend, where the files are stored
 ///
 /// # Returns
 ///
@@ -95,8 +97,10 @@ pub fn create_server(
     public: TcpListener,
     internal: TcpListener,
     api_validation_config: ApiValidationConfig,
-    storage: StorageLocation,
+    backend: Backend,
 ) -> std::io::Result<Server> {
+    let backend = web::Data::new(backend);
+
     // init server with openapi-docu-generator
     let server = HttpServer::new(move || {
         let spec = Spec {
@@ -125,7 +129,7 @@ pub fn create_server(
         App::new()
             .document(spec)
             .app_data(web::Data::new(api_validation_config.clone())) // provide validation configs to the middleware
-            .app_data(web::Data::new(storage.clone()))
+            .app_data(backend.clone())
             .wrap(from_fn(authorization_middleware))
             .wrap(from_fn(cors_middleware))
             .wrap(Logger::default())
@@ -142,12 +146,15 @@ pub fn create_server(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::LocalStorage;
+    use crate::core::backend::local::LocalBackend;
     use ainari_api::testing::FakeMiko;
     use ainari_clients::storage::*;
     use ainari_common::config::{Api, MikoEndpoint};
     use ainari_common::constants::CHUNK_SIZE;
     use ainari_common::error::AinariError;
     use ainari_common::secret::Secret;
+    use std::path::PathBuf;
     use uuid::Uuid;
 
     /// Onsen on free local ports with a temporary storage-location, which is deleted at the end
@@ -201,9 +208,12 @@ mod tests {
         }
 
         let storage = std::env::temp_dir().join(format!("onsen_test_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&storage).unwrap();
-        let server =
-            create_server(public, internal, config, StorageLocation(storage.clone())).unwrap();
+        let backend = LocalBackend::new(&LocalStorage {
+            location: storage.to_string_lossy().to_string(),
+        })
+        .await
+        .unwrap();
+        let server = create_server(public, internal, config, Backend::Local(backend)).unwrap();
         actix_rt::spawn(server);
 
         TestOnsen {
