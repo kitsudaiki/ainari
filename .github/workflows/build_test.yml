@@ -138,6 +138,53 @@ jobs:
 
 
 
+  commit-signature-check:
+    name: "Check sign-off and signature of commits"
+    runs-on: ubuntu-24.04
+    steps:
+      -
+        name: checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # the whole history is required to compare the branch with develop
+          fetch-depth: 0
+      -
+        name: Check commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          if [[ "${GITHUB_REF}" != refs/heads/develop && "${GITHUB_REF}" != refs/tags/* ]]; then
+            # all commits of the branch, which are not already part of develop
+            range="origin/develop..${GITHUB_SHA}"
+          elif [[ -n "${BEFORE_SHA}" && ! "${BEFORE_SHA}" =~ ^0+$ ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            # all commits of the push
+            range="${BEFORE_SHA}..${GITHUB_SHA}"
+          else
+            range="-1 ${GITHUB_SHA}"
+          fi
+          echo "Checked commit-range: ${range}"
+
+          failed=0
+          # merge-commits are created by GitHub and have no sign-off
+          for sha in $(git rev-list --no-merges ${range}); do
+            subject="$(git log -1 --format='%h %s' "${sha}")"
+            # -s: the commit must contain a 'Signed-off-by'-trailer
+            if [ -z "$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "${sha}")" ]; then
+              echo "::error::Commit is not signed-off (git commit -s): ${subject}"
+              failed=1
+            fi
+            # -S: the signature is verified by GitHub against the keys of the author's account
+            verified="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${sha}" --jq '.commit.verification.verified')"
+            if [ "${verified}" != "true" ]; then
+              echo "::error::Commit has no verified signature (git commit -S): ${subject}"
+              failed=1
+            fi
+          done
+          exit ${failed}
+
+
+
   detect-sectets:
     name: "Detect secrets"
     runs-on: ubuntu-24.04
@@ -243,7 +290,7 @@ jobs:
 
   build_python_package:
     name: "Build SDK python-package"
-    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
     runs-on: ubuntu-24.04
     env:
       FORCE_COLOR: 1
@@ -292,7 +339,7 @@ jobs:
 
   build_ainarictl:
     name: "Compile CLI"
-    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
     runs-on: ubuntu-24.04
     env:
       FORCE_COLOR: 1
@@ -342,7 +389,7 @@ jobs:
 
   cargo_tests:
     name: "Cargo Test"
-    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
     runs-on: ubuntu-24.04
     services:
       # database for the second test-run of the components, which also support mysql
@@ -445,7 +492,7 @@ jobs:
 
   operator_tests:
     name: "Go Test Operator"
-    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
