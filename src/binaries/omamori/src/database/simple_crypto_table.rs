@@ -76,7 +76,7 @@ pub fn add_new_simple_crypto_data(uuid: &Uuid, encrypted_secret: &str) -> QueryR
 ///
 /// A QueryResult indicating the number of rows affected by the insert operation
 pub fn add_secret(secret: SimpleCryptoEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::simple_crypto::dsl::*;
     diesel::insert_into(simple_crypto)
         .values(secret)
@@ -100,7 +100,7 @@ pub fn put_simple_crypto_data(uuid: &Uuid, encrypted_payload: &str) -> QueryResu
         encrypted_secret: encrypted_payload.to_owned(),
     };
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::simple_crypto::dsl::*;
     conn.transaction(|conn| {
         diesel::delete(simple_crypto.filter(secret_uuid.eq(uuid.to_string()))).execute(conn)?;
@@ -120,7 +120,7 @@ pub fn put_simple_crypto_data(uuid: &Uuid, encrypted_payload: &str) -> QueryResu
 ///
 /// A Result containing the SimpleCryptoEntry if found, or a DbError if not found or if an error occurs
 pub fn get_secret(uuid: &Uuid) -> Result<SimpleCryptoEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::simple_crypto::dsl::*;
 
     let query = simple_crypto
@@ -172,7 +172,7 @@ pub fn clone_simple_crypto_data(source_uuid: &Uuid, new_uuid: &Uuid) -> Result<(
 /// A QueryResult containing a vector of all SimpleCryptoEntry objects in the table
 #[cfg(test)]
 pub fn list_simple_crypto() -> QueryResult<Vec<SimpleCryptoEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::simple_crypto::dsl::*;
     simple_crypto.load::<SimpleCryptoEntry>(&mut *conn)
 }
@@ -191,7 +191,7 @@ pub fn list_simple_crypto() -> QueryResult<Vec<SimpleCryptoEntry>> {
 pub fn delete_secret(uuid: &Uuid) -> Result<(), enums::DbError> {
     get_secret(uuid)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::simple_crypto::dsl::*;
     match diesel::delete(simple_crypto.filter(secret_uuid.eq(uuid.to_string()))).execute(&mut *conn)
     {

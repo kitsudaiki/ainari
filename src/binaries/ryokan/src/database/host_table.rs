@@ -121,7 +121,7 @@ pub fn add_new_host(
 ///
 /// * `QueryResult<usize>` - The number of rows affected by the insert operation
 pub fn add_host(host: HostEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     diesel::insert_into(hosts).values(host).execute(&mut *conn)
 }
@@ -143,7 +143,7 @@ pub fn get_host_by_address(
     host_address: &String,
     _: &UserContext,
 ) -> Result<HostEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts
@@ -177,7 +177,7 @@ pub fn get_host_by_address(
 ///
 /// * `Result<HostEntry, enums::DbError>` - The requested host or an error
 pub fn get_host(host_uuid: &Uuid, _: &UserContext) -> Result<HostEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts.filter(uuid.eq(host_uuid.to_string())).into_boxed();
@@ -205,7 +205,7 @@ pub fn get_host(host_uuid: &Uuid, _: &UserContext) -> Result<HostEntry, enums::D
 ///
 /// * `QueryResult<Vec<HostEntry>>` - A vector of all hosts
 pub fn list_hosts(_: &UserContext) -> QueryResult<Vec<HostEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts.into_boxed();
@@ -242,7 +242,7 @@ pub fn mark_as_backup_target(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let host = *host_uuid;
@@ -347,7 +347,7 @@ pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), 
 
     get_host(host_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -368,7 +368,7 @@ pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), 
 /// * `Result<(), enums::DbError>` - Ok if successful, or an error
 #[allow(dead_code)]
 pub fn delete_all_host() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::delete(hosts).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -388,7 +388,7 @@ mod tests {
 
     fn hard_delete_host(host_uuid: &Uuid) {
         use self::hosts::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn);
     }
 
@@ -653,7 +653,7 @@ mod tests {
 
     fn hard_delete_images_on(address: &str) {
         use crate::database::image_table::images::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(images.filter(onsen_address.eq(address))).execute(&mut *conn);
     }
 
@@ -736,7 +736,7 @@ mod tests {
             Ok(true)
         ));
         {
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             assert!(is_backup_target_host(&mut conn, &host.uuid).unwrap());
             assert!(!is_backup_target_host(&mut conn, &Uuid::new_v4()).unwrap());
         }
@@ -767,7 +767,7 @@ mod tests {
             mark_as_backup_target(&host.uuid, false, &context),
             Ok(true)
         ));
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         assert!(!is_backup_target_host(&mut conn, &host.uuid).unwrap());
         {
             use crate::database::backup_table::backups::dsl::*;
@@ -790,7 +790,7 @@ mod tests {
         ));
 
         {
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             assert!(is_backup_target_address(&mut conn, &host.address).unwrap());
             assert!(!is_backup_target_address(&mut conn, "http://unknown:10426").unwrap());
         }
@@ -798,7 +798,7 @@ mod tests {
         // adding an image on a backup-target is a hard error, even if the host was selected
         // before it was marked
         assert!(add_test_image(&host.address).is_err());
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         assert_eq!(
             image_table::count_images_on_onsen(&mut conn, &host.address).unwrap(),
             0
@@ -807,7 +807,7 @@ mod tests {
 
         // a deleted host is no backup-target anymore
         assert!(delete_host_admin(&host.uuid, &context).is_ok());
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         assert!(!is_backup_target_address(&mut conn, &host.address).unwrap());
         drop(conn);
 

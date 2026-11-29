@@ -42,7 +42,10 @@ pub async fn authorization_middleware(
     let uri = req.uri();
     let api_validation_config = req
         .app_data::<web::Data<ApiValidationConfig>>()
-        .expect("Api-validation-config missing!");
+        .ok_or_else(|| {
+            log::error!("Api-validation-config missing!");
+            actix_web::Error::from(ErrorResponse::InternalError("Internal Error".to_string()))
+        })?;
 
     log::debug!("call uri: '{uri}' for method: '{}'", *req.method());
 

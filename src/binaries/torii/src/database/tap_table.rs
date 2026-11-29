@@ -22,6 +22,7 @@ use crate::database::db_handle;
 use ainari_api_structs::network_interface_structs::TapReq;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the taps table
 table! {
@@ -118,7 +119,7 @@ pub fn set_tap(req: &TapReq, context: &UserContext) -> QueryResult<usize> {
         updated_by: context.user_id.clone(),
     };
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     conn.transaction(|conn| {
         use self::taps::dsl::*;
         diesel::delete(taps.filter(tap_name.eq(req.tap_name.clone()))).execute(conn)?;
@@ -134,7 +135,7 @@ pub fn set_tap(req: &TapReq, context: &UserContext) -> QueryResult<usize> {
 /// # Returns
 /// * `QueryResult<Option<TapEntry>>` with the registration, or `None` if the device has none
 pub fn get_tap(name: &str) -> QueryResult<Option<TapEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::taps::dsl::*;
 
     taps.filter(tap_name.eq(name))
@@ -148,7 +149,7 @@ pub fn get_tap(name: &str) -> QueryResult<Option<TapEntry>> {
 /// # Returns
 /// * `QueryResult<Vec<TapEntry>>` containing all active TAP devices
 pub fn list_taps() -> QueryResult<Vec<TapEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::taps::dsl::*;
 
     let mut entries = taps.select(TapEntry::as_select()).load(&mut *conn)?;
@@ -164,7 +165,7 @@ mod tests {
 
     fn hard_delete_tap(name: &str) {
         use self::taps::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ = diesel::delete(taps.filter(tap_name.eq(name))).execute(&mut *conn);
     }
 

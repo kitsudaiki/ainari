@@ -54,7 +54,7 @@ pub struct MlsGroupEntry {
 /// # Returns
 /// The state, or `None` if the network has no group
 pub fn get_group(group_vni: u32) -> QueryResult<Option<MlsGroupEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_groups::dsl::*;
     mls_groups
         .filter(vni.eq(group_vni as i32))
@@ -68,7 +68,7 @@ pub fn get_group(group_vni: u32) -> QueryResult<Option<MlsGroupEntry>> {
 /// # Returns
 /// The tenants
 pub fn list_group_vnis() -> QueryResult<Vec<u32>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_groups::dsl::*;
     let vnis: Vec<i32> = mls_groups.select(vni).load(&mut *conn)?;
     Ok(vnis.into_iter().map(|it| it as u32).collect())
@@ -82,7 +82,7 @@ pub fn list_group_vnis() -> QueryResult<Vec<u32>> {
 /// # Returns
 /// `Ok(())` once the state is stored
 pub fn save_group(entry: MlsGroupEntry) -> QueryResult<()> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     conn.transaction(|conn| {
         use self::mls_groups::dsl::*;
         diesel::delete(mls_groups.filter(vni.eq(entry.vni as i32))).execute(conn)?;
@@ -101,7 +101,7 @@ pub fn save_group(entry: MlsGroupEntry) -> QueryResult<()> {
 /// # Returns
 /// The number of removed groups
 pub fn delete_group(group_vni: u32) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_groups::dsl::*;
     diesel::delete(mls_groups.filter(vni.eq(group_vni as i32))).execute(&mut *conn)
 }

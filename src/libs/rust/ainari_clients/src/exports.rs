@@ -46,7 +46,7 @@ pub async fn export_project(
     insecure_client: bool,
 ) -> Result<MikoProjectExport, AinariError> {
     let address = miko_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/export/internal");
 
     let response = client
@@ -80,7 +80,7 @@ pub async fn export_project_images(
     insecure_client: bool,
 ) -> Result<RyokanProjectExport, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/export/internal");
 
     let response = client
@@ -115,7 +115,7 @@ pub async fn export_project_networks(
     insecure_client: bool,
 ) -> Result<HanamiProjectExport, AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/export/internal");
 
     let response = client
@@ -156,7 +156,7 @@ pub async fn export_project_secrets(
     insecure_client: bool,
 ) -> Result<OmamoriProjectExport, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/export/internal");
 
     let body = OmamoriProjectExportReq {
@@ -194,7 +194,7 @@ pub async fn export_virtual_machine(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<SakuraVirtualMachineExport, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url =
         format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/export/internal");
 

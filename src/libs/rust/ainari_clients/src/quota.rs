@@ -43,7 +43,7 @@ pub async fn get_quota(
     insecure_client: bool,
 ) -> Result<QuotaResp, AinariError> {
     let address = miko_endpoint.address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/quota");
 
     let response = client

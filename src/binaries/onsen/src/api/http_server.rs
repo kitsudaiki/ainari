@@ -427,7 +427,7 @@ mod tests {
     #[actix_rt::test]
     async fn test_openapi_spec() {
         let onsen = start_onsen();
-        let client = ainari_clients::prepare_client(&onsen.public_address, false);
+        let client = ainari_clients::prepare_client(&onsen.public_address, false).unwrap();
         let mut response = client
             .get(format!("{}/openapi.json", onsen.public_address))
             .send()

@@ -628,7 +628,7 @@ mod tests {
         payload.expires_at = 100;
         let adds = vec![MlsOperationAdd {
             client_id: "10.0.0.3".to_string(),
-            grant: MlsGrant::sign(&payload, &grant_key()),
+            grant: MlsGrant::sign(&payload, &grant_key()).unwrap(),
         }];
 
         let claim = |_: String, _: String| async { panic!("no key-package is claimed") };

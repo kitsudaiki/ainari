@@ -138,7 +138,7 @@ pub async fn remove_migrated_virtual_machine(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!(
         "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/internal"
     );
@@ -173,7 +173,7 @@ pub async fn get_migration_description(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<MigrationDescriptionResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!(
         "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/internal"
     );
@@ -216,7 +216,7 @@ pub async fn download_migration_file<W: Write>(
     sink: &mut W,
     insecure_client: bool,
 ) -> Result<u64, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!(
         "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/file/{file}/internal"
     );
@@ -286,7 +286,7 @@ async fn post_task<T: Serialize>(
     body: Option<&T>,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(&url, insecure_client);
+    let client = prepare_client(&url, insecure_client)?;
     let request = client
         .post(url)
         .insert_header(("Authorization", format!("Bearer {token}")))

@@ -911,7 +911,7 @@ mod tests {
 
     fn add_meta_virtual_machine(project: &str) -> Uuid {
         let vm_uuid = Uuid::new_v4();
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use crate::database::meta_virtual_machine_table::meta_virtual_machines::dsl::*;
         diesel::insert_into(meta_virtual_machines)
             .values(MetaVirtualMachineEntry {
@@ -963,7 +963,7 @@ mod tests {
         assert!(check_predefined_uuid(&own, &context).is_ok());
         assert!(!meta_virtual_machine_table::meta_virtual_machine_exists(&own).unwrap());
 
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use crate::database::meta_virtual_machine_table::meta_virtual_machines::dsl::*;
         let _ = diesel::delete(meta_virtual_machines.filter(uuid.eq(foreign.to_string())))
             .execute(&mut *conn);

@@ -41,7 +41,7 @@ pub async fn get_mls_identity(
     insecure_client: bool,
 ) -> Result<MlsIdentityResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_crypto/mls/identity/internal");
 
     let response = client
@@ -74,7 +74,7 @@ pub async fn get_mls_status(
     insecure_client: bool,
 ) -> Result<MlsStatusResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_crypto/mls/status/internal");
 
     let response = client

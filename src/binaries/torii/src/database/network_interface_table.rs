@@ -21,6 +21,7 @@ use crate::database::db_handle;
 use ainari_api_structs::network_interface_structs::IfaceConfigReq;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the network_interfaces table
 table! {
@@ -121,7 +122,7 @@ pub fn set_network_interface(req: &IfaceConfigReq, context: &UserContext) -> Que
         updated_by: context.user_id.clone(),
     };
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     conn.transaction(|conn| {
         use self::network_interfaces::dsl::*;
         diesel::delete(network_interfaces.filter(iface_name.eq(req.iface_name.clone())))
@@ -137,7 +138,7 @@ pub fn set_network_interface(req: &IfaceConfigReq, context: &UserContext) -> Que
 /// # Returns
 /// * `QueryResult<Vec<NetworkInterfaceEntry>>` containing all active interface configurations
 pub fn list_network_interfaces() -> QueryResult<Vec<NetworkInterfaceEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::network_interfaces::dsl::*;
 
     let mut entries = network_interfaces
@@ -155,7 +156,7 @@ mod tests {
 
     fn hard_delete_interface(name: &str) {
         use self::network_interfaces::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ = diesel::delete(network_interfaces.filter(iface_name.eq(name))).execute(&mut *conn);
     }
 

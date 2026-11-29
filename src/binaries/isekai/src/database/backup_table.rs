@@ -207,7 +207,7 @@ pub fn add_imported_backup(
 ///
 /// True, if the backup exists
 pub fn is_known(backup_uuid: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     backups
@@ -237,7 +237,7 @@ pub fn ainari_version() -> String {
 ///
 /// A QueryResult indicating the number of rows affected
 pub fn add_backup(entry: BackupEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
     diesel::insert_into(backups)
         .values(entry)
@@ -260,7 +260,7 @@ pub fn get_backup(
     backup_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<BackupEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     let mut query = backups
@@ -298,7 +298,7 @@ pub fn list_backups(
     context: &UserContext,
     filter_project_id: Option<&str>,
 ) -> QueryResult<Vec<BackupEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     let mut query = backups.into_boxed();
@@ -330,7 +330,7 @@ pub fn update_backup_state(
     backup_uuid: &Uuid,
     new_state: BackupStatus,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     match diesel::update(backups.filter(uuid.eq(backup_uuid.to_string())))
@@ -368,7 +368,7 @@ pub fn change_backup_state(
     expected: BackupStatus,
     new_state: BackupStatus,
 ) -> Result<bool, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     match diesel::update(
@@ -402,7 +402,7 @@ pub fn change_backup_state(
 ///
 /// Ok, if the secret was added, `NotFound`, if the backup doesn't exist
 pub fn add_backup_secret(backup_uuid: &Uuid, secret_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
@@ -438,7 +438,7 @@ pub fn add_backup_secret(backup_uuid: &Uuid, secret_uuid: &Uuid) -> Result<(), e
 ///
 /// Ok, if the secret is not part of the backup anymore, `NotFound`, if the backup doesn't exist
 pub fn remove_backup_secret(backup_uuid: &Uuid, secret_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
@@ -473,7 +473,7 @@ pub fn remove_backup_secret(backup_uuid: &Uuid, secret_uuid: &Uuid) -> Result<()
 ///
 /// Ok, if the backup was deleted, `NotFound`, if it doesn't exist
 pub fn delete_backup(backup_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     match diesel::delete(backups.filter(uuid.eq(backup_uuid.to_string()))).execute(&mut *conn) {
@@ -494,7 +494,7 @@ pub fn delete_backup(backup_uuid: &Uuid) -> Result<(), enums::DbError> {
 ///
 /// The number of backups, which were marked as failed
 pub fn fail_unfinished_backups() -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::backups::dsl::*;
 
     diesel::update(backups.filter(backup_state.eq(BackupStatus::Creating.to_string())))
@@ -513,7 +513,7 @@ mod tests {
 
     fn hard_delete_backup(backup_uuid: &Uuid) {
         use self::backups::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ =
             diesel::delete(backups.filter(uuid.eq(backup_uuid.to_string()))).execute(&mut *conn);
     }

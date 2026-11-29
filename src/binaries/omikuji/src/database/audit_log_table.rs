@@ -118,7 +118,7 @@ pub fn add_new_audit_log(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_audit_log(entry: AuditLogEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::audit_logs::dsl::*;
     diesel::insert_into(audit_logs)
         .values(entry)
@@ -136,7 +136,7 @@ pub fn add_audit_log(entry: AuditLogEntry) -> QueryResult<usize> {
 /// # Returns
 /// A Result containing the AuditLogEntry if found, or a DbError if not found or an error occurs
 pub fn get_audit_log(audit_log_uuid: &Uuid) -> Result<AuditLogEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::audit_logs::dsl::*;
 
     match audit_logs
@@ -171,7 +171,7 @@ pub fn list_audit_logs(
     host_filter: Option<&str>,
     max_entries: i64,
 ) -> QueryResult<Vec<AuditLogEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::audit_logs::dsl::*;
 
     let mut query = audit_logs.into_boxed();
@@ -202,7 +202,7 @@ mod tests {
 
     fn hard_delete_audit_log(audit_log_uuid: &Uuid) {
         use self::audit_logs::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(audit_logs.filter(uuid.eq(audit_log_uuid.to_string())))
             .execute(&mut *conn);
     }

@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pushed into the error-log, but the user is never alloed to see them
 - fixed backup conflict while create project-backup for multiple VMs of the same 
   project within the same host
+- removed `unwrap()`, `expect()` and `panic!` from the non-test code, so errors are returned or
+  logged instead of aborting the whole process. Poisoned locks are recovered.
+- sakura crashed on hosts with less than three cpu-threads, because no worker-thread was created
 
 ### Removed
 

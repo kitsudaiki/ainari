@@ -59,7 +59,7 @@ pub async fn register_sakura_host(
     insecure_client: bool,
 ) -> Result<SakuraHostResp, AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/host/internal");
 
     let body = SakuraHostCreateReq {
@@ -73,7 +73,8 @@ pub async fn register_sakura_host(
         disk_space,
     };
 
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
     let response = client
         .post(url)
         .insert_header(("X-Internal-API-Key", internal_api_key.reveal()))
@@ -113,7 +114,7 @@ pub async fn register_onsen_host(
     insecure_client: bool,
 ) -> Result<HostResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/host/internal");
     let empty_default_uuid_list = UuidList::default();
 
@@ -124,7 +125,8 @@ pub async fn register_onsen_host(
         registration_key: Secret::from(registration_key.reveal()),
     };
 
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)

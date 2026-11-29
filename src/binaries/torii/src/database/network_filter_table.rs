@@ -24,6 +24,7 @@ use crate::database::db_handle;
 use ainari_api_structs::network_filter_structs::{FilterDirection, RouteFilterRules};
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 /// Rule-type of an entry of the IP-range include-list of a filter.
 const RULE_TYPE_IP_RANGE: &str = "IP_RANGE";
@@ -137,7 +138,7 @@ pub fn set_filter_rules(
         })
         .collect();
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     conn.transaction(|conn| {
         delete_filter_rules_in(conn, key.vni, key.ip, Some(key.direction), context)?;
         use self::network_filters::dsl::*;
@@ -233,7 +234,7 @@ pub fn move_filter_rules_in(
 /// * `QueryResult<HashMap<FilterKey, RouteFilterRules>>` with every filter, which has a rule
 pub fn list_filter_rules() -> QueryResult<HashMap<FilterKey, RouteFilterRules>> {
     let entries = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         use self::network_filters::dsl::*;
         network_filters
             .select(NetworkFilterEntry::as_select())
@@ -290,7 +291,7 @@ mod tests {
 
     fn hard_delete_filters(filter_vni: u32) {
         use self::network_filters::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ =
             diesel::delete(network_filters.filter(vni.eq(filter_vni as i32))).execute(&mut *conn);
     }
@@ -363,7 +364,7 @@ mod tests {
         // only the given direction is deleted ...
         assert_eq!(
             delete_filter_rules_in(
-                &mut db_handle::DB_CONN.lock().expect("mutex poisoned"),
+                &mut db_handle::DB_CONN.lock_or_recover(),
                 ingress.vni,
                 ingress.ip,
                 Some(FilterDirection::Egress),
@@ -380,7 +381,7 @@ mod tests {
         set_filter_rules(&egress, &rules, &test_context()).unwrap();
         assert_eq!(
             delete_filter_rules_in(
-                &mut db_handle::DB_CONN.lock().expect("mutex poisoned"),
+                &mut db_handle::DB_CONN.lock_or_recover(),
                 ingress.vni,
                 ingress.ip,
                 None,
@@ -426,7 +427,7 @@ mod tests {
 
         assert_eq!(
             move_filter_rules_in(
-                &mut db_handle::DB_CONN.lock().expect("mutex poisoned"),
+                &mut db_handle::DB_CONN.lock_or_recover(),
                 (from.vni, from.ip),
                 (to.vni, to.ip),
                 &test_context()

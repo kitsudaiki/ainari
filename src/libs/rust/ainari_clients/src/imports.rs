@@ -51,7 +51,7 @@ pub async fn import_project(
     insecure_client: bool,
 ) -> Result<MikoProjectImportResp, AinariError> {
     let address = miko_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/import/internal");
 
     let body = MikoProjectImportReq {
@@ -94,7 +94,7 @@ pub async fn import_project_images(
     insecure_client: bool,
 ) -> Result<RyokanProjectImportResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/import/internal");
 
     let response = client
@@ -132,7 +132,7 @@ pub async fn import_project_networks(
     insecure_client: bool,
 ) -> Result<HanamiProjectImportResp, AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/import/internal");
 
     // the packet filters are applied on the torii one after another, which takes its time
@@ -172,7 +172,7 @@ pub async fn import_project_secrets(
     insecure_client: bool,
 ) -> Result<OmamoriProjectImportResp, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/import/internal");
 
     let response = client

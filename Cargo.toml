@@ -80,8 +80,12 @@ panic = "abort"
 # Faster variant of the release-profile for the local docker-compose-setup, which is rebuilt very
 # often. It skips the link-time-optimization and compiles incrementally, so the binaries are a bit
 # bigger and slower, but much faster to build.
+#
+# `lto = "off"` is required, because `lto = false` still runs a thin-LTO over the codegen-units of
+# each crate. Together with the incremental compilation, this can reuse codegen-units, which
+# reference symbols with an outdated hash, so the linking fails with `undefined hidden symbol`.
 [profile.local]
 inherits = "release"
-lto = false
+lto = "off"
 codegen-units = 16
 incremental = true

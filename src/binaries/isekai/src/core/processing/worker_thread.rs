@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -21,6 +22,7 @@ use tokio::task::LocalSet;
 
 use super::job_queue::JobQueue;
 use super::jobs::{Job, process_job};
+use ainari_common::sync::MutexExt;
 
 /// Thread, which processes the jobs of its own queue one after another.
 pub struct WorkerThread {
@@ -51,15 +53,20 @@ impl WorkerThread {
 
             // Build a single-threaded Tokio runtime specifically for this OS thread, because the
             // clients of the other components are not `Send`
-            let rt = Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("Failed to build tokio runtime");
+            let rt = match Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt,
+                Err(e) => {
+                    // without its runtime the worker-thread can not process anything, so its
+                    // tasks would be lost silently
+                    log::error!("Failed to build tokio runtime of the worker-thread: {e}");
+                    process::exit(1);
+                }
+            };
             let local = LocalSet::new();
 
             local.block_on(&rt, async move {
                 while running_clone.load(Ordering::Relaxed) {
-                    let next_job = queue_clone.lock().expect("mutex poisoned").get();
+                    let next_job = queue_clone.lock_or_recover().get();
                     match next_job {
                         Some(job) => process_job(job).await,
                         // Sleep briefly if there are no jobs to process
@@ -95,7 +102,7 @@ impl WorkerThread {
     ///
     /// * `job` - The job to be added to the queue
     pub fn add_job(&mut self, job: Job) {
-        self.queue.lock().expect("mutex poisoned").add(job);
+        self.queue.lock_or_recover().add(job);
     }
 }
 

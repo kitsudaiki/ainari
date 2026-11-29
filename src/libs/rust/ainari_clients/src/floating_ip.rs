@@ -57,7 +57,7 @@ pub async fn create_floating_ip(
     insecure_client: bool,
 ) -> Result<FloatingIpInternalResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/floating_ip/internal");
 
     let body = FloatingIpInternalCreateReq {
@@ -67,7 +67,8 @@ pub async fn create_floating_ip(
         internal_ip: *internal_ip,
         vni,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -106,7 +107,7 @@ pub async fn delete_floating_ip(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/floating_ip/{floating_ip}/internal");
 
     let response = client
@@ -143,7 +144,7 @@ pub async fn delete_floating_ip_in_hanami(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/floating_ip/{floating_ip_uuid}");
 
     let response = client

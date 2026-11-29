@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use diesel_migrations::{EmbeddedMigrations, embed_migrations};
+use std::process;
 
 use ainari_common::config::DatabaseConfig;
 use ainari_common::database::{DbHandle, DbMigrations};
@@ -40,10 +41,9 @@ lazy_static::lazy_static! {
 ///
 /// The handle of the open connection.
 ///
-/// # Panics
-///
-/// Panics, if the config of the database is incomplete, the database can not be opened or the
-/// migrations can not be applied, because the service can not work without its database.
+/// The process is ended, if the config of the database is incomplete, the database can not be
+/// opened or the migrations can not be applied, because the service can not work without its
+/// database.
 fn establish_connection() -> DbHandle {
     let migrations = DbMigrations {
         sqlite: &SQLITE_MIGRATIONS,
@@ -56,5 +56,8 @@ fn establish_connection() -> DbHandle {
         &config::CONFIG.mysql,
     )
     .and_then(|database_config| DbHandle::new(database_config, migrations))
-    .unwrap_or_else(|e| panic!("{e}"))
+    .unwrap_or_else(|e| {
+        log::error!("Failed to open the database: {e}");
+        process::exit(1);
+    })
 }

@@ -53,7 +53,7 @@ pub async fn generate_secret(
     insecure_client: bool,
 ) -> Result<SecretResp, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/secret/generate/internal");
 
     let body = SecretGenerateInternalReq {
@@ -61,7 +61,8 @@ pub async fn generate_secret(
         owned_by: owned_by.to_owned(),
         resource_uuid: *resource_uuid,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -107,7 +108,7 @@ pub async fn clone_secret(
     insecure_client: bool,
 ) -> Result<SecretResp, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/secret/clone/internal");
 
     let body = SecretCloneInternalReq {
@@ -115,7 +116,8 @@ pub async fn clone_secret(
         owned_by: owned_by.to_owned(),
         resource_uuid: *resource_uuid,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -156,7 +158,7 @@ pub async fn get_secret_payload(
     insecure_client: bool,
 ) -> Result<Secret, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/secret/{secret_uuid}/payload");
 
     let response = client
@@ -199,7 +201,7 @@ pub async fn delete_secret(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/secret/{secret_uuid}/internal");
 
     let response = client
@@ -236,7 +238,7 @@ pub async fn delete_user_secret(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/secret/{secret_uuid}");
 
     let response = client

@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::process;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 use tokio::runtime::Builder;
@@ -23,6 +24,7 @@ use ainari_common::error::AinariError;
 
 use super::task_queue::*;
 use super::tasks::*;
+use ainari_common::sync::MutexExt;
 
 /// Represents a worker thread that processes tasks from the worker queue.
 ///
@@ -57,23 +59,30 @@ impl WorkerThread {
             log::info!("Started Worker-Thread.");
 
             // Build a single-threaded Tokio runtime specifically for this OS thread
-            let rt = Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .expect("Failed to build tokio runtime");
+            let rt = match Builder::new_current_thread().enable_all().build() {
+                Ok(rt) => rt,
+                Err(e) => {
+                    // without its runtime the worker-thread can not process anything, so its
+                    // tasks would be lost silently
+                    log::error!("Failed to build tokio runtime of the worker-thread: {e}");
+                    process::exit(1);
+                }
+            };
             let local = LocalSet::new();
 
             // Run the loop inside the async runtime
             local.block_on(&rt, async move {
                 while running_clone.load(Ordering::Relaxed) {
                     // Get a task from the worker queue
-                    let next_task = queue_clone.lock().expect("mutex poisoned").get();
+                    let next_task = queue_clone.lock_or_recover().get();
                     if let Some(task_mutex) = next_task {
                         // The queue handed over its only reference to the task, so the task
                         // can be moved out of its mutex. That way no lock is held across the
                         // await-points of the processing.
                         let mut task = match Arc::try_unwrap(task_mutex) {
-                            Ok(task_mutex) => task_mutex.into_inner().expect("mutex poisoned"),
+                            Ok(task_mutex) => task_mutex
+                                .into_inner()
+                                .unwrap_or_else(PoisonError::into_inner),
                             Err(_) => {
                                 log::error!("Task is still referenced elsewhere, skip processing");
                                 continue;
@@ -139,7 +148,7 @@ impl WorkerThread {
     ///
     /// * `task` - The task to be added to the queue
     pub fn add_task(&mut self, task: Task) {
-        let mut queue_handle = self.queue.lock().expect("mutex poisoned");
+        let mut queue_handle = self.queue.lock_or_recover();
         queue_handle.add(task);
     }
 }

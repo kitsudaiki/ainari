@@ -23,6 +23,7 @@ use ainari_api_structs::floating_ip_structs::FloatingIpInternalCreateReq;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the floating_ips table
 table! {
@@ -120,7 +121,7 @@ pub fn set_floating_ip(
         updated_by: context.user_id.clone(),
     };
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     conn.transaction(|conn| {
         delete_floating_ip_in(conn, &req.floating_ip)?;
         use self::floating_ips::dsl::*;
@@ -135,7 +136,7 @@ pub fn set_floating_ip(
 /// # Returns
 /// * `QueryResult<Vec<FloatingIpEntry>>` containing all active floating IPs
 pub fn list_floating_ips() -> QueryResult<Vec<FloatingIpEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::floating_ips::dsl::*;
 
     let mut entries = floating_ips
@@ -159,7 +160,7 @@ pub fn delete_floating_ip(ip: &Ipv4Addr, context: &UserContext) -> Result<(), en
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     match delete_floating_ip_in(&mut conn, ip) {
         Ok(0) => Err(enums::DbError::NotFound),
         Ok(_) => Ok(()),
@@ -194,7 +195,7 @@ mod tests {
 
     fn hard_delete_floating_ip(ip: &Ipv4Addr) {
         use self::floating_ips::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ =
             diesel::delete(floating_ips.filter(floating_ip.eq(ip.to_string()))).execute(&mut *conn);
     }

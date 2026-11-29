@@ -182,7 +182,7 @@ pub fn create_token(
     // current time in seconds since UNIX epoch
     let current = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .map_err(|e| log::error!("System-time is before the unix-epoch: {e}"))?
         .as_secs();
     // expiration time is current time plus the configured token expiration time
     let expiration = current + token_expire_time;

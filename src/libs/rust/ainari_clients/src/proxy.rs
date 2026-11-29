@@ -48,14 +48,15 @@ pub async fn create_proxy(
     insecure_client: bool,
 ) -> Result<ProxyResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/proxy/internal");
 
     let body = ProxyCreateReq {
         target_address: target_address.to_owned(),
         virtual_machine_uuid: *virtual_machine_uuid,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -91,7 +92,7 @@ pub async fn get_proxy(
     insecure_client: bool,
 ) -> Result<ProxyResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/proxy/{proxy_uuid}");
 
     let response = client
@@ -124,7 +125,7 @@ pub async fn list_proxy(
     insecure_client: bool,
 ) -> Result<ProxyListResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/proxy");
 
     let response = client
@@ -160,7 +161,7 @@ pub async fn delete_proxy(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/proxy/{proxy_uuid}/internal");
 
     let response = client
@@ -199,13 +200,14 @@ pub async fn update_proxy(
     insecure_client: bool,
 ) -> Result<ProxyResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/proxy/{proxy_uuid}/internal");
 
     let body = ProxyUpdateReq {
         target_address: target_address.to_owned(),
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .put(url)

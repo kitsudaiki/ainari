@@ -21,6 +21,7 @@ use crate::database::db_handle;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the proxys table
 table! {
@@ -106,7 +107,7 @@ pub fn add_new_proxy(
         updated_by: context.user_id.clone(),
     };
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     diesel::insert_into(proxys::table)
         .values(proxy)
         .execute(&mut *conn)
@@ -121,7 +122,7 @@ pub fn add_new_proxy(
 /// # Returns
 /// * `Result<ProxyEntry, enums::DbError>` containing the proxy if found, or an appropriate error
 pub fn get_proxy(proxy_uuid: &Uuid, context: &UserContext) -> Result<ProxyEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::proxys::dsl::*;
 
     // Start building the query with basic filtering for active proxies
@@ -156,7 +157,7 @@ pub fn get_proxy(proxy_uuid: &Uuid, context: &UserContext) -> Result<ProxyEntry,
 /// # Returns
 /// * `QueryResult<bool>` true, if the UUID can't be used for a new proxy
 pub fn is_proxy_uuid_in_use(proxy_uuid: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::proxys::dsl::*;
 
     diesel::select(diesel::dsl::exists(
@@ -173,7 +174,7 @@ pub fn is_proxy_uuid_in_use(proxy_uuid: &Uuid) -> QueryResult<bool> {
 /// # Returns
 /// * `QueryResult<Vec<ProxyEntry>>` containing all proxies the user can access
 pub fn list_proxys(context: &UserContext) -> QueryResult<Vec<ProxyEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::proxys::dsl::*;
 
     // Start building the query with basic filtering for active proxies
@@ -212,7 +213,7 @@ pub fn update_proxy_target(
     get_proxy(proxy_uuid, context)?;
 
     {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         use self::proxys::dsl::*;
         if let Err(e) = diesel::update(proxys.filter(uuid.eq(proxy_uuid.to_string())))
             .set((
@@ -247,7 +248,7 @@ pub fn delete_proxy(proxy_uuid: &Uuid, context: &UserContext) -> Result<(), enum
     // Verify the proxy exists and the user has permission to delete it
     get_proxy(proxy_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::proxys::dsl::*;
     match diesel::delete(proxys.filter(uuid.eq(proxy_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -267,7 +268,7 @@ mod tests {
 
     /// Adds a proxy entry to the database, like it is, without replacing a deleted one.
     fn add_proxy(proxy: ProxyEntry) -> QueryResult<usize> {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         use self::proxys::dsl::*;
         diesel::insert_into(proxys)
             .values(proxy)
@@ -276,7 +277,7 @@ mod tests {
 
     fn hard_delete_proxy(proxy_uuid: &Uuid) {
         use self::proxys::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ = diesel::delete(proxys.filter(uuid.eq(proxy_uuid.to_string()))).execute(&mut *conn);
     }
 

@@ -37,7 +37,7 @@ pub async fn check_token(
     token: String,
     insecure_client: bool,
 ) -> Result<String, AinariError> {
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/token");
 
     let response = client
@@ -111,11 +111,12 @@ pub async fn renew_token(
     token: &str,
     insecure_client: bool,
 ) -> Result<UserTokenResp, AinariError> {
-    let client = prepare_client(address, insecure_client);
+    let client = prepare_client(address, insecure_client)?;
     let url = format!("{address}/v1alpha/token");
 
     let body = TokenRenewReq { project_id: None };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .put(url)
@@ -149,7 +150,7 @@ pub async fn renew_token_for_project_admin(
     project_id: &str,
     insecure_client: bool,
 ) -> Result<UserTokenResp, AinariError> {
-    let client = prepare_client(address, insecure_client);
+    let client = prepare_client(address, insecure_client)?;
     let url = format!("{address}/v1alpha/token/project/admin");
 
     let body = TokenProjectAdminReq {

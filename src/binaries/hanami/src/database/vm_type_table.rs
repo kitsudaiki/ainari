@@ -110,7 +110,7 @@ pub fn add_new_vm_type(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_vm_type(vm_type: VmTypeEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
     diesel::insert_into(vm_types)
         .values(vm_type)
@@ -127,7 +127,7 @@ pub fn add_vm_type(vm_type: VmTypeEntry) -> QueryResult<usize> {
 /// # Returns
 /// A Result containing the VmTypeEntry if found, or a DbError if not found or an error occurs
 pub fn get_vm_type(vm_type_uuid: &Uuid) -> Result<VmTypeEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
 
     match vm_types
@@ -151,7 +151,7 @@ pub fn get_vm_type(vm_type_uuid: &Uuid) -> Result<VmTypeEntry, enums::DbError> {
 /// # Returns
 /// A QueryResult containing a vector of VmTypeEntry objects
 pub fn list_vm_types() -> QueryResult<Vec<VmTypeEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
 
     vm_types.select(VmTypeEntry::as_select()).load(&mut *conn)
@@ -186,7 +186,7 @@ pub fn update_vm_type(
     // Verify the VM-type exists
     get_vm_type(vm_type_uuid)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
     match diesel::update(vm_types.filter(uuid.eq(vm_type_uuid.to_string())))
         .set((
@@ -221,7 +221,7 @@ pub fn update_vm_type(
 /// A QueryResult containing the count of vm_types as an i64
 #[cfg(test)]
 pub fn count_vm_types_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
 
     vm_types
@@ -242,7 +242,7 @@ pub fn count_vm_types_of_project(project: &str) -> QueryResult<i64> {
 /// A Result indicating success or an error
 #[allow(dead_code)]
 pub fn force_delete_vm_type(vm_type_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
     match diesel::delete(vm_types.filter(uuid.eq(vm_type_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -274,7 +274,7 @@ pub fn delete_vm_type(vm_type_uuid: &Uuid, context: &UserContext) -> Result<(), 
     // Verify the VM-type exists
     get_vm_type(vm_type_uuid)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
     match diesel::delete(vm_types.filter(uuid.eq(vm_type_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -295,7 +295,7 @@ pub fn delete_vm_type(vm_type_uuid: &Uuid, context: &UserContext) -> Result<(), 
 /// A Result indicating success or an error
 #[allow(dead_code)]
 pub fn delete_all_vm_type() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::vm_types::dsl::*;
     match diesel::delete(vm_types).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -315,7 +315,7 @@ mod tests {
 
     fn hard_delete_vm_type(vm_type_uuid: &Uuid) {
         use self::vm_types::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ =
             diesel::delete(vm_types.filter(uuid.eq(vm_type_uuid.to_string()))).execute(&mut *conn);
     }

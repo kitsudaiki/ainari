@@ -54,7 +54,7 @@ pub async fn init_image_in_ryokan(
     insecure_client: bool,
 ) -> Result<ImageInternalResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/image/internal");
 
     let body = ImageInitReq {
@@ -65,7 +65,8 @@ pub async fn init_image_in_ryokan(
         secret_uuid: secret_uuid.copied(),
     };
 
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -103,7 +104,7 @@ pub async fn get_image(
     insecure_client: bool,
 ) -> Result<ImageInternalResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/image/{image_uuid}/internal");
 
     let response = client
@@ -146,7 +147,7 @@ pub async fn update_image_status(
     insecure_client: bool,
 ) -> Result<ImageInternalResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/image/{image_uuid}/internal");
 
     let body = ImageUpdateInternalReq {
@@ -155,7 +156,8 @@ pub async fn update_image_status(
         file_size: file_info.map(|(_, file_size)| file_size),
     };
 
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .put(url)
@@ -192,7 +194,7 @@ pub async fn delete_image(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/image/{image_uuid}");
 
     let response = client

@@ -56,7 +56,7 @@ pub struct IdMapEntry {
 ///
 /// A QueryResult indicating the number of rows affected
 pub fn put_id_map_entry(entry: IdMapEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::id_maps::dsl::*;
 
     conn.transaction(|conn| {
@@ -80,7 +80,7 @@ pub fn put_id_map_entry(entry: IdMapEntry) -> QueryResult<usize> {
 ///
 /// A QueryResult containing the mappings of the job
 pub fn list_id_map_of_job(filter_job_uuid: &Uuid) -> QueryResult<Vec<IdMapEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::id_maps::dsl::*;
 
     id_maps
@@ -97,7 +97,7 @@ mod tests {
 
     fn hard_delete_id_map(filter_job_uuid: &Uuid) {
         use self::id_maps::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(id_maps.filter(job_uuid.eq(filter_job_uuid.to_string())))
             .execute(&mut *conn);
     }

@@ -134,7 +134,7 @@ pub fn add_mls_message(req: &MlsMessageReq, context: &UserContext) -> QueryResul
         .collect();
     let uuids = entries.iter().map(|entry| entry.uuid).collect();
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     conn.transaction::<_, diesel::result::Error, _>(|conn| {
         use self::mls_messages::dsl::*;
         for entry in entries {
@@ -159,7 +159,7 @@ pub fn add_mls_message(req: &MlsMessageReq, context: &UserContext) -> QueryResul
 /// # Returns
 /// A QueryResult containing the pending messages of the client
 pub fn list_mls_messages(message_recipient: &str) -> QueryResult<Vec<MlsMessageEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_messages::dsl::*;
 
     let mut entries = mls_messages
@@ -191,7 +191,7 @@ pub fn delete_mls_message(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_messages::dsl::*;
     match diesel::delete(
         mls_messages.filter(

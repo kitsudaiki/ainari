@@ -35,7 +35,7 @@ pub async fn get_project_resource_count(
     insecure_client: bool,
 ) -> Result<ProjectResourceCountInternalResp, AinariError> {
     let address = endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/resource_count/internal");
 
     let response = client
@@ -77,7 +77,7 @@ pub async fn lock_project(
     insecure_client: bool,
 ) -> Result<ProjectLockResp, AinariError> {
     let address = miko_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/lock/internal");
 
     let body = ProjectLockReq {
@@ -121,7 +121,7 @@ pub async fn unlock_project(
     insecure_client: bool,
 ) -> Result<ProjectLockResp, AinariError> {
     let address = miko_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/project/{project_id}/lock/internal");
 
     let body = ProjectUnlockReq {

@@ -97,6 +97,7 @@ pub fn init_task_queue() -> TaskQueue {
 #[cfg(test)]
 mod tests {
     use ainari_common::secret::Secret;
+    use ainari_common::sync::MutexExt;
     use std::sync::{Arc, Mutex};
     use uuid::Uuid;
 
@@ -121,7 +122,7 @@ mod tests {
     fn test_add_and_get() {
         let virtual_machine_uuid = Uuid::new_v4();
         let task_queue: Arc<Mutex<TaskQueue>> = Arc::new(Mutex::new(init_task_queue()));
-        let mut queue = task_queue.lock().expect("mutex poisoned");
+        let mut queue = task_queue.lock_or_recover();
         let uuid1 = Uuid::new_v4();
         let uuid2 = Uuid::new_v4();
         let _secret = Secret::from("asdf");
@@ -162,8 +163,8 @@ mod tests {
         // assert_eq!(queue_len, 2);
 
         let task1 = queue.get().unwrap();
-        assert_eq!(task1.lock().expect("mutex poisoned").uuid, uuid1);
+        assert_eq!(task1.lock_or_recover().uuid, uuid1);
         let task2 = queue.get().unwrap();
-        assert_eq!(task2.lock().expect("mutex poisoned").uuid, uuid2);
+        assert_eq!(task2.lock_or_recover().uuid, uuid2);
     }
 }

@@ -37,7 +37,7 @@ use crate::{handle_empty_response, handle_response};
 /// * `insecure_client` - Whether to use an insecure (HTTP) client or secure (HTTPS) client
 ///
 /// # Returns
-/// The response of the request
+/// The response of the request, or an error, if the request could not be prepared
 async fn post_json(
     izakaya_endpoint: &ainari_config::Endpoint,
     internal_api_key: &Secret,
@@ -45,20 +45,24 @@ async fn post_json(
     body: &impl Serialize,
     insecure_client: bool,
 ) -> Result<
-    awc::ClientResponse<actix_web::dev::Decompress<actix_web::dev::Payload>>,
-    awc::error::SendRequestError,
+    Result<
+        awc::ClientResponse<actix_web::dev::Decompress<actix_web::dev::Payload>>,
+        awc::error::SendRequestError,
+    >,
+    AinariError,
 > {
     let address = izakaya_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/{path}");
-    let json_str = serde_json::to_string(body).unwrap();
+    let json_str = serde_json::to_string(body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
-    client
+    Ok(client
         .post(url)
         .insert_header(("X-Internal-API-Key", internal_api_key.reveal()))
         .insert_header(("Content-Type", "application/json"))
         .send_body(json_str)
-        .await
+        .await)
 }
 
 /**
@@ -94,7 +98,7 @@ pub async fn upload_key_packages(
         &body,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_response(response, "key-package", "").await
 }
@@ -129,7 +133,7 @@ pub async fn claim_key_package(
         &body,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_response(response, "key-package", client_id).await
 }
@@ -153,7 +157,7 @@ pub async fn get_key_package_count(
     insecure_client: bool,
 ) -> Result<KeyPackageCountResp, AinariError> {
     let address = izakaya_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/key_package/{client_id}/count/internal");
 
     let response = client
@@ -190,7 +194,7 @@ pub async fn send_mls_message(
         message,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_response(response, "mls-message", "").await
 }
@@ -217,7 +221,7 @@ pub async fn list_mls_messages(
     insecure_client: bool,
 ) -> Result<MlsMessageListResp, AinariError> {
     let address = izakaya_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/mls_message/{client_id}/internal");
 
     let response = client
@@ -250,7 +254,7 @@ pub async fn delete_mls_message(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = izakaya_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/mls_message/{client_id}/{message_uuid}/internal");
 
     let response = client
@@ -293,7 +297,7 @@ pub async fn store_mls_grant(
         &body,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_empty_response(response, "mls-grant", "").await
 }
@@ -331,7 +335,7 @@ pub async fn subscribe_mls_group(
         &body,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_response(response, "mls-group", &vni.to_string()).await
 }
@@ -366,7 +370,7 @@ pub async fn unsubscribe_mls_group(
         &body,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_empty_response(response, "mls-group", &vni.to_string()).await
 }
@@ -398,7 +402,7 @@ pub async fn finish_mls_operation(
         result,
         insecure_client,
     )
-    .await;
+    .await?;
 
     handle_empty_response(response, "mls-operation", &result.op_uuid.to_string()).await
 }

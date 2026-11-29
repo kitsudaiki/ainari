@@ -75,7 +75,7 @@ impl MlsGrantEntry {
 /// # Returns
 /// `Ok(())` once the grant is stored
 pub fn set_grant(entry: MlsGrantEntry) -> QueryResult<()> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     conn.transaction(|conn| {
         use self::mls_grants::dsl::*;
         diesel::delete(
@@ -101,7 +101,7 @@ pub fn set_grant(entry: MlsGrantEntry) -> QueryResult<()> {
 /// # Returns
 /// The grant, or `None` if the gateway has none
 pub fn get_grant(grant_vni: u32, grant_client_id: &str) -> QueryResult<Option<MlsGrantEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_grants::dsl::*;
     mls_grants
         .filter(vni.eq(grant_vni as i32).and(client_id.eq(grant_client_id)))
@@ -119,7 +119,7 @@ pub fn get_grant(grant_vni: u32, grant_client_id: &str) -> QueryResult<Option<Ml
 /// # Returns
 /// The number of removed grants
 pub fn delete_grant(grant_vni: u32, grant_client_id: &str) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_grants::dsl::*;
     diesel::delete(mls_grants.filter(vni.eq(grant_vni as i32).and(client_id.eq(grant_client_id))))
         .execute(&mut *conn)

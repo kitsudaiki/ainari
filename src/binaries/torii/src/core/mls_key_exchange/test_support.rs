@@ -59,6 +59,7 @@ pub(crate) fn grant_for(state: &MlsState, vni: u32) -> MlsGrant {
         },
         &grant_key(),
     )
+    .unwrap()
 }
 
 /// Creates a gateway with an identity, which is only held in memory.

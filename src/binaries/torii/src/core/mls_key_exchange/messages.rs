@@ -384,7 +384,8 @@ mod tests {
                 .verify(&grant_key().verifying_key())
                 .unwrap(),
             &SigningKey::from_bytes(&[6u8; 32]),
-        );
+        )
+        .unwrap();
         let commit = add_with_grant(&mut a, &c, &forged);
         let result = process_message(
             &mut b,

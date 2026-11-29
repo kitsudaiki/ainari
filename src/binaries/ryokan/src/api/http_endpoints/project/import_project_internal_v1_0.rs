@@ -272,7 +272,7 @@ mod tests {
     }
 
     fn cleanup(projects: &[&str], hosts: &[&HostEntry]) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         for project in projects {
             use crate::database::image_table::images::dsl::*;
             let _ = diesel::delete(images.filter(project_id.eq(*project))).execute(&mut *conn);

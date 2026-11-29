@@ -25,6 +25,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use diesel::prelude::*;
 
 use crate::database::db_handle;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the mls_storage table
 table! {
@@ -48,7 +49,7 @@ pub struct MlsStorageEntry {
 /// The decoded store, or an error-message, if it can not be read or an entry is broken
 pub fn load_mls_storage() -> Result<HashMap<Vec<u8>, Vec<u8>>, String> {
     let entries = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         use self::mls_storage::dsl::*;
         mls_storage
             .select(MlsStorageEntry::as_select())
@@ -89,7 +90,7 @@ pub fn save_mls_storage(values: &HashMap<Vec<u8>, Vec<u8>>) -> QueryResult<()> {
         })
         .collect();
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     conn.transaction(|conn| {
         use self::mls_storage::dsl::*;
         diesel::delete(mls_storage).execute(conn)?;

@@ -205,7 +205,7 @@ pub async fn upload_file(
         })?
         .len();
 
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.put(format!("{onsen_address}{FILE_ENDPOINT}")),
         token,
@@ -244,7 +244,7 @@ pub async fn download_file(
     local_file_path: &str,
     insecure_client: bool,
 ) -> Result<(), AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.get(format!("{onsen_address}{FILE_ENDPOINT}")),
         token,
@@ -309,7 +309,7 @@ pub async fn delete_file(
     remote_file_path: &str,
     insecure_client: bool,
 ) -> Result<(), AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.delete(format!("{onsen_address}{FILE_ENDPOINT}")),
         token,
@@ -344,7 +344,7 @@ pub async fn upload_data(
     data: Vec<u8>,
     insecure_client: bool,
 ) -> Result<(), AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.put(format!("{onsen_address}{FILE_ENDPOINT}")),
         token,
@@ -383,7 +383,7 @@ pub async fn download_data(
     max_size: usize,
     insecure_client: bool,
 ) -> Result<Vec<u8>, AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.get(format!("{onsen_address}{FILE_ENDPOINT}")),
         token,
@@ -448,7 +448,7 @@ pub async fn copy_file(
     internal_api_key: &Secret,
     insecure_client: bool,
 ) -> Result<u64, AinariError> {
-    let source_client = prepare_client(source_address, insecure_client);
+    let source_client = prepare_client(source_address, insecure_client)?;
     let request = authorized(
         source_client.get(format!("{source_address}{FILE_ENDPOINT}")),
         token,
@@ -458,7 +458,7 @@ pub async fn copy_file(
     let source = successful_response(request.send().await, "download file").await?;
     let size = content_length(&source, source_path)?;
 
-    let target_client = prepare_client(target_address, insecure_client);
+    let target_client = prepare_client(target_address, insecure_client)?;
     let request = authorized(
         target_client.put(format!("{target_address}{FILE_ENDPOINT}")),
         token,
@@ -515,7 +515,7 @@ pub async fn list_directory(
     remote_dir_path: &str,
     insecure_client: bool,
 ) -> Result<Vec<StorageDirectoryEntry>, AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.get(format!("{onsen_address}{DIRECTORY_ENDPOINT}")),
         token,
@@ -550,7 +550,7 @@ pub async fn delete_directory(
     remote_dir_path: &str,
     insecure_client: bool,
 ) -> Result<(), AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.delete(format!("{onsen_address}{DIRECTORY_ENDPOINT}")),
         token,
@@ -582,7 +582,7 @@ pub async fn get_file_info(
     remote_file_path: &str,
     insecure_client: bool,
 ) -> Result<StorageFileInfoResp, AinariError> {
-    let client = prepare_client(onsen_address, insecure_client);
+    let client = prepare_client(onsen_address, insecure_client)?;
     let request = authorized(
         client.get(format!("{onsen_address}{FILE_INFO_ENDPOINT}")),
         token,

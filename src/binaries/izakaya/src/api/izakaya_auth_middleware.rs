@@ -31,6 +31,7 @@ use actix_web::{
 use ainari_api::auth_middleware::{
     ApiValidationConfig, check_internal_endpoint_access, check_internal_request,
 };
+use ainari_api::errors::ErrorResponse;
 
 /// Checks the internal API-key of every request against an internal endpoint.
 ///
@@ -46,7 +47,10 @@ pub async fn izakaya_auth_middleware(
 ) -> Result<ServiceResponse<impl MessageBody>, actix_web::Error> {
     let api_validation_config = req
         .app_data::<web::Data<ApiValidationConfig>>()
-        .expect("Api-validation-config missing!");
+        .ok_or_else(|| {
+            log::error!("Api-validation-config missing!");
+            actix_web::Error::from(ErrorResponse::InternalError("Internal Error".to_string()))
+        })?;
 
     check_internal_endpoint_access(&req, api_validation_config)?;
     if *req.method() != Method::OPTIONS {

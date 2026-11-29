@@ -27,3 +27,4 @@ pub mod kdf;
 pub mod logger;
 pub mod objects;
 pub mod secret;
+pub mod sync;

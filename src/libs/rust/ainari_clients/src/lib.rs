@@ -56,12 +56,13 @@ use ainari_common::error::AinariError;
 ///
 /// # Returns
 ///
-/// A configured `awc::Client` virtual_machine.
-pub fn prepare_client(address: &str, insecure: bool) -> Client {
+/// A configured `awc::Client`, or an error, if the ssl-context can not be created.
+pub fn prepare_client(address: &str, insecure: bool) -> Result<Client, AinariError> {
     let use_ssl = address.starts_with("https://");
 
     if use_ssl {
-        let mut ssl_builder = SslConnector::builder(SslMethod::tls()).unwrap();
+        let mut ssl_builder = SslConnector::builder(SslMethod::tls())
+            .map_err(|e| AinariError::internal(format!("Failed to create ssl-context: {e}")))?;
 
         if insecure {
             ssl_builder.set_verify(SslVerifyMode::NONE);
@@ -69,12 +70,12 @@ pub fn prepare_client(address: &str, insecure: bool) -> Client {
         }
 
         let connector = Connector::new().openssl(ssl_builder.build());
-        Client::builder()
+        Ok(Client::builder()
             .connector(connector) // pass connector directly
             .timeout(Duration::from_secs(60))
-            .finish()
+            .finish())
     } else {
-        Client::builder().timeout(Duration::from_secs(60)).finish()
+        Ok(Client::builder().timeout(Duration::from_secs(60)).finish())
     }
 }
 

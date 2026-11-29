@@ -44,7 +44,7 @@ pub fn register_host() -> Result<(), AinariError> {
     let rt = Builder::new_current_thread()
         .enable_all() // Enable I/O and timers for the runtime
         .build()
-        .expect("failed to build runtime");
+        .map_err(|e| AinariError::internal(format!("Failed to build runtime: {e}")))?;
 
     // LocalSet allows spawn_local to work, enabling local task execution
     let local = LocalSet::new();

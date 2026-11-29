@@ -15,6 +15,7 @@
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
+use std::process;
 use std::sync::{Arc, Mutex};
 
 use crate::config;
@@ -36,15 +37,18 @@ lazy_static::lazy_static! {
 ///
 /// The open connection.
 ///
-/// # Panics
-///
-/// Panics, if the database-file can not be opened or the migrations can not be applied,
-/// because the service can not work without its database.
+/// The process is ended, if the database-file can not be opened or the migrations can not be
+/// applied, because the service can not work without its database.
 pub fn establish_connection() -> SqliteConnection {
     let file_path = config::CONFIG.database.file_path.clone();
     //let database_url = ":memory:".to_string();
-    let mut conn = SqliteConnection::establish(&file_path).expect("Error connecting to database");
-    conn.run_pending_migrations(MIGRATIONS)
-        .expect("Error applying the migrations to the database");
+    let mut conn = SqliteConnection::establish(&file_path).unwrap_or_else(|e| {
+        log::error!("Error connecting to database: {e}");
+        process::exit(1);
+    });
+    if let Err(e) = conn.run_pending_migrations(MIGRATIONS) {
+        log::error!("Error applying the migrations to the database: {e}");
+        process::exit(1);
+    }
     conn
 }
