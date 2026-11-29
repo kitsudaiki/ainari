@@ -73,7 +73,7 @@ pub async fn get_filter(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "");
 
     let response = client
@@ -110,7 +110,7 @@ pub async fn list_filter(
     insecure_client: bool,
 ) -> Result<FilterListResponse, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_filter/internal");
 
     let response = client
@@ -153,7 +153,7 @@ pub async fn clear_filter(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "");
 
     let response = client
@@ -199,11 +199,12 @@ pub async fn add_filter_ip_range(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "/ip_range");
 
     let body = FilterIpRangeReq { ranges };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -249,11 +250,12 @@ pub async fn delete_filter_ip_range(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "/ip_range");
 
     let body = FilterIpRangeReq { ranges };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .delete(url)
@@ -299,11 +301,12 @@ pub async fn add_filter_port(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "/port");
 
     let body = FilterPortReq { ports };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -349,11 +352,12 @@ pub async fn delete_filter_port(
     insecure_client: bool,
 ) -> Result<FilterResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = filter_url(&address, vni, ip, direction, "/port");
 
     let body = FilterPortReq { ports };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .delete(url)
@@ -394,7 +398,7 @@ pub async fn delete_network_filter(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_filter/{virtual_machine_uuid}/{direction}");
 
     let response = client

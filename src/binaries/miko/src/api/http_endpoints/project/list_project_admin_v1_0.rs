@@ -86,9 +86,7 @@ mod tests {
     }
 
     fn hard_delete(project_id: &str) {
-        let mut conn = crate::database::db_handle::DB_CONN
-            .lock()
-            .expect("mutex poisoned");
+        let mut conn = crate::database::db_handle::DB_CONN.lock();
         use diesel::prelude::*;
         {
             use crate::database::project_table::projects::dsl::*;

@@ -209,7 +209,7 @@ fn update_active_entry(
     delete: bool,
     context: &UserContext,
 ) -> QueryResult<Option<NetworkFilterEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
 
     let existing = network_filters
@@ -282,7 +282,7 @@ fn log_db_error(e: diesel::result::Error) -> enums::DbError {
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_network_filter(network_filter: NetworkFilterEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
     diesel::insert_into(network_filters)
         .values(network_filter)
@@ -306,7 +306,7 @@ pub fn get_network_filter(
     filter_direction: FilterDirection,
     context: &UserContext,
 ) -> Result<NetworkFilterEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
 
     let mut query = network_filters
@@ -346,7 +346,7 @@ pub fn get_network_filter(
 /// # Returns
 /// A QueryResult containing a vector of NetworkFilterEntry objects
 pub fn list_network_filters(context: &UserContext) -> QueryResult<Vec<NetworkFilterEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
 
     let mut query = network_filters.into_boxed();
@@ -382,7 +382,7 @@ pub fn delete_network_filters_of_virtual_machine(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
     match diesel::delete(
         network_filters.filter(virtual_machine_uuid.eq(filter_virtual_machine_uuid.to_string())),
@@ -408,7 +408,7 @@ pub fn delete_network_filters_of_virtual_machine(
 /// # Returns
 /// A QueryResult containing the network filters of the project
 pub fn list_network_filters_of_project(project: &str) -> QueryResult<Vec<NetworkFilterEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::network_filters::dsl::*;
 
     network_filters
@@ -425,7 +425,7 @@ mod tests {
 
     fn hard_delete_network_filters(filter_virtual_machine_uuid: &Uuid) {
         use self::network_filters::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(
             network_filters
                 .filter(virtual_machine_uuid.eq(filter_virtual_machine_uuid.to_string())),

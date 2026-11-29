@@ -98,7 +98,7 @@ pub fn add_key_packages(
         .collect();
     let uuids = entries.iter().map(|entry| entry.uuid).collect();
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     conn.transaction::<_, diesel::result::Error, _>(|conn| {
         use self::key_packages::dsl::*;
         for entry in entries {
@@ -136,7 +136,7 @@ pub fn claim_key_package(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
         use self::key_packages::dsl::*;
 
@@ -176,7 +176,7 @@ pub fn claim_key_package(
 /// # Returns
 /// A QueryResult containing the number of key-packages
 pub fn count_key_packages(key_package_client_id: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::key_packages::dsl::*;
 
     key_packages

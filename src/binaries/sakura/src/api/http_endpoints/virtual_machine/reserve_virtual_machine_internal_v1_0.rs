@@ -123,6 +123,7 @@ mod tests {
     use crate::database::db_handle;
     use actix_web::web::Path;
     use ainari_common::enums::ProjectRole;
+    use ainari_common::sync::MutexExt;
     use diesel::prelude::*;
     use serial_test::serial;
     use std::net::Ipv4Addr;
@@ -152,7 +153,7 @@ mod tests {
     }
 
     fn hard_delete(vm: &Uuid) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         use crate::database::virtual_machine_table::virtual_machines::dsl::*;
         let _ =
             diesel::delete(virtual_machines.filter(uuid.eq(vm.to_string()))).execute(&mut *conn);

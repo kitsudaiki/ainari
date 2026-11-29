@@ -32,6 +32,7 @@ use ainari_api_structs::auth_structs::{Jwk, JwkSet, TokenAlgorithm, TokenClaims,
 use ainari_api_structs::user_context::UserContext;
 use ainari_clients::auth::{get_token_keys, get_token_state};
 use ainari_common::secret::Secret;
+use ainari_common::sync::RwLockExt;
 
 /// Issuer of all tokens
 const ISSUER: &str = "miko";
@@ -163,7 +164,7 @@ impl TokenVerifier {
     /// Returns the time until the next sync, which is the `sync_interval` of miko, or a short
     /// retry-interval, as long as the keys or the state are missing.
     fn next_sync_interval(&self) -> Duration {
-        let state = self.state.read().expect("lock poisoned");
+        let state = self.state.read_or_recover();
         match &state.state {
             Some(token_state) if !state.keys.is_empty() => {
                 Duration::from_secs(token_state.sync_interval.max(1))
@@ -175,7 +176,7 @@ impl TokenVerifier {
     /// Requests the keys of miko, if there are none yet, if they are old, or if a token with an
     /// unknown key was seen.
     async fn sync_keys_if_needed(&self) {
-        let fetched_at = self.state.read().expect("lock poisoned").keys_fetched_at;
+        let fetched_at = self.state.read_or_recover().keys_fetched_at;
         let needed = match fetched_at {
             None => true,
             Some(fetched_at) => {
@@ -191,7 +192,7 @@ impl TokenVerifier {
         match get_token_keys(&self.miko_address, self.skip_tls_verification).await {
             Ok(jwks) => {
                 let keys = decoding_keys(&jwks);
-                let mut state = self.state.write().expect("lock poisoned");
+                let mut state = self.state.write_or_recover();
                 if keys.is_empty() {
                     log::error!("Miko published no usable token-keys");
                 } else {
@@ -208,8 +209,7 @@ impl TokenVerifier {
     async fn sync_state(&self) {
         let revision = self
             .state
-            .read()
-            .expect("lock poisoned")
+            .read_or_recover()
             .state
             .as_ref()
             .map(|state| state.revision.clone());
@@ -222,7 +222,7 @@ impl TokenVerifier {
         )
         .await;
 
-        let mut state = self.state.write().expect("lock poisoned");
+        let mut state = self.state.write_or_recover();
         match result {
             Ok(Some(token_state)) => {
                 log::debug!("Got new token-state '{}' of miko", token_state.revision);
@@ -262,7 +262,7 @@ impl TokenVerifier {
     /// token is not accepted.
     pub fn verify(&self, token: &str) -> Result<VerifiedToken, VerifyError> {
         let invalid = || VerifyError::Unauthorized("Invalid token".to_string());
-        let state = self.state.read().expect("lock poisoned");
+        let state = self.state.read_or_recover();
 
         if state.keys.is_empty() {
             return Err(VerifyError::Unavailable(

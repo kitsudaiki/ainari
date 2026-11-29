@@ -55,7 +55,7 @@ pub async fn config_interface(
     insecure_client: bool,
 ) -> Result<IfaceConfigResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_interface/config/internal");
 
     let body = IfaceConfigReq {
@@ -65,7 +65,8 @@ pub async fn config_interface(
         vni,
         fip_port,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -111,7 +112,7 @@ pub async fn register_tap(
     insecure_client: bool,
 ) -> Result<TapResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_interface/tap/internal");
 
     let body = TapReq {
@@ -120,7 +121,8 @@ pub async fn register_tap(
         vm_mac,
         vm_ip,
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -157,7 +159,7 @@ pub async fn get_underlay(
     insecure_client: bool,
 ) -> Result<UnderlayResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network_interface/underlay/internal");
 
     let response = client

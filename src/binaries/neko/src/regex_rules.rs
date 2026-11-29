@@ -15,8 +15,34 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+// The patterns are constant and valid, so the `expect` can not fail at runtime. This is ensured
+// by the test below, which compiles all of them.
+
+/// Valid name of a network-interface
+#[allow(
+    clippy::expect_used,
+    reason = "constant pattern, which is checked by a test"
+)]
 pub static IFACE_NAME_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-zA-Z0-9_\-]{1,15}$").expect("Invalid interface name regex"));
 
+/// IPv4- or IPv6-address with the length of its prefix
+#[allow(
+    clippy::expect_used,
+    reason = "constant pattern, which is checked by a test"
+)]
 pub static IP_CIDR_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-fA-F\.\:]+/[0-9]{1,3}$").expect("Invalid IP CIDR regex"));
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_regex_patterns_are_valid() {
+        assert!(IFACE_NAME_REGEX.is_match("tap0"));
+        assert!(!IFACE_NAME_REGEX.is_match("name-longer-than-15"));
+        assert!(IP_CIDR_REGEX.is_match("10.0.0.0/24"));
+        assert!(!IP_CIDR_REGEX.is_match("10.0.0.0"));
+    }
+}

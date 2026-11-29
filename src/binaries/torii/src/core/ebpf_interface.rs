@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use anyhow::Context;
 use aya::maps::{Array, HashMap as AyaHashMap, MapData};
 use aya::programs::tc::SchedClassifierLinkId;
 use aya::programs::xdp::XdpLinkId;
@@ -86,11 +87,25 @@ pub struct EBPFInterface {
 ///
 /// The state of the gateway with all eBPF-maps, which the endpoints modify at runtime.
 ///
-/// # Panics
-///
-/// Panics, if the eBPF-object or one of its maps can not be loaded, because the torii can not
-/// forward any traffic without its datapath.
+/// The process is ended, if the datapath can not be set up, because the torii can not forward any
+/// traffic without it.
 pub fn init_ebpf_interface() -> EBPFInterface {
+    match try_init_ebpf_interface() {
+        Ok(ebpf_interf) => ebpf_interf,
+        Err(e) => {
+            log::error!("Failed to set up the eBPF-datapath: {e:#}");
+            process::exit(1);
+        }
+    }
+}
+
+/// Does the work of `init_ebpf_interface`.
+///
+/// # Returns
+///
+/// The state of the gateway, or an error, if the eBPF-object, one of its maps or programs can not
+/// be loaded or attached.
+fn try_init_ebpf_interface() -> Result<EBPFInterface, anyhow::Error> {
     let overlay_iface = &CONFIG.network.overlay_iface;
     let underlay_iface = &CONFIG.network.underlay_iface;
 
@@ -98,57 +113,55 @@ pub fn init_ebpf_interface() -> EBPFInterface {
     // datapath, which requires forwarding to be enabled in this namespace.
     enable_forwarding("/proc/sys/net/ipv4/ip_forward");
 
-    let mut bpf = Ebpf::load(include_bytes_aligned!(concat!(env!("OUT_DIR"), "/torii"))).unwrap();
+    let mut bpf = Ebpf::load(include_bytes_aligned!(concat!(env!("OUT_DIR"), "/torii")))
+        .context("Failed to load the eBPF-object")?;
 
     // Both forwarding maps are keyed by (vni, destination): one entry per tenant
     // per address, which is what allows the same address in several tenants.
-    let route_map_data = bpf.take_map("ROUTE_MAP").expect("Missing ROUTE_MAP");
+    let route_map_data = bpf.take_map("ROUTE_MAP").context("Missing ROUTE_MAP")?;
     let route_map: AyaHashMap<_, RouteKeyPod, RouteTargetPod> =
-        AyaHashMap::try_from(route_map_data).unwrap();
+        AyaHashMap::try_from(route_map_data)?;
 
     // Floating IPs are unique across tenants, so only the reverse direction needs
     // the tenant in its key.
-    let fip_dnat_map_data = bpf.take_map("FIP_DNAT_MAP").expect("Missing FIP_DNAT_MAP");
-    let fip_dnat_map: AyaHashMap<_, u32, FipTargetPod> =
-        AyaHashMap::try_from(fip_dnat_map_data).unwrap();
+    let fip_dnat_map_data = bpf
+        .take_map("FIP_DNAT_MAP")
+        .context("Missing FIP_DNAT_MAP")?;
+    let fip_dnat_map: AyaHashMap<_, u32, FipTargetPod> = AyaHashMap::try_from(fip_dnat_map_data)?;
 
-    let fip_snat_map_data = bpf.take_map("FIP_SNAT_MAP").expect("Missing FIP_SNAT_MAP");
-    let fip_snat_map: AyaHashMap<_, RouteKeyPod, u32> =
-        AyaHashMap::try_from(fip_snat_map_data).unwrap();
+    let fip_snat_map_data = bpf
+        .take_map("FIP_SNAT_MAP")
+        .context("Missing FIP_SNAT_MAP")?;
+    let fip_snat_map: AyaHashMap<_, RouteKeyPod, u32> = AyaHashMap::try_from(fip_snat_map_data)?;
 
     let arp_proxy_map_data = bpf
         .take_map("ARP_PROXY_MAP")
-        .expect("Missing ARP_PROXY_MAP");
-    let arp_proxy_map: AyaHashMap<_, u32, ArpProxyPod> =
-        AyaHashMap::try_from(arp_proxy_map_data).unwrap();
+        .context("Missing ARP_PROXY_MAP")?;
+    let arp_proxy_map: AyaHashMap<_, u32, ArpProxyPod> = AyaHashMap::try_from(arp_proxy_map_data)?;
 
-    let iface_map_data = bpf.take_map("IFACE_MAP").expect("Missing IFACE_MAP");
-    let iface_map: AyaHashMap<_, u32, IfaceConfigPod> =
-        AyaHashMap::try_from(iface_map_data).unwrap();
+    let iface_map_data = bpf.take_map("IFACE_MAP").context("Missing IFACE_MAP")?;
+    let iface_map: AyaHashMap<_, u32, IfaceConfigPod> = AyaHashMap::try_from(iface_map_data)?;
 
-    let filter_map_data = bpf.take_map("FILTER_MAP").expect("Missing FILTER_MAP");
+    let filter_map_data = bpf.take_map("FILTER_MAP").context("Missing FILTER_MAP")?;
     let filter_map: AyaHashMap<_, RouteKeyPod, RouteFilterPod> =
-        AyaHashMap::try_from(filter_map_data).unwrap();
+        AyaHashMap::try_from(filter_map_data)?;
 
     // The egress filters are keyed by the TAP device the VM sends on, not by an address the VM
     // could choose itself.
     let egress_filter_map_data = bpf
         .take_map("EGRESS_FILTER_MAP")
-        .expect("Missing EGRESS_FILTER_MAP");
+        .context("Missing EGRESS_FILTER_MAP")?;
     let egress_filter_map: AyaHashMap<_, u32, RouteFilterPod> =
-        AyaHashMap::try_from(egress_filter_map_data).unwrap();
+        AyaHashMap::try_from(egress_filter_map_data)?;
 
     // STATIC eBPF ATTACHMENT (Safely skips if interface doesn't exist yet)
     let overlay: &mut Xdp = bpf
         .program_mut("overlay_ingress")
-        .unwrap()
-        .try_into()
-        .unwrap();
-    overlay.load().unwrap();
+        .context("Missing overlay_ingress")?
+        .try_into()?;
+    overlay.load()?;
     if get_ifindex(overlay_iface) > 0 {
-        overlay
-            .attach(&CString::new(overlay_iface.as_str()).unwrap(), XdpMode::Skb)
-            .unwrap();
+        overlay.attach(&CString::new(overlay_iface.as_str())?, XdpMode::Skb)?;
         println!("Attached overlay_ingress to {}", overlay_iface);
     } else {
         println!(
@@ -159,17 +172,11 @@ pub fn init_ebpf_interface() -> EBPFInterface {
 
     let underlay: &mut Xdp = bpf
         .program_mut("underlay_ingress")
-        .unwrap()
-        .try_into()
-        .unwrap();
-    underlay.load().unwrap();
+        .context("Missing underlay_ingress")?
+        .try_into()?;
+    underlay.load()?;
     if get_ifindex(underlay_iface) > 0 {
-        underlay
-            .attach(
-                &CString::new(underlay_iface.as_str()).unwrap(),
-                XdpMode::Skb,
-            )
-            .unwrap();
+        underlay.attach(&CString::new(underlay_iface.as_str())?, XdpMode::Skb)?;
         println!("Attached underlay_ingress to {}", underlay_iface);
     } else {
         println!("Warning: Underlay interface {} not found.", underlay_iface);
@@ -177,9 +184,11 @@ pub fn init_ebpf_interface() -> EBPFInterface {
 
     // The filter program for the egress of the TAP devices is only loaded here. It is attached
     // to every TAP device on its registration.
-    let tap_egress: &mut SchedClassifier =
-        bpf.program_mut("tap_egress").unwrap().try_into().unwrap();
-    tap_egress.load().unwrap();
+    let tap_egress: &mut SchedClassifier = bpf
+        .program_mut("tap_egress")
+        .context("Missing tap_egress")?
+        .try_into()?;
+    tap_egress.load()?;
 
     let mut ebpf_interf = EBPFInterface {
         routes: HashMap::new(),
@@ -204,23 +213,19 @@ pub fn init_ebpf_interface() -> EBPFInterface {
     // everything, which leaves the virtual network, to the next hop behind its uplink. A gateway
     // without an uplink keeps the uplink maps empty and only routes within the network.
     if let Some((uplink_iface, next_hop)) = CONFIG.network.uplink() {
-        if let Err(e) = setup_uplink(&mut ebpf_interf, uplink_iface, next_hop, overlay_iface) {
-            log::error!("Failed to set up the uplink: {e}");
-            process::exit(1);
-        }
+        setup_uplink(&mut ebpf_interf, uplink_iface, next_hop, overlay_iface)
+            .context("Failed to set up the uplink")?;
     }
 
     // DEFAULT ROUTE: a gateway without an own uplink sends everything, which is not addressed to
     // one of its virtual machines, through the underlay to the gateway at the edge of the network
     if let Some(gateway_ip) = CONFIG.network.default_gateway_ip {
         let underlay_iface = &CONFIG.network.underlay_iface;
-        if let Err(e) = setup_default_route(&mut ebpf_interf, gateway_ip, underlay_iface) {
-            log::error!("Failed to set up the default route: {e}");
-            process::exit(1);
-        }
+        setup_default_route(&mut ebpf_interf, gateway_ip, underlay_iface)
+            .context("Failed to set up the default route")?;
     }
 
-    ebpf_interf
+    Ok(ebpf_interf)
 }
 
 /// Derives the UUID of a route, which the gateway builds from its own config.
@@ -328,7 +333,7 @@ fn setup_uplink(
         let overlay: &mut Xdp = ebpf_interf
             .bpf
             .program_mut("overlay_ingress")
-            .expect("Missing overlay_ingress")
+            .context("Missing overlay_ingress")?
             .try_into()?;
         overlay.attach(&CString::new(uplink_iface)?, XdpMode::Skb)?;
     }
@@ -337,7 +342,7 @@ fn setup_uplink(
         ebpf_interf
             .bpf
             .map_mut("UPLINK_MAP")
-            .expect("Missing UPLINK_MAP"),
+            .context("Missing UPLINK_MAP")?,
     )?;
     let uplink = ArpProxy {
         mac: get_mac_address(uplink_iface),
@@ -362,7 +367,7 @@ fn setup_uplink(
         ebpf_interf
             .bpf
             .map_mut("GATEWAY_CONFIG")
-            .expect("Missing GATEWAY_CONFIG"),
+            .context("Missing GATEWAY_CONFIG")?,
     )?;
     config.set(CONFIG_UPLINK_MODE, &1, 0)?;
 

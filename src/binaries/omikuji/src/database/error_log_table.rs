@@ -112,7 +112,7 @@ pub fn add_new_error_log(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_error_log(entry: ErrorLogEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::error_logs::dsl::*;
     diesel::insert_into(error_logs)
         .values(entry)
@@ -130,7 +130,7 @@ pub fn add_error_log(entry: ErrorLogEntry) -> QueryResult<usize> {
 /// # Returns
 /// A Result containing the ErrorLogEntry if found, or a DbError if not found or an error occurs
 pub fn get_error_log(error_log_uuid: &Uuid) -> Result<ErrorLogEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::error_logs::dsl::*;
 
     match error_logs
@@ -165,7 +165,7 @@ pub fn list_error_logs(
     host_filter: Option<&str>,
     max_entries: i64,
 ) -> QueryResult<Vec<ErrorLogEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::error_logs::dsl::*;
 
     let mut query = error_logs.into_boxed();
@@ -196,7 +196,7 @@ mod tests {
 
     fn hard_delete_error_log(error_log_uuid: &Uuid) {
         use self::error_logs::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(error_logs.filter(uuid.eq(error_log_uuid.to_string())))
             .execute(&mut *conn);
     }

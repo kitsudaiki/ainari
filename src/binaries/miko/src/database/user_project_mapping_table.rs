@@ -108,7 +108,7 @@ pub fn add_new_mapping(
 ///
 /// Returns the number of rows affected by the insert operation.
 pub fn add_mapping(mapping: UserProjectMappingEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
 
     conn.transaction(|conn| {
@@ -138,7 +138,7 @@ pub fn get_mapping(
     mapping_project_id: &String,
     mapping_user_id: &String,
 ) -> Result<UserProjectMappingEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     match user_project_mapping
         .filter(
@@ -185,7 +185,7 @@ pub fn set_mapping_role(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     let result = conn.transaction(|conn| {
         let updated = diesel::update(
@@ -240,7 +240,7 @@ pub fn delete_mapping(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     let result = conn.transaction(|conn| {
         let deleted = diesel::delete(
@@ -278,7 +278,7 @@ pub fn delete_mapping(
 pub fn list_mappings_of_project(
     mapping_project_id: &String,
 ) -> QueryResult<Vec<UserProjectMappingEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     user_project_mapping
         .filter(project_id.eq(mapping_project_id))
@@ -298,7 +298,7 @@ pub fn list_mappings_of_project(
 pub fn list_mappings_of_user(
     mapping_user_id: &String,
 ) -> QueryResult<Vec<UserProjectMappingEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     user_project_mapping
         .filter(user_id.eq(mapping_user_id))
@@ -317,7 +317,7 @@ pub fn list_mappings_of_user(
 /// Returns Ok(()) if the mappings were deleted, also if there were none, or
 /// DbError::InternalError if there was an internal error.
 pub fn delete_mappings_of_user(mapping_user_id: &String) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     match diesel::delete(user_project_mapping.filter(user_id.eq(mapping_user_id)))
         .execute(&mut *conn)
@@ -343,7 +343,7 @@ pub fn delete_mappings_of_user(mapping_user_id: &String) -> Result<(), enums::Db
 /// Returns Ok(()) if the mappings were deleted, also if there were none, or
 /// DbError::InternalError if there was an internal error.
 pub fn delete_mappings_of_project(mapping_project_id: &String) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::user_project_mapping::dsl::*;
     let result = conn.transaction(|conn| {
         let user_ids = user_ids_of_project(conn, mapping_project_id)?;
@@ -399,7 +399,7 @@ mod tests {
 
     fn hard_delete_mappings_of_user(mapping_user_id: &String) {
         use self::user_project_mapping::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(user_project_mapping.filter(user_id.eq(mapping_user_id)))
             .execute(&mut *conn);
     }
@@ -505,7 +505,7 @@ mod tests {
         // write the row directly, because the api of this table only accepts valid roles
         {
             use self::user_project_mapping::dsl::*;
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             diesel::insert_into(user_project_mapping)
                 .values((
                     project_id.eq("test-mapping-project-6"),

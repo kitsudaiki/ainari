@@ -191,7 +191,7 @@ pub fn update_host_resources(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::update(hosts.filter(uuid.eq(host_uuid.to_string())))
         .set((
@@ -236,7 +236,7 @@ pub fn update_host_external_address(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::update(hosts.filter(uuid.eq(host_uuid.to_string())))
         .set((
@@ -282,7 +282,7 @@ pub fn set_host_isolation(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let host_uuid = host_uuid.to_string();
@@ -335,7 +335,7 @@ pub fn set_host_isolation(
 /// # Returns
 /// The pinned key, `None` if no key is pinned yet, or `NotFound` if the host doesn't exist
 pub fn get_mls_signature_key(host_uuid: &Uuid) -> Result<Option<String>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     match hosts
@@ -369,7 +369,7 @@ pub fn pin_mls_signature_key(
     key: &str,
     client_id: &str,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     match diesel::update(
@@ -402,7 +402,7 @@ pub fn pin_mls_signature_key(
 /// # Returns
 /// The MLS-identity, which was pinned before, or `None` if nothing was pinned
 pub fn reset_mls_pin(host_uuid: &Uuid) -> Result<Option<String>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let filter = || hosts.filter(uuid.eq(host_uuid.to_string()));
@@ -444,7 +444,7 @@ pub fn reset_mls_pin(host_uuid: &Uuid) -> Result<Option<String>, enums::DbError>
 /// # Returns
 /// * QueryResult containing the number of rows affected
 pub fn add_host(host: HostEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     diesel::insert_into(hosts).values(host).execute(&mut *conn)
 }
@@ -465,7 +465,7 @@ pub fn get_host_by_address(
     host_address: &String,
     _: &UserContext,
 ) -> Result<HostEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts
@@ -498,7 +498,7 @@ pub fn get_host_by_address(
 /// * DbError::NotFound if no matching host is found
 /// * DbError::InternalError if there was an error executing the query
 pub fn get_host(host_uuid: &Uuid, _: &UserContext) -> Result<HostEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts.filter(uuid.eq(host_uuid.to_string())).into_boxed();
@@ -524,7 +524,7 @@ pub fn get_host(host_uuid: &Uuid, _: &UserContext) -> Result<HostEntry, enums::D
 /// # Returns
 /// * QueryResult containing a vector of HostEntry objects
 pub fn list_hosts(_: &UserContext) -> QueryResult<Vec<HostEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let query = hosts.into_boxed();
@@ -552,7 +552,7 @@ pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), 
 
     get_host(host_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -631,7 +631,7 @@ fn allocate_on_suitable_host(
     only_host: Option<&Uuid>,
 ) -> Result<HostEntry, enums::DbError> {
     let only_host = only_host.map(Uuid::to_string);
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
 
     let requested_project = requested.project_id.as_deref();
@@ -722,7 +722,7 @@ pub fn release_host_resources(
     host_uuid: &Uuid,
     released: &HostResources,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     use diesel::dsl::sql;
     use diesel::sql_types::BigInt;
@@ -788,7 +788,7 @@ pub fn release_host_resources(
 /// * DbError::InternalError if there was an error executing the query
 #[allow(dead_code)]
 pub fn delete_all_host() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
     match diesel::delete(hosts).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -808,7 +808,7 @@ mod tests {
 
     fn hard_delete_host(host_uuid: &Uuid) {
         use self::hosts::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn);
     }
 
@@ -1147,7 +1147,7 @@ mod tests {
         // isolate two of the hosts, one of them is bound to project1
         let set_isolation = |host_uuid: &Uuid, project: Option<&str>| {
             use self::hosts::dsl::*;
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             diesel::update(hosts.filter(uuid.eq(host_uuid.to_string())))
                 .set((is_host_isolated.eq(true), project_id.eq(project)))
                 .execute(&mut *conn)
@@ -1239,7 +1239,7 @@ mod tests {
         }
         {
             use self::hosts::dsl::*;
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             diesel::update(hosts.filter(uuid.eq(isolated_uuid.to_string())))
                 .set(is_host_isolated.eq(true))
                 .execute(&mut *conn)

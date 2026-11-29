@@ -51,7 +51,7 @@ pub async fn create_backup(
     insecure_client: bool,
 ) -> Result<BackupResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/internal");
 
     let body = BackupCreateReq {
@@ -91,7 +91,7 @@ pub async fn get_backup(
     insecure_client: bool,
 ) -> Result<BackupResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/internal");
 
     let response = client
@@ -125,7 +125,7 @@ pub async fn list_backups(
     insecure_client: bool,
 ) -> Result<BackupListResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/internal");
 
     let query = BackupListQuery {
@@ -167,7 +167,7 @@ pub async fn finalize_backup(
     insecure_client: bool,
 ) -> Result<BackupResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/finalize/internal");
 
     let response = client
@@ -201,7 +201,7 @@ pub async fn delete_backup(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/internal");
 
     let response = client
@@ -241,7 +241,7 @@ pub async fn write_backup_file(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/file/internal");
 
     let body = BackupFileWriteReq {
@@ -283,7 +283,7 @@ pub async fn read_backup_file(
     insecure_client: bool,
 ) -> Result<Vec<u8>, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/file/internal");
 
     let query = BackupFileQuery {
@@ -338,7 +338,7 @@ pub async fn get_backup_file_info(
     insecure_client: bool,
 ) -> Result<BackupFileInfoResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/file_info/internal");
 
     let query = BackupFileQuery {
@@ -384,7 +384,7 @@ pub async fn prepare_backup_disk(
     insecure_client: bool,
 ) -> Result<BackupDiskResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/disk/internal");
 
     let body = BackupDiskReq { vm_uuid: *vm_uuid };
@@ -420,7 +420,7 @@ pub async fn scan_backup_target(
     insecure_client: bool,
 ) -> Result<BackupScanResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup_target/{host_uuid}/scan/internal");
 
     let response = client
@@ -456,7 +456,7 @@ pub async fn read_unregistered_manifest(
     insecure_client: bool,
 ) -> Result<Vec<u8>, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup_target/{host_uuid}/manifest/internal");
 
     let query = BackupManifestQuery {
@@ -513,7 +513,7 @@ pub async fn register_backup(
     insecure_client: bool,
 ) -> Result<BackupResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/register/internal");
 
     let body = BackupRegisterReq {
@@ -565,7 +565,7 @@ pub async fn copy_backup_file(
     insecure_client: bool,
 ) -> Result<BackupCopyResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/backup/{backup_uuid}/copy/internal");
 
     let body = BackupCopyReq {

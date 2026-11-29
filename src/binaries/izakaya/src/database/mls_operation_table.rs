@@ -73,7 +73,7 @@ pub struct MlsOperationEntry {
 /// # Returns
 /// `Ok(())` once the operation is queued
 pub fn add_operation(entry: MlsOperationEntry) -> QueryResult<()> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_operations::dsl::*;
     diesel::insert_into(mls_operations)
         .values(entry)
@@ -89,7 +89,7 @@ pub fn add_operation(entry: MlsOperationEntry) -> QueryResult<()> {
 /// # Returns
 /// The open operations
 pub fn list_open_operations(op_vni: u32) -> QueryResult<Vec<MlsOperationEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_operations::dsl::*;
     let mut entries = mls_operations
         .filter(vni.eq(op_vni as i32).and(status.ne(STATUS_DONE)))
@@ -107,7 +107,7 @@ pub fn list_open_operations(op_vni: u32) -> QueryResult<Vec<MlsOperationEntry>> 
 /// # Returns
 /// `Ok(())` once the state is stored
 pub fn update_operation(entry: &MlsOperationEntry) -> QueryResult<()> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_operations::dsl::*;
     diesel::update(mls_operations.filter(uuid.eq(entry.uuid.to_string())))
         .set((
@@ -128,7 +128,7 @@ pub fn update_operation(entry: &MlsOperationEntry) -> QueryResult<()> {
 /// # Returns
 /// The number of dropped operations
 pub fn drop_open_operations(op_vni: u32) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_operations::dsl::*;
     diesel::update(mls_operations.filter(vni.eq(op_vni as i32).and(status.ne(STATUS_DONE))))
         .set(status.eq(STATUS_DONE))

@@ -38,7 +38,7 @@ pub async fn get_task(
     task_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/task/{task_uuid}");
 
     let response = client

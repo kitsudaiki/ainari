@@ -23,6 +23,7 @@ use crate::database::{db_handle, network_filter_table};
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the routes table
 table! {
@@ -145,7 +146,7 @@ pub fn add_new_route(route: &Route, context: &UserContext) -> QueryResult<usize>
 /// # Returns
 /// * `QueryResult<usize>` indicating the number of rows affected
 pub fn add_route(route: RouteEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::routes::dsl::*;
     diesel::insert_into(routes)
         .values(route)
@@ -161,7 +162,7 @@ pub fn add_route(route: RouteEntry) -> QueryResult<usize> {
 /// * `Result<RouteEntry, enums::DbError>` containing the route if found, or an appropriate error
 #[cfg(test)]
 pub fn get_route(route_uuid: &Uuid) -> Result<RouteEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::routes::dsl::*;
 
     match routes
@@ -186,7 +187,7 @@ pub fn get_route(route_uuid: &Uuid) -> Result<RouteEntry, enums::DbError> {
 /// # Returns
 /// * `QueryResult<Vec<RouteEntry>>` containing all active routes
 pub fn list_routes() -> QueryResult<Vec<RouteEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::routes::dsl::*;
 
     let mut entries = routes.select(RouteEntry::as_select()).load(&mut *conn)?;
@@ -213,7 +214,7 @@ pub fn update_route(
     route: &Route,
     context: &UserContext,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     let result = conn.transaction(|conn| {
         network_filter_table::move_filter_rules_in(
             conn,
@@ -260,7 +261,7 @@ pub fn update_route(
 /// * `Result<(), enums::DbError>` indicating success or failure. `NotFound` means, that the
 ///   route itself had no entry. Its filter-rules are deleted nevertheless.
 pub fn delete_route(route: &Route, context: &UserContext) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     let result = conn.transaction(|conn| {
         network_filter_table::delete_filter_rules_in(
             conn,
@@ -293,7 +294,7 @@ mod tests {
 
     fn hard_delete_route(route_uuid: &Uuid) {
         use self::routes::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ = diesel::delete(routes.filter(uuid.eq(route_uuid.to_string()))).execute(&mut *conn);
     }
 
@@ -379,7 +380,7 @@ mod tests {
         assert!(!filters.contains_key(&filter_key(&previous)));
         assert_eq!(filters.get(&filter_key(&route)).unwrap().ports.len(), 1);
         {
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock_or_recover();
             network_filter_table::delete_filter_rules_in(
                 &mut conn,
                 route.vni,

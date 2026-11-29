@@ -25,6 +25,7 @@ use ainari_api::omikuji_logging::OmikujiLogging;
 use ainari_common::functions::clear_directory;
 use std::fs;
 
+use ainari_common::sync::MutexExt;
 use core::processing::worker_handler;
 
 /// Entrypoint of the sakura.
@@ -58,9 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let _ = clear_directory(&tempfile_dir);
 
     // Initialize processing
-    let worker_handler = worker_handler::WORKER_HANDLER
-        .lock()
-        .expect("mutex poisoned");
+    let worker_handler = worker_handler::WORKER_HANDLER.lock_or_recover();
     drop(worker_handler);
 
     database::init_database()?;

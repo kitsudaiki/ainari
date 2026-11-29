@@ -124,7 +124,7 @@ fn ready_and_switch(keys: &mut NetworkKeys, kernel: &mut impl PairKernel, result
     let mut ready: BTreeMap<EpochId, Vec<Ipv4Addr>> = BTreeMap::new();
     let mut switching = Vec::new();
     for peer in peers {
-        let Some(target) = keys.pairs[&peer].target else {
+        let Some(target) = keys.pairs.get(&peer).and_then(|pair| pair.target) else {
             continue;
         };
         if !kernel.installed(keys, peer, target, CryptoDirection::Ingress) {
@@ -136,7 +136,9 @@ fn ready_and_switch(keys: &mut NetworkKeys, kernel: &mut impl PairKernel, result
             result.changed = true;
             continue;
         }
-        let pair = keys.pairs.get_mut(&peer).expect("pair of the list");
+        let Some(pair) = keys.pairs.get_mut(&peer) else {
+            continue;
+        };
         if pair.ready_sent != Some(target) && target.0 == generation {
             ready.entry(target).or_default().push(peer);
         }
@@ -168,14 +170,15 @@ fn confirm_switch(
     kernel.apply(keys);
     let mut failed = false;
     for (peer, previous) in switching {
-        let Some(target) = keys.pairs[&peer].target else {
+        let Some(target) = keys.pairs.get(&peer).and_then(|pair| pair.target) else {
             continue;
         };
         if !kernel.installed(keys, peer, target, CryptoDirection::Egress) {
-            let pair = keys.pairs.get_mut(&peer).expect("pair of the list");
-            pair.egress = previous;
-            pair.last_error = Some(format!("outgoing keys of {target:?} are not installed"));
-            failed = true;
+            if let Some(pair) = keys.pairs.get_mut(&peer) {
+                pair.egress = previous;
+                pair.last_error = Some(format!("outgoing keys of {target:?} are not installed"));
+                failed = true;
+            }
         }
     }
     // the policies of a failed switch still point at the old keys, which are kept

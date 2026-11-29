@@ -47,10 +47,11 @@ async fn add_log_entry<Req: Serialize, Resp: DeserializeOwned>(
     insecure_client: bool,
 ) -> Result<Resp, AinariError> {
     let address = omikuji_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/{log_type}/internal");
 
-    let json_str = serde_json::to_string(entry).unwrap();
+    let json_str = serde_json::to_string(entry)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)

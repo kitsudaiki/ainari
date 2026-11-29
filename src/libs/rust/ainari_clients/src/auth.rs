@@ -42,7 +42,7 @@ const TOKEN_STATE_LIMIT: usize = 64 * 1024 * 1024;
 ///
 /// * `Result<JwkSet, AinariError>` - The public keys as JWKS.
 pub async fn get_token_keys(address: &str, insecure_client: bool) -> Result<JwkSet, AinariError> {
-    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT);
+    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT)?;
     let url = format!("{address}/v1alpha/token/keys");
 
     let response = client.get(url).send().await;
@@ -88,7 +88,7 @@ pub async fn get_token_state(
     revision: Option<&str>,
     insecure_client: bool,
 ) -> Result<Option<TokenStateResp>, AinariError> {
-    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT);
+    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT)?;
     // the revision is a hex-string, so it needs no encoding
     let url = match revision {
         Some(revision) => format!("{address}/v1alpha/token/state/internal?revision={revision}"),

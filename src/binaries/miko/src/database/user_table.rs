@@ -95,7 +95,7 @@ pub fn init_admin() -> Result<(), Box<dyn Error>> {
         project_role: ProjectRole::Member.to_string(),
     };
 
-    let users = list_users(&fake_admin_context).unwrap();
+    let users = list_users(&fake_admin_context)?;
     if !users.is_empty() {
         log::debug!("Already existing user found, so no new admin will be created.");
         return Ok(());
@@ -182,7 +182,7 @@ pub fn add_new_user(
         ));
     };
 
-    let (pw_hash, salt) = hash_new_passphrase(passphrase);
+    let (pw_hash, salt) = hash_new_passphrase(passphrase)?;
 
     // each user gets its own default-project, in which the user is admin
     let default_project_id = project_table::default_project_id(user_id);
@@ -234,17 +234,23 @@ const ARGON2_HASH_PREFIX: &str = "$argon2";
 ///
 /// The hash in the PHC string format, which contains the parameters and the salt, together with
 /// the value for the separate salt-column. The salt-column is only required by the legacy
-/// sha256-hashes, so it stays empty for argon2-hashes.
-fn hash_new_passphrase(passphrase: &Secret) -> (String, String) {
+/// sha256-hashes, so it stays empty for argon2-hashes. Returns an error, if the hash could not be
+/// created, which is not expected with the default parameters and a valid salt.
+fn hash_new_passphrase(passphrase: &Secret) -> QueryResult<(String, String)> {
     let mut salt_bytes = [0u8; 16];
     rand::rng().fill(&mut salt_bytes);
 
     let pw_hash = Argon2::default()
         .hash_password_with_salt(passphrase.reveal().as_bytes(), &salt_bytes)
-        .expect("argon2 with default parameters can not fail for a valid salt")
+        .map_err(|e| {
+            diesel::result::Error::DatabaseError(
+                DatabaseErrorKind::Unknown,
+                Box::new(format!("Failed to hash the passphrase: {e}")),
+            )
+        })?
         .to_string();
 
-    (pw_hash, String::new())
+    Ok((pw_hash, String::new()))
 }
 
 /// Checks, if a passphrase matches the stored passphrase-hash of a user.
@@ -311,9 +317,12 @@ pub fn upgrade_passphrase_hash(
     user_id: &String,
     passphrase: &Secret,
 ) -> Result<(), enums::DbError> {
-    let (new_pw_hash, new_salt) = hash_new_passphrase(passphrase);
+    let (new_pw_hash, new_salt) = hash_new_passphrase(passphrase).map_err(|e| {
+        log::error!("Database-error: {e:?}");
+        enums::DbError::InternalError
+    })?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     match diesel::update(users.filter(id.eq(user_id)))
         .set((pw_hash.eq(new_pw_hash), salt.eq(new_salt)))
@@ -353,9 +362,12 @@ pub fn update_passphrase(
         return Err(enums::DbError::NotFound);
     }
 
-    let (new_pw_hash, new_salt) = hash_new_passphrase(passphrase);
+    let (new_pw_hash, new_salt) = hash_new_passphrase(passphrase).map_err(|e| {
+        log::error!("Database-error: {e:?}");
+        enums::DbError::InternalError
+    })?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     match diesel::update(users.filter(id.eq(user_id)))
         .set((
@@ -387,7 +399,7 @@ pub fn update_passphrase(
 ///
 /// Returns the number of rows affected by the insert operation.
 pub fn add_user(user: UserEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
 
     diesel::insert_into(users).values(user).execute(&mut *conn)
@@ -407,7 +419,7 @@ pub fn add_user(user: UserEntry) -> QueryResult<usize> {
 /// Returns the UserEntry if found, or an appropriate DbError if not found
 /// or if there's an internal error.
 pub fn get_auth_user(user_id: &String) -> Result<UserEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     match users
         .filter(id.eq(user_id))
@@ -442,7 +454,7 @@ pub fn get_user(user_id: &String, context: &UserContext) -> Result<UserEntry, en
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     match users
         .filter(id.eq(user_id))
@@ -476,7 +488,7 @@ pub fn list_users(context: &UserContext) -> QueryResult<Vec<UserEntry>> {
         return dummy;
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     users.select(UserEntry::as_select()).load(&mut *conn)
 }
@@ -504,7 +516,7 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     // all sessions of the user, also the ones of its jobs, are ended, and the tombstone rejects
     // the tokens of the user, also if a user with the same ID is created again
@@ -533,7 +545,7 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
 /// The versions by the IDs of the users, or DbError::InternalError if there was an internal
 /// error.
 pub fn list_token_versions() -> Result<BTreeMap<String, i64>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::users::dsl::*;
     match users
         .filter(token_version.ne(0))
@@ -581,7 +593,7 @@ mod tests {
 
     fn hard_delete_user(user_id: &String) {
         use self::users::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(users.filter(id.eq(user_id))).execute(&mut *conn);
     }
 
@@ -783,7 +795,7 @@ mod tests {
         let admin_passphrase = Secret::from("admin-passphrase");
 
         hard_delete_user(&user_id);
-        let (old_pw_hash, old_salt) = hash_new_passphrase(&old_passphrase);
+        let (old_pw_hash, old_salt) = hash_new_passphrase(&old_passphrase).unwrap();
         let user = UserEntry {
             id: user_id.clone(),
             name: "Dave".to_string(),
@@ -837,7 +849,7 @@ mod tests {
         let wrong_passphrase = Secret::from("wrong-passphrase");
 
         // new hashes are argon2-hashes, which contain their own salt
-        let (pw_hash, salt) = hash_new_passphrase(&passphrase);
+        let (pw_hash, salt) = hash_new_passphrase(&passphrase).unwrap();
         assert!(pw_hash.starts_with(ARGON2_HASH_PREFIX));
         assert!(salt.is_empty());
 

@@ -14,6 +14,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::sync::MutexExt;
+
 /// A thread-safe counter that can be used to track and compare values.
 ///
 /// This struct provides a counter that can be incremented across threads and
@@ -57,7 +59,7 @@ impl Counter {
     /// * `false` otherwise.
     pub fn increase_check_reset(&self) -> bool {
         // Lock the mutex to safely access the counter value
-        let mut val = self.value.lock().expect("mutex poisoned");
+        let mut val = self.value.lock_or_recover();
 
         // Increment the counter value
         *val += 1;
@@ -78,7 +80,7 @@ impl Counter {
     /// * `new_compare` - The new value to compare against when checking the counter.
     pub fn update_compare(&mut self, new_compare: usize) {
         // Lock the mutex to ensure thread safety while updating the comparison value
-        let lock = self.value.lock().expect("mutex poisoned");
+        let lock = self.value.lock_or_recover();
 
         // Update the comparison value
         self.compare = new_compare;
