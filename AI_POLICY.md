@@ -32,6 +32,7 @@ features can be generated completely by AI, as long as the code is good and revi
 
     Documentation and issue texts are allowed to be generated, but AI can easily generate more text
     than anyone wants to read. They should be kept to a reasonable length as good as possible.
+    Bullet points are preferred over blocks of text, where reasonable.
 
 - **AI may not be used for issues marked as "good first issue"**
 
