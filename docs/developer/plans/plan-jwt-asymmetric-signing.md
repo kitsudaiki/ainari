@@ -12,8 +12,8 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 
 - [x] Step 1: asymmetric signing (ES384 default) and JWKS
 - [x] Step 2a: token version and tombstones
-- [ ] Step 2b: user sessions and refresh tokens
-- [ ] Step 2c: job sessions
+- [x] Step 2b: user sessions and refresh tokens
+- [x] Step 2c: job sessions
 - [ ] Step 3: state endpoint
 - [ ] Step 4: local verification
 - [ ] Step 5: project lock delay
@@ -153,8 +153,10 @@ leeway of 30 s.
 ### 3.3 Sessions, access and refresh tokens
 
 Every access token belongs to exactly one session. Sessions are stored in miko, in the new table
-`sessions`: `id`, `kind` (`user` | `job`), `user_id`, `project_id`, `refresh_hash`, `created_at`,
-`expires_at`, `revoked_at`, `description` (for jobs: component and job UUID).
+`sessions`: `id`, `kind` (`user` | `job`), `user_id`, `project_id`, `refresh_hash`,
+`previous_refresh_hash`, `created_at`, `expires_at`, `revoked_at`, `description` (for jobs:
+component and job UUID). An access token never lives longer than its session (`exp` is capped at
+`expires_at`).
 
 | Kind    | Created by                                                     | Max. lifetime (from creation)               | Ended by                                                    |
 | ------- | -------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------- |
@@ -168,14 +170,19 @@ Both lifetimes are configurable in `miko.toml`, so e.g. 7 days are possible for 
 - **Refresh token**: `<session id>.<32 random bytes base64url>`. Only the SHA-256 hash of the
   random part is stored (`refresh_hash`).
     - **Rotation**: every refresh returns a new refresh token and replaces the hash.
-    - **Reuse detection**: a refresh token with a known session id, but a wrong secret (an
-      older, already used one) revokes the whole session, because someone else has a copy.
+    - **Reuse detection**: the refresh token before the current one (`previous_refresh_hash`)
+      revokes the whole session, because someone else has a copy. Also, of two refreshes with
+      the same token at the same time only one succeeds (compare-and-swap on the hash), the
+      other one counts as reuse. Other wrong secrets are only rejected: the session id is
+      readable in every access token, so otherwise anyone, who sees an access token, could end
+      its session with a made-up refresh token.
     - **Maximum lifetime**: after `expires_at` a refresh is rejected. The session can't be
       extended, the user has to log in again (user session) or the job ends (job session).
     - Rows are deleted by a cleanup at every login, when `expires_at` has passed.
 - **API** (all in miko):
     - `POST /v1alpha/token` with `grant_type=client_credentials`: login, creates a user session,
-      returns `{ access_token, token_type, expires, refresh_token, session_expires }`.
+      returns `{ access_token, token_type, expires, refresh_token, session_expires }`. `expires`
+      and `session_expires` are seconds from now, like `expires` before.
     - `POST /v1alpha/token` with `grant_type=refresh_token&refresh_token=...[&project_id=...]`:
       for both kinds of sessions. Reads user, admin-flag, project and role again from the
       database, so a changed role is applied. `project_id` switches the project of the session:
@@ -188,11 +195,15 @@ Both lifetimes are configurable in `miko.toml`, so e.g. 7 days are possible for 
       sakura with the token of their job session, and sakura creates its own job session from
       it for its task. Each job session is independent and has its own max lifetime.
     - `DELETE /v1alpha/token` with the refresh token in the body: ends its session. Used by the
-      logout and by components at the end of a job.
+      logout and by components at the end of a job. It needs no access token (skip list of the
+      miko middleware), the refresh token is the proof, so a logout also works with an expired
+      access token.
     - `DELETE /v1alpha/token/all`: logout everywhere, revokes all **user** sessions of the own
-      user. `DELETE /v1alpha/user/{id}/tokens` the same for admins, also only for the user
-      sessions (running jobs are aborted separately, if needed). #1167 only adds the dashboard
-      button.
+      user. `DELETE /v1alpha/user/{id}/tokens/admin` (suffix `/admin` like the other admin
+      endpoints) the same for admins, also only for the user sessions (running jobs are aborted
+      separately, if needed). #1167 only adds the dashboard button.
+    - Until step 8, the `PUT` renewals create the new access token within the session of the
+      old one, so they end with the session as well.
     - A passphrase change doesn't end any session, existing tokens stay valid (as today).
     - Removed: `PUT /v1alpha/token` and `PUT /v1alpha/token/project/admin` (replaced by the
       refresh grant with `project_id` and by job sessions).
@@ -359,7 +370,8 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
 ### 3.10 Config and deployment
 
 - miko config (`src/binaries/miko/src/config.rs`, struct `Auth`): `token_key_path` and
-  `token_expire_time` are removed. New:
+  `token_expire_time` are removed (`token_expire_time` is renamed to
+  `access_token_expire_time`). New:
 
   | Key                         | Default    | Meaning                                         |
   | --------------------------- | ---------- | ----------------------------------------------- |
@@ -377,7 +389,8 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
   `deploy/operator/internal/secrets/`. The operator always uses the default ES384; a CRD field
   for the algorithm is only added, when another algorithm is needed in Kubernetes. The CRD field
   for the expire time is replaced by fields for the access token lifetime and both session
-  lifetimes. Mount path `/etc/ainari/token_signing_key.pem`.
+  lifetimes. Mount path `/etc/ainari/token_signing_key.pem`. Until step 9 the CRD field
+  `expireTime` is written as `access_token_expire_time`, the new CRD fields follow in step 9.
 - `example_configs/ainari/` and `testing/local_stack/configs/`: a test key instead of
   `token_key` (created with `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384`),
   `docker-compose.yml`, `.vscode/Readme.md` and `docs/developer/development.md` updated.
@@ -411,6 +424,10 @@ the human before the next one starts.
 
 ### Step 1: asymmetric signing (ES384 default) and JWKS (miko, operator, configs)
 
+**Summary:** miko signs the tokens asymmetrically (ES384 by default, also EdDSA and RS512) with a
+`kid` in every token. The public keys are published at `GET /v1alpha/token/keys`. The operator, the
+example configs and the local stack get a new key.
+
 Sections 3.1, 3.10 (only the key). Components still validate through miko.
 
 - `token_handling.rs`: ES384, EdDSA and RS512 with `kid`, key from `signing_key_path`,
@@ -426,6 +443,10 @@ Sections 3.1, 3.10 (only the key). Components still validate through miko.
   operator tests generate a valid P-384 PEM.
 
 ### Step 2a: token version and tombstones (miko)
+
+**Summary:** Every user gets a token version, which is increased, when its projects or roles change,
+so its older tokens are rejected. Deleted users and projects leave a tombstone, which rejects the
+tokens created before the deletion.
 
 Section 3.4 without sessions.
 
@@ -443,26 +464,43 @@ Section 3.4 without sessions.
 
 ### Step 2b: user sessions and refresh tokens (miko)
 
+**Summary:** A login starts a session with a maximal lifetime and returns a refresh token, which is
+rotated with every refresh and ends the session, when it is reused. Sessions can be ended by a
+logout, a logout everywhere or an admin, and every access token is rejected together with its
+session.
+
 Section 3.3 for user sessions. The `PUT` endpoints stay until step 8.
 
 - Migration `sessions`, `sid` claim, login creates a session, refresh grant (rotation, reuse
   detection, max lifetime, `project_id` with the admin rules), `DELETE /v1alpha/token`,
   `DELETE /v1alpha/token/all`, `DELETE /v1alpha/user/{id}/tokens`, deletion of users/projects
   revokes their sessions, cleanup, config.
-- The default access lifetime stays at 3600 s for now.
+- The default access lifetime stays at 3600 s for now. The kind `job` and its config follow in
+  step 2c.
 - Done when: unit tests for rotation, reuse detection, max lifetime, project switch (assigned
   project, admin in foreign project, refused for non-admins), and that a revoked session is
   rejected by miko.
 
 ### Step 2c: job sessions (miko)
 
+**Summary:** Components can start their own job sessions with the token of a user, which are not
+ended by a logout of the user. They have their own maximal lifetime and end with the job or with the
+deletion of the user or project.
+
 `POST /v1alpha/token/job/internal`, `max_job_session_lifetime`.
+
+- Besides the middleware, `start_job_session` checks the token against the database itself, so
+  an outdated token or one of an ended session can never start a job session.
 
 - Done when: unit tests show, that logout and logout everywhere don't revoke job sessions,
   deletion of the user or project does; a job session can't be created with an outdated or
   revoked user token.
 
 ### Step 3: state endpoint (miko)
+
+**Summary:** miko provides the revocation state (token versions, ended sessions, tombstones, locked
+projects) as an internal endpoint with a revision counter. The other components use it in step 4 to
+verify tokens without asking miko.
 
 Section 3.5. `GET /v1alpha/token/state/internal`, `revision` counter, `304` handling,
 `TokenStateResp` in `ainari_api_structs`. The miko middleware has to allow this internal endpoint
@@ -473,6 +511,10 @@ with the API key alone (as `authorize_internal_endpoints_by_api_key` does for th
   otherwise.
 
 ### Step 4: local verification (ainari_api, all components)
+
+**Summary:** All components verify the tokens locally with the public keys of miko and the synced
+revocation state, instead of calling miko for every request. They keep working with the last state,
+if miko is down, but reject writes, when the state is too old.
 
 Section 3.6.
 
@@ -488,10 +530,16 @@ Section 3.6.
 
 ### Step 5: project lock delay (isekai)
 
+**Summary:** isekai waits after locking a project, until all components know about the lock, before
+it reads the project for a backup or restore.
+
 Section 3.7. isekai waits `effective_after` after locking. Sequence diagrams updated. (The
 stale-state rule is part of step 4.)
 
 ### Step 6a: `TokenSession` and hanami (ainari_clients, hanami)
+
+**Summary:** A shared `TokenSession` starts a job session, refreshes its tokens and ends it at the
+end of the job. The VM migration of hanami is the first user of it.
 
 Section 3.8, first part. The `PUT` renewals still exist, so isekai and sakura keep working
 unchanged until their steps.
@@ -504,6 +552,9 @@ unchanged until their steps.
 
 ### Step 6b: job sessions in isekai
 
+**Summary:** Backups and restores of isekai run with their own job session, so they don't fail, when
+the token of the user expires or the user logs out.
+
 Section 3.8, isekai. `Services` keeps a `TokenSession`, `context_for_project` starts the session
 with the target project instead of calling `PUT /v1alpha/token/project/admin`.
 
@@ -512,6 +563,9 @@ with the target project instead of calling `PUT /v1alpha/token/project/admin`.
   everywhere during the job.
 
 ### Step 6c: job sessions in sakura
+
+**Summary:** Every task of sakura starts its own job session when it is created, so tasks waiting in
+the queue don't depend on the token of the request.
 
 Section 3.8, sakura. Every task starts its own job session at creation and ends it, when it is
 finished.
@@ -522,12 +576,19 @@ finished.
 
 ### Step 7a: SDKs and CLI (Go, Python)
 
+**Summary:** The Go and Python SDKs keep the refresh token and refresh the access token before it
+expires or after a `401`. They get functions for the project switch, the logout and the logout
+everywhere.
+
 Section 3.9, Go SDK, CLI and Python SDK.
 
 - Done when: SDK unit tests with a fake server: refresh before expiry, refresh on `401` with one
   retry, no endless loop when the refresh fails. `ainarictl token renew` uses the refresh grant.
 
 ### Step 7b: dashboard
+
+**Summary:** The dashboard refreshes its access token instead of logging out, switches projects with
+the refresh and ends its session at the logout.
 
 Section 3.9, dashboard.
 
@@ -537,12 +598,21 @@ Section 3.9, dashboard.
 
 ### Step 8: removal of the `PUT` renewals
 
+**Summary:** The old renewal endpoints, which allowed to extend a token forever, are removed,
+because nothing uses them anymore.
+
 Remove `PUT /v1alpha/token`, `PUT /v1alpha/token/project/admin`, their structs and
 `ainari_clients::auth::renew_token*`. Nothing should use them anymore after steps 6a–7b.
 
 ### Step 9: defaults, e2e tests, docs
 
-- Default `access_token_expire_time` 300 s in the code, operator, example configs.
+**Summary:** The access tokens get their short default lifetime of 300 s and the operator gets the
+new lifetime fields. End-to-end tests cover the refresh, the revocation and a stopped miko, and the
+user and deployer docs are updated.
+
+- Default `access_token_expire_time` 300 s in the code, operator, example configs. Operator CRD:
+  `expireTime` is replaced by fields for the access token lifetime and both session lifetimes
+  (`make generate` and `make manifests`).
 - e2e (`testing/ainari_test/suites/auth.py`): refresh, project switch, logout, reused refresh
   token rejected, `DELETE /v1alpha/token/all` makes the old access token fail at hanami within
   `sync_interval + 2 s`. In `backups.py`: a backup started before a logout everywhere finishes.

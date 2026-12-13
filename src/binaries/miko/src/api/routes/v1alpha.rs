@@ -42,7 +42,16 @@ pub fn v1alpha_routes() -> Scope {
                     resource("")
                         .route(put().to(renew_token_v1_0::renew_token))
                         .route(post().to(create_token_v1_0::create_token))
-                        .route(get().to(validate_token_v1_0::validate_token)),
+                        .route(get().to(validate_token_v1_0::validate_token))
+                        .route(delete().to(revoke_token_v1_0::revoke_token)),
+                )
+                .service(
+                    resource("/all").route(delete().to(revoke_all_tokens_v1_0::revoke_all_tokens)),
+                )
+                .service(
+                    resource("/job/internal").route(
+                        post().to(create_job_token_internal_v1_0::create_job_token_internal),
+                    ),
                 )
                 .service(resource("/keys").route(get().to(get_token_keys_v1_0::get_token_keys)))
                 .service(resource("/project/admin").route(
@@ -120,6 +129,11 @@ pub fn v1alpha_routes() -> Scope {
                     resource("/{user_id}/admin")
                         .route(get().to(get_user_admin_v1_0::get_user_admin))
                         .route(delete().to(delete_user_admin_v1_0::delete_user_admin)),
+                )
+                .service(
+                    resource("/{user_id}/tokens/admin").route(
+                        delete().to(revoke_user_tokens_admin_v1_0::revoke_user_tokens_admin),
+                    ),
                 )
                 .service(
                     resource("/{user_id}/set_project_role/admin")

@@ -14,10 +14,14 @@
 
 pub mod change_passphrase_admin_v1_0;
 pub mod change_passphrase_v1_0;
+pub mod create_job_token_internal_v1_0;
 pub mod create_token_v1_0;
 pub mod get_token_keys_v1_0;
 pub mod renew_token_for_project_admin_v1_0;
 pub mod renew_token_v1_0;
+pub mod revoke_all_tokens_v1_0;
+pub mod revoke_token_v1_0;
+pub(crate) mod sessions;
 pub mod validate_token_v1_0;
 
 use crate::database::project_table;

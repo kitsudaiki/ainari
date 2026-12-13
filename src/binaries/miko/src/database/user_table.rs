@@ -25,6 +25,7 @@ use subtle::ConstantTimeEq;
 use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::db_handle;
 use crate::database::project_table;
+use crate::database::session_table;
 use crate::database::user_project_mapping_table;
 
 use ainari_api_structs::user_context::UserContext;
@@ -504,11 +505,12 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::users::dsl::*;
-    // the tombstone rejects the tokens of the user, also if a user with the same ID is created
-    // again
+    // all sessions of the user, also the ones of its jobs, are ended, and the tombstone rejects
+    // the tokens of the user, also if a user with the same ID is created again
     let result = conn.transaction(|conn| {
         let deleted = diesel::delete(users.filter(id.eq(user_id))).execute(conn)?;
         if deleted > 0 {
+            session_table::revoke_sessions_of_user(conn, user_id, None)?;
             auth_tombstone_table::add_tombstone(conn, TombstoneKind::User, user_id)?;
         }
         Ok::<_, diesel::result::Error>(())

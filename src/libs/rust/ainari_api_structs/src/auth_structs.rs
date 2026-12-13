@@ -25,7 +25,33 @@ use ainari_common::secret::Secret;
 pub struct UserTokenResp {
     pub access_token: String,
     pub token_type: String,
+    /// Lifetime of the access-token in seconds
     pub expires: u64,
+    /// New refresh-token of the session, which replaces the one before. Not set by the renewals
+    /// over `PUT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    /// Seconds until the end of the session, after which a new login is required. Not set by the
+    /// renewals over `PUT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_expires: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct JobSessionReq {
+    /// Project of the job. If not set, the project of the token of the request is used.
+    #[validate(length(min = 4, max = 127))]
+    pub project_id: Option<String>,
+    /// Description of the job, like the component and the ID of the job
+    #[validate(length(min = 1, max = 1024))]
+    pub description: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct TokenRevokeReq {
+    /// Refresh-token of the session, which should be ended
+    #[validate(length(min = 1, max = 512))]
+    pub refresh_token: String,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
@@ -46,13 +72,19 @@ pub struct TokenProjectAdminReq {
 #[derive(Debug, Deserialize, Validate)]
 pub struct OAuth2Request {
     pub token_format: String,
+    /// `client_credentials` for a login, `refresh_token` for a refresh
     pub grant_type: String,
+    /// ID of the user, only for a login
     #[validate(length(min = 4, max = 127))]
-    pub client_id: String,
+    pub client_id: Option<String>,
+    /// Passphrase of the user, only for a login
     #[validate(length(min = 8, max = 4096))]
-    pub client_secret: String,
+    pub client_secret: Option<String>,
+    /// Refresh-token of the session, only for a refresh
+    #[validate(length(min = 1, max = 512))]
+    pub refresh_token: Option<String>,
     /// Project, for which the token is created. If not set, the default-project of the user is
-    /// used.
+    /// used for a login and the current project of the session for a refresh.
     #[validate(length(min = 4, max = 127))]
     pub project_id: Option<String>,
     // pub username: Option<String>,
@@ -91,6 +123,9 @@ pub struct TokenClaims {
     pub tv: i64,
     /// Random ID of the token, only for the correlation of logs
     pub jti: String,
+    /// ID of the session, to which the token belongs. The token is rejected, when the session is
+    /// ended.
+    pub sid: String,
 }
 
 /// Algorithm, with which miko signs the tokens. Only asymmetric algorithms are supported, so the

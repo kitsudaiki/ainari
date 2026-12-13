@@ -26,6 +26,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::config;
 use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::project_table;
+use crate::database::session_table::{self, SessionEntry};
 use crate::database::user_table::{self, UserEntry};
 
 use ainari_api_structs::auth_structs::{Jwk, JwkSet, TokenAlgorithm, TokenClaims};
@@ -75,6 +76,7 @@ pub fn init_token_keys() {
 /// user, the project and the role, it was created for, also when they were changed or deleted
 /// in the meantime. A token is rejected, as soon as
 ///
+/// - its session was ended,
 /// - the user was deleted, also if a user with the same ID was created again,
 /// - the token version of the user was increased (see `user_table::bump_token_versions`), because
 ///   its admin-flag or its projects or roles were changed,
@@ -84,14 +86,20 @@ pub fn init_token_keys() {
 ///
 /// * `claims` - The content of the token, which was already validated by `validate_token`
 /// * `is_renewal` - True for the renewal of a token. It reads the project and the role again from
-///   the database, so only the user is checked, but not the token version and the project. A user,
-///   whose role was changed, can get a new token this way without a new login.
+///   the database, so only the session and the user are checked, but not the token version and the
+///   project. A user, whose role was changed, can get a new token this way without a new login.
 ///
 /// # Returns
 ///
 /// * `Ok(())` - If the token still matches the database
 /// * `Err(String)` - The reason, why the token is not valid anymore
 pub fn check_token_against_database(claims: &TokenClaims, is_renewal: bool) -> Result<(), String> {
+    let ended_session_msg = "Session of the token was ended".to_string();
+    let session = session_table::get_session(&claims.sid).map_err(|_| ended_session_msg.clone())?;
+    if session.revoked_at.is_some() || session.user_id != claims.user_id {
+        return Err(ended_session_msg);
+    }
+
     let deleted_user_msg = "User of the token doesn't exist anymore".to_string();
     let user = user_table::get_auth_user(&claims.user_id).map_err(|_| deleted_user_msg.clone())?;
     if auth_tombstone_table::is_deleted_since(TombstoneKind::User, &claims.user_id, claims.iat)
@@ -129,10 +137,14 @@ pub fn check_token_against_database(claims: &TokenClaims, is_renewal: bool) -> R
     Ok(())
 }
 
-/// Deletes the tombstones of deleted users and projects, which are not needed anymore, because
-/// all tokens, which were created before the deletion, are expired. Errors are only logged.
-pub fn prune_tombstones() {
-    let max_age = config::CONFIG.auth.token_expire_time + LEEWAY;
+/// Deletes the sessions, whose maximal lifetime has passed, and the tombstones of deleted users
+/// and projects, which are not needed anymore, because all tokens, which were created before the
+/// deletion, are expired. Errors are only logged.
+pub fn cleanup_expired_entries() {
+    if session_table::delete_expired_sessions().is_err() {
+        log::warn!("Failed to delete the expired sessions");
+    }
+    let max_age = config::CONFIG.auth.access_token_expire_time + LEEWAY;
     if auth_tombstone_table::prune_tombstones(max_age).is_err() {
         log::warn!("Failed to delete the old tombstones of deleted users and projects");
     }
@@ -141,7 +153,8 @@ pub fn prune_tombstones() {
 /// Creates a new JSON Web Token (JWT) for a user.
 ///
 /// This function generates a signed JWT containing the user's claims. The token
-/// will expire after the time specified in the configuration.
+/// will expire after the time specified in the configuration, but not after the end of its
+/// session.
 ///
 /// The user has to be read from the database before the role, so a token never gets the current
 /// token version of the user together with an older role.
@@ -151,40 +164,49 @@ pub fn prune_tombstones() {
 /// * `user` - The user from the database
 /// * `project_id` - The unique identifier for the project
 /// * `project_role` - Role of the user in the selected project
+/// * `session` - The session, to which the token belongs
 ///
 /// # Returns
 ///
-/// * `Ok(String)` - The generated JWT string if successful
+/// * `Ok((String, u64))` - The generated JWT string and its lifetime in seconds
 /// * `Err(())` - If token creation fails
-pub fn create_token(user: &UserEntry, project_id: &str, project_role: &str) -> Result<String, ()> {
-    let token_expire_time = config::CONFIG.auth.token_expire_time;
-
+pub fn create_token(
+    user: &UserEntry,
+    project_id: &str,
+    project_role: &str,
+    session: &SessionEntry,
+) -> Result<(String, u64), ()> {
     // current time in seconds since UNIX epoch
     let current = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
+    let session_end = u64::try_from(session.expires_at).unwrap_or(0);
+    let expiration = (current + config::CONFIG.auth.access_token_expire_time).min(session_end);
 
     let claims = TokenClaims {
         user_id: user.id.clone(),
         project_id: project_id.to_string(),
         is_admin: user.is_admin.clone(),
         project_role: project_role.to_string(),
-        exp: current + token_expire_time,
+        exp: expiration,
         iat: current,
         iss: ISSUER.to_string(),
         tv: user.token_version,
         jti: uuid::Uuid::new_v4().to_string(),
+        sid: session.id.clone(),
     };
 
     match TOKEN_KEYS.sign(&claims) {
         Ok(token) => {
             log::debug!(
-                "Successfully created token '{}' for user-id '{}' and project-id '{project_id}'",
+                "Successfully created token '{}' of session '{}' for user-id '{}' and project-id \
+                 '{project_id}'",
                 claims.jti,
+                session.id,
                 user.id
             );
-            Ok(token)
+            Ok((token, expiration.saturating_sub(current)))
         }
         Err(e) => {
             log::error!("Failed to create user-token: {e}");
@@ -547,6 +569,7 @@ mod tests {
             iss: iss.to_string(),
             tv: 3,
             jti: "jti".to_string(),
+            sid: "sid".to_string(),
         }
     }
 
@@ -781,9 +804,32 @@ mod tests {
         .unwrap();
     }
 
+    /// Starts a new session for a user.
+    ///
+    /// # Returns
+    ///
+    /// The session.
+    fn new_session(user_id: &str, project_id: &str) -> SessionEntry {
+        let now = auth_tombstone_table::now_timestamp();
+        let session = SessionEntry {
+            id: uuid::Uuid::new_v4().to_string(),
+            kind: session_table::SessionKind::User.as_str().to_string(),
+            user_id: user_id.to_string(),
+            project_id: project_id.to_string(),
+            refresh_hash: "hash".to_string(),
+            previous_refresh_hash: None,
+            description: String::new(),
+            created_at: now,
+            expires_at: now + 3600,
+            revoked_at: None,
+        };
+        assert!(session_table::add_session(session.clone()).is_ok());
+        session
+    }
+
     /// Claims of a token, which would be created now for the user and the project, like by a
-    /// login or a renewal. The issue-time is in the next second, so the token is newer than
-    /// all deletions of the test.
+    /// login or a renewal, within a new session. The issue-time is in the next second, so the
+    /// token is newer than all deletions of the test.
     fn new_claims(user_id: &str, project_id: &str) -> TokenClaims {
         let user = user_table::get_auth_user(&user_id.to_string())
             .ok()
@@ -793,6 +839,7 @@ mod tests {
             project_id: project_id.to_string(),
             iat: auth_tombstone_table::now_timestamp() as u64 + 1,
             tv: user.token_version,
+            sid: new_session(user_id, project_id).id,
             ..claims(60, ISSUER)
         }
     }
@@ -889,12 +936,15 @@ mod tests {
             check_token_against_database(&new_claims(&user_id, &other_project_id), false).is_err()
         );
 
-        // a new project with the same ID doesn't accept the tokens of the deleted one
+        // the session in the deleted project was ended
+        assert!(check_token_against_database(&old_of_project, true).is_err());
+
+        // a new project with the same ID doesn't accept the tokens of the deleted one. The token
+        // gets an active session, so only the tombstone rejects it.
         project_table::add_new_project(&other_project_id, "test", &context).unwrap();
         let old_of_project = TokenClaims {
-            tv: new_claims(&user_id, &project_id).tv,
             iat: old_of_project.iat - 1,
-            ..old_of_project
+            ..new_claims(&user_id, &other_project_id)
         };
         assert!(check_token_against_database(&old_of_project, false).is_err());
         let new = new_claims(&user_id, &other_project_id);
@@ -910,9 +960,14 @@ mod tests {
         assert!(check_token_against_database(&old, true).is_err());
 
         // a new user with the same ID doesn't accept the tokens of the deleted one, also if the
-        // token version is the same
+        // token version is the same. The token gets an active session, so only the tombstone
+        // rejects it.
         add_test_user(&user_id);
-        let old = TokenClaims { tv: 0, ..old };
+        let old = TokenClaims {
+            tv: 0,
+            sid: new_session(&user_id, &project_id).id,
+            ..old
+        };
         assert!(check_token_against_database(&old, false).is_err());
         assert!(check_token_against_database(&old, true).is_err());
         let new = new_claims(&user_id, &project_id);
@@ -927,5 +982,6 @@ mod tests {
             auth_tombstone_table::hard_delete_tombstone(id);
         }
         auth_tombstone_table::hard_delete_tombstone(&user_id);
+        session_table::hard_delete_sessions_of_user(&user_id);
     }
 }

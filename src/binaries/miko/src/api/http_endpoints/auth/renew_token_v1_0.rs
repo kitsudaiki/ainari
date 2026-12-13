@@ -17,8 +17,6 @@ use apistos::actix::CreatedJson;
 use apistos::api_operation;
 use validator::Validate;
 
-use crate::config;
-use crate::core::token_handling;
 use crate::database::user_table;
 
 use ainari_api::errors::ErrorResponse;
@@ -28,7 +26,7 @@ use ainari_api_structs::user_context::UserContext;
 #[api_operation(
     tag = "auth",
     summary = "Renew Token",
-    description = r###"Create a new access-token for the user of the current token, in order to extend the session.
+    description = r###"Create a new access-token for the user of the current token. The new token belongs to the same session as the current one, so it is valid at most until the end of the session.
 
 With `project_id` in the body, the new token is created for this project instead of the project of the current token, which switches the project without a new login. The user must be assigned to the project. The role within the project is read again in both cases, so changes of the role are applied with the renewal."###,
     error_code = 400,
@@ -56,21 +54,10 @@ pub async fn renew_token(
     // get the current role of the user within the project, which also checks the access to it
     let project_role = super::get_project_role_for_token(&user.id, &project_id)?;
 
-    let token =
-        token_handling::create_token(&user, &project_id, project_role.as_str()).map_err(|_| {
-            ainari_api::report_internal_error!(
-                Some(&context),
-                "Failed to create token for user '{}' in project '{project_id}'",
-                user.id
-            );
-            ErrorResponse::InternalError("Internal Error".to_string())
-        })?;
-
-    let response = UserTokenResp {
-        access_token: token,
-        token_type: "bearer".to_string(),
-        expires: config::CONFIG.auth.token_expire_time,
-    };
+    // the new token belongs to the same session, so the renewal ends with the session
+    let session = super::sessions::session_of_context(&context)?;
+    let response =
+        super::sessions::token_response(&user, &project_id, project_role, &session, None)?;
 
     Ok(CreatedJson(response))
 }

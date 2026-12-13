@@ -16,6 +16,7 @@ pub mod auth_tombstone_table;
 pub mod db_handle;
 pub mod project_table;
 pub mod quota_table;
+pub mod session_table;
 pub mod user_project_mapping_table;
 pub mod user_table;
 

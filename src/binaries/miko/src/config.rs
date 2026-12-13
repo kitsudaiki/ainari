@@ -57,7 +57,24 @@ pub struct Auth {
     /// Additional public keys, which are only used to verify tokens
     #[serde(default)]
     pub verification_keys: Vec<VerificationKey>,
-    pub token_expire_time: u64,
+    /// Lifetime of the access-tokens in seconds
+    #[serde(default = "default_access_token_expire_time")]
+    pub access_token_expire_time: u64,
+    /// Maximal lifetime of a user-session in seconds, after which a new login is required
+    #[serde(default = "default_max_session_lifetime")]
+    pub max_session_lifetime: u64,
+    /// Maximal lifetime of a job-session in seconds, after which the job can't refresh its tokens
+    /// anymore
+    #[serde(default = "default_max_session_lifetime")]
+    pub max_job_session_lifetime: u64,
+}
+
+fn default_access_token_expire_time() -> u64 {
+    3600
+}
+
+fn default_max_session_lifetime() -> u64 {
+    6 * 3600
 }
 
 /// Public key, which is accepted for the verification of tokens, but not used for signing.

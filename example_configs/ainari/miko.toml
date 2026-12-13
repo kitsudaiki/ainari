@@ -24,7 +24,7 @@ file_path = "/etc/ainari/miko_db"
 
 [auth]
 signing_key_path = "/etc/ainari/token_signing_key.pem"
-token_expire_time = 3600
+access_token_expire_time = 3600
 
 [endpoints.hanami]
 public_address = "http://127.0.0.1:11418"

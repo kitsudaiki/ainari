@@ -101,6 +101,45 @@ Unique indexes:
     `project_id` and `user_id` are only the primary key for the queries, the SQL-table itself has no
     primary key constraint. Each of the two values alone can exist multiple times.
 
+## sessions
+
+Sessions of the logins of users and of the jobs of the components, which act for a user. Every
+access-token belongs to one session (claim `sid`) and is rejected, when its session was ended. The
+timestamps are unix-timestamps in seconds.
+
+- `kind` is `user` for the session of a login, and `job` for the session of a job, like a backup.
+  A logout or a logout everywhere only ends the sessions of the kind `user`.
+- `project_id` is the project of the last access-token, which is used by a refresh without a
+  requested project.
+- `refresh_hash` is the sha256-hash of the secret of the current refresh-token, which has the form
+  `<id>.<secret>`. Every refresh replaces it and moves the old one to `previous_refresh_hash`. A
+  refresh-token, which matches `previous_refresh_hash`, was used twice, so the session is ended.
+- `description` is empty for the sessions of logins, and describes the job for job-sessions.
+- `expires_at` is the maximal lifetime of the session (`auth.max_session_lifetime` or
+  `auth.max_job_session_lifetime`). Afterwards it can't be refreshed anymore and is deleted at the
+  next login.
+- `revoked_at` is set, when the session was ended before, by a logout, a logout everywhere, the end
+  of its job, the reuse of a refresh-token or the deletion of its user or project. NULL while it
+  is active.
+
+| field                 | type         | is primary | constraints   |
+| --------------------- | ------------ | ---------- | ------------- |
+| id                    | VARCHAR(40)  | x          | NOT NULL      |
+| kind                  | VARCHAR(8)   |            | NOT NULL      |
+| user_id               | VARCHAR(256) |            | NOT NULL      |
+| project_id            | VARCHAR(256) |            | NOT NULL      |
+| refresh_hash          | VARCHAR(64)  |            | NOT NULL      |
+| previous_refresh_hash | VARCHAR(64)  |            |               |
+| description           | TEXT         |            | NOT NULL      |
+| created_at            | BIGINT       |            | NOT NULL      |
+| expires_at            | BIGINT       |            | NOT NULL      |
+| revoked_at            | BIGINT       |            |               |
+
+Indexes:
+
+- `sessions_user_id`: `(user_id)`
+- `sessions_project_id`: `(project_id)`
+
 ## auth_tombstones
 
 Users and projects, which were deleted. Tokens of a deleted user or project, which were created

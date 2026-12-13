@@ -17,8 +17,6 @@ use apistos::actix::CreatedJson;
 use apistos::api_operation;
 use validator::Validate;
 
-use crate::config;
-use crate::core::token_handling;
 use crate::database::user_table;
 
 use ainari_api::common_functions::check_admin_context;
@@ -51,19 +49,10 @@ pub async fn renew_token_for_project_admin(
     let project_id = body.into_inner().project_id;
     let project_role = super::get_admin_role_for_token(&user, &project_id)?;
 
-    let token =
-        token_handling::create_token(&user, &project_id, project_role.as_str()).map_err(|_| {
-            ainari_api::report_internal_error!(
-                Some(&context),
-                "Failed to create token for user '{}' in project '{project_id}'",
-                user.id
-            );
-            ErrorResponse::InternalError("Internal Error".to_string())
-        })?;
+    // the new token belongs to the same session, so the renewal ends with the session
+    let session = super::sessions::session_of_context(&context)?;
+    let response =
+        super::sessions::token_response(&user, &project_id, project_role, &session, None)?;
 
-    Ok(CreatedJson(UserTokenResp {
-        access_token: token,
-        token_type: "bearer".to_string(),
-        expires: config::CONFIG.auth.token_expire_time,
-    }))
+    Ok(CreatedJson(response))
 }

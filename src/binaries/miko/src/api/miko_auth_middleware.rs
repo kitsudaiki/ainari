@@ -53,6 +53,9 @@ pub async fn authorization_middleware(
     // skip check for specific endpoints
     skip_check |= uri == "/v1alpha/is_ready" && *req.method() == Method::GET;
     skip_check |= uri == "/v1alpha/token" && *req.method() == Method::POST;
+    // the logout is authenticated by the refresh-token in the body, so it also works with an
+    // expired access-token
+    skip_check |= uri == "/v1alpha/token" && *req.method() == Method::DELETE;
     skip_check |= uri == "/v1alpha/token/keys" && *req.method() == Method::GET;
     skip_check |= uri == "/openapi.json" && *req.method() == Method::GET;
     skip_check |= uri == "/v1alpha/endpoints" && *req.method() == Method::GET;

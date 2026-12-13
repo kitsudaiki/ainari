@@ -45,12 +45,14 @@ read from the env-variable `AINARI_MYSQL_PASSWORD`.
 
 ### `auth` Configuration
 
-| Parameter            | Type            | Default    | Description                                                                                                  |
-| -------------------- | --------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `signing_key_path`   | string          | _required_ | Path to the private key (PKCS#8 PEM), which signs the tokens. See [Token-Signing-Key](token_signing_key.md). |
-| `signing_algorithm`  | string          | `ES384`    | Algorithm of the tokens: `ES384`, `EdDSA` or `RS512`. Has to match the signing-key.                          |
-| `verification_keys`  | list of tables  | `[]`       | Additional public keys, which are only used to verify tokens. See below.                                     |
-| `token_expire_time`  | integer         | _required_ | Token expiration time in seconds.                                                                            |
+| Parameter                  | Type           | Default    | Description                                                                                                      |
+| -------------------------- | -------------- | ---------- | ---------------------------------------------------------------------------------------------------------------- |
+| `signing_key_path`         | string         | _required_ | Path to the private key (PKCS#8 PEM), which signs the tokens. See [Token-Signing-Key](token_signing_key.md).     |
+| `signing_algorithm`        | string         | `ES384`    | Algorithm of the tokens: `ES384`, `EdDSA` or `RS512`. Has to match the signing-key.                              |
+| `verification_keys`        | list of tables | `[]`       | Additional public keys, which are only used to verify tokens. See below.                                         |
+| `access_token_expire_time` | integer        | `3600`     | Lifetime of the access-tokens in seconds. They are renewed with the refresh-token.                               |
+| `max_session_lifetime`     | integer        | `21600`    | Maximal lifetime of a session in seconds, after which a new login is required.                                   |
+| `max_job_session_lifetime` | integer        | `21600`    | Maximal lifetime of the session of a job (e.g. a backup) in seconds. Longer jobs fail, when their tokens expire. |
 
 Each entry of `verification_keys` has the parameters:
 
