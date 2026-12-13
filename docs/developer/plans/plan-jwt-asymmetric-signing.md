@@ -15,7 +15,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 2b: user sessions and refresh tokens
 - [x] Step 2c: job sessions
 - [x] Step 3: state endpoint
-- [ ] Step 4: local verification
+- [x] Step 4: local verification
 - [ ] Step 5: project lock delay
 - [ ] Step 6a: `TokenSession` and hanami
 - [ ] Step 6b: job sessions in isekai
@@ -284,16 +284,25 @@ Adding a user to a project also bumps the version, so practically every user has
 New module `src/libs/rust/ainari_api/src/token_verifier.rs`:
 
 - `TokenVerifier` holds `RwLock<VerifierState { keys: HashMap<kid, (Algorithm, DecodingKey)>, state:
-  TokenStateResp, last_sync: Instant }>` and is stored in `ApiValidationConfig` (as `Arc`).
-- Background task, started in `http_server.rs` of each component (one helper, e.g.
-  `TokenVerifier::spawn(&config)`):
+  TokenStateResp, last_sync: Instant }>` and is stored in `ApiValidationConfig` (as `Arc`,
+  replaces `miko_address` and `skip_tls_verification` there).
+- **miko address**: the `[miko] address` of the components has to reach the internal port of
+  miko, because the state is an internal endpoint. The operator already renders the internal
+  address; the example configs and the local stack use port 10417. isekai verifies with its
+  `internal_address`.
+- Background task, started in `http_server.rs` of each component with
+  `ApiValidationConfig::start_token_verifier()` (an `actix_rt::spawn` task in the runtime of the
+  server):
     - fetches the JWKS at startup and every 10 min,
     - fetches the state every `sync_interval`,
     - on an unknown `kid`: fetches the JWKS again, at most once per 30 s.
+    - retries every second, as long as the keys or the state are missing.
 - The keys are built from the JWKS with the `alg` of each JWK (`DecodingKey::from_jwk`), like in
   miko: the `alg` of the token header has to be the one of its key. JWKs with an unknown `alg` or
   `kty` are skipped with a warning, so a newer miko can publish keys of a new algorithm, before
-  all components support it.
+  all components support it (`ainari_clients::auth::get_token_keys` parses every key alone).
+- A token with a **newer** `tv` than the state is accepted: the state can be older than a token,
+  which was refreshed directly after a change. Only older versions are rejected.
 - `verify(token) -> Result<(UserContext, project_locked), VerifyError>`: signature, claims
   (decoded as `TokenClaims`), `sid` not revoked, `tv`, tombstones (with the `iat` rule of section
   3.4), lock.
@@ -301,11 +310,13 @@ New module `src/libs/rust/ainari_api/src/token_verifier.rs`:
   of the issue). When the state is older than 3 × `sync_interval`, a warning is logged and
   writes of users are rejected (section 3.7). As
   access tokens live 5 min and can't be refreshed while miko is down, the exposure is bounded.
-- **No keys yet** (component started while miko was down): requests with a token get `503`,
-  the task retries.
+- **No keys yet** (component started while miko was down): requests with a token get `503`
+  (new `ErrorResponse::ServiceUnavailable`), the task retries.
 - `check_auth_header` in `auth_middleware.rs` calls the verifier instead of
   `ainari_clients::auth::check_token`; `check_token` and the miko-call are removed.
   `GET /v1alpha/token` stays for the CLI/SDKs (`ainarictl token validate`).
+- Tests use the fake miko of `ainari_api::testing` (feature `testing`): it serves the JWKS and a
+  changeable state with `sync_interval = 1` and signs tokens with a test key.
 
 ### 3.7 Project lock
 

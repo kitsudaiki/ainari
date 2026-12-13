@@ -60,6 +60,9 @@ pub async fn run_server() -> Result<(), impl Error> {
     )
     // the internal endpoints are only reachable over the internal port
     .restrict_internal_endpoints(internal_port);
+    // the tokens are verified locally with the keys and the revocation-state of miko, which are
+    // synced in the background
+    api_validation_config.start_token_verifier();
 
     // init server with openapi-docu-generator
     HttpServer::new(move || {

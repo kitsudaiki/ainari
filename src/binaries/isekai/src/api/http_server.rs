@@ -53,7 +53,7 @@ pub async fn run_server() -> Result<(), impl Error> {
     log::info!("HTTP-server listen internally on {internal_ip}:{internal_port}");
 
     let api_validation_config = ApiValidationConfig::new(
-        &config::CONFIG.miko.public(),
+        &config::CONFIG.miko.internal(),
         &config::CONFIG.api,
         &config::INTERNAL_API_KEY,
         config::CONFIG.skip_tls_verification,
@@ -63,6 +63,9 @@ pub async fn run_server() -> Result<(), impl Error> {
     // isekai sets and checks the lock of the projects itself, so a user can still delete a
     // backup or repeat a restore, while the project is locked by a failed job
     .ignore_project_lock();
+    // the tokens are verified locally with the keys and the revocation-state of miko, which are
+    // synced in the background
+    api_validation_config.start_token_verifier();
 
     // init server with openapi-docu-generator
     HttpServer::new(move || {

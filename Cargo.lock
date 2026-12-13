@@ -352,6 +352,7 @@ dependencies = [
  "diesel",
  "futures",
  "futures-util",
+ "jsonwebtoken",
  "log",
  "once_cell",
  "openssl",

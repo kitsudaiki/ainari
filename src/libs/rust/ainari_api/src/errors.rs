@@ -33,7 +33,8 @@ use std::fmt::{Debug, Display, Formatter};
     status(code = 410, description = "Gone"),
     status(code = 412, description = "Precondition failed"),
     status(code = 413, description = "Payload too large"),
-    status(code = 500, description = "Internal error")
+    status(code = 500, description = "Internal error"),
+    status(code = 503, description = "Service unavailable")
 )]
 pub enum ErrorResponse {
     BadRequest(String),
@@ -51,6 +52,8 @@ pub enum ErrorResponse {
     /// The project of the request is locked by a backup or restore, so it can only be read
     Locked(String),
     InternalError(String),
+    /// The service can't handle the request at the moment, like when it can't verify tokens
+    ServiceUnavailable(String),
 }
 
 impl Debug for ErrorResponse {
@@ -69,7 +72,8 @@ impl Debug for ErrorResponse {
             | ErrorResponse::PreconditionFailed(str)
             | ErrorResponse::PayloadTooLarge(str)
             | ErrorResponse::Locked(str)
-            | ErrorResponse::InternalError(str) => {
+            | ErrorResponse::InternalError(str)
+            | ErrorResponse::ServiceUnavailable(str) => {
                 write!(f, "{str}")
             }
         }
@@ -92,7 +96,8 @@ impl Display for ErrorResponse {
             | ErrorResponse::PreconditionFailed(str)
             | ErrorResponse::PayloadTooLarge(str)
             | ErrorResponse::Locked(str)
-            | ErrorResponse::InternalError(str) => {
+            | ErrorResponse::InternalError(str)
+            | ErrorResponse::ServiceUnavailable(str) => {
                 write!(f, "{str}")
             }
         }
@@ -118,6 +123,7 @@ impl ResponseError for ErrorResponse {
             ErrorResponse::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             ErrorResponse::Locked(_) => StatusCode::LOCKED,
             ErrorResponse::InternalError(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorResponse::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 }

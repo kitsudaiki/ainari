@@ -38,7 +38,8 @@ use super::routes::v1alpha::v1alpha_routes;
 /// The server is bound to a public and an internal address. All endpoints, which access the files,
 /// are internal and only reachable over the internal address, so the public address only provides
 /// the version and the ready-status. Like for all other components, every request needs the token
-/// of a user, which is validated by miko, and the internal endpoints also the internal API-key.
+/// of a user, which is verified with the keys of miko, and the internal endpoints also the internal
+/// API-key.
 ///
 /// # Returns
 ///
@@ -69,6 +70,9 @@ pub async fn run_server() -> std::io::Result<()> {
     )
     // the internal endpoints are only reachable over the internal port
     .restrict_internal_endpoints(api.internal_port);
+    // the tokens are verified locally with the keys and the revocation-state of miko, which are
+    // synced in the background
+    api_validation_config.start_token_verifier();
 
     let storage = StorageLocation(PathBuf::from(&config::CONFIG.storage.location));
     create_server(public, internal, api_validation_config, storage)?.await
@@ -138,9 +142,7 @@ pub fn create_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use actix_web::{HttpRequest, HttpResponse};
-    use ainari_api_structs::auth_structs::UserTokenValidateResp;
-    use ainari_api_structs::user_context::UserContext;
+    use ainari_api::testing::FakeMiko;
     use ainari_clients::storage::*;
     use ainari_common::config::{Api, MikoEndpoint};
     use ainari_common::constants::CHUNK_SIZE;
@@ -156,6 +158,10 @@ mod tests {
         /// address of the public api
         public_address: String,
         storage: PathBuf,
+        /// valid token of a user, which is signed by the fake miko
+        token: String,
+        /// fake miko, which provides the keys and the state for the verification of the tokens
+        _miko: FakeMiko,
     }
 
     impl Drop for TestOnsen {
@@ -166,50 +172,9 @@ mod tests {
 
     const API_KEY: &str = "test-internal-api-key";
 
-    /// Token of a user, which the fake miko accepts. Its payload is the context of the user, like
-    /// in the tokens of miko, but it has no valid signature, because only miko checks it.
-    const TOKEN: &str = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.\
-        eyJ1c2VyX2lkIjoidGVzdC11c2VyIiwicHJvamVjdF9pZCI6InRlc3QtcHJvamVjdCIsImlzX2FkbWluIjoiZmFsc2UiLCJwcm9qZWN0X3JvbGUiOiJtZW1iZXIifQ.\
-        signature";
-
-    /// Token-validation of the fake miko, which only accepts `TOKEN`.
-    async fn validate_token(req: HttpRequest) -> HttpResponse {
-        let authorization = req
-            .headers()
-            .get("Authorization")
-            .and_then(|value| value.to_str().ok());
-        if authorization != Some(format!("Bearer {TOKEN}").as_str()) {
-            return HttpResponse::Unauthorized().finish();
-        }
-        HttpResponse::Ok().json(UserTokenValidateResp {
-            context: UserContext {
-                token: TOKEN.to_string(),
-                user_id: "test-user".to_string(),
-                project_id: "test-project".to_string(),
-                is_admin: false.to_string(),
-                project_role: "member".to_string(),
-            },
-            project_locked: false,
-        })
-    }
-
-    /// Starts a fake miko on a free local port, which only validates the tokens, and returns its
-    /// address.
-    fn start_miko() -> String {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = format!("http://{}", listener.local_addr().unwrap());
-        let server =
-            HttpServer::new(|| App::new().route("/v1alpha/token", web::get().to(validate_token)))
-                .workers(1)
-                .listen(listener)
-                .unwrap()
-                .run();
-        actix_rt::spawn(server);
-        address
-    }
-
-    /// Starts an onsen on free local ports, which validates the tokens against a fake miko.
-    fn start_onsen() -> TestOnsen {
+    /// Starts an onsen on free local ports, which verifies the tokens with the keys of a fake
+    /// miko, and waits, until the keys and the state are synced.
+    async fn start_onsen() -> TestOnsen {
         let public = TcpListener::bind("127.0.0.1:0").unwrap();
         let internal = TcpListener::bind("127.0.0.1:0").unwrap();
         let public_address = format!("http://{}", public.local_addr().unwrap());
@@ -220,11 +185,20 @@ mod tests {
             internal_ip: "127.0.0.1".to_string(),
             internal_port: internal.local_addr().unwrap().port(),
         };
+        let fake_miko = FakeMiko::start(API_KEY);
         let miko = MikoEndpoint {
-            address: start_miko(),
+            address: fake_miko.address.clone(),
         };
         let config = ApiValidationConfig::new(&miko, &api, &Secret::from(API_KEY), true)
             .restrict_internal_endpoints(api.internal_port);
+        config.start_token_verifier();
+        let token = fake_miko.token("test-user", "test-project");
+        for _ in 0..50 {
+            if config.token_verifier.verify(&token).is_ok() {
+                break;
+            }
+            actix_rt::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
 
         let storage = std::env::temp_dir().join(format!("onsen_test_{}", Uuid::new_v4()));
         std::fs::create_dir_all(&storage).unwrap();
@@ -236,22 +210,32 @@ mod tests {
             address,
             public_address,
             storage,
+            token,
+            _miko: fake_miko,
         }
     }
 
     #[actix_rt::test]
     async fn test_transfer_files() {
-        let onsen = start_onsen();
+        let onsen = start_onsen().await;
+        let token = onsen.token.clone();
         let key = Secret::from(API_KEY);
         let address = onsen.address.as_str();
 
         // the content spans multiple chunks
         let content: Vec<u8> = (0..CHUNK_SIZE * 2 + 123).map(|i| (i % 251) as u8).collect();
-        upload_data(address, TOKEN, &key, "dir/data.bin", content.clone(), false)
-            .await
-            .unwrap();
+        upload_data(
+            address,
+            &token,
+            &key,
+            "dir/data.bin",
+            content.clone(),
+            false,
+        )
+        .await
+        .unwrap();
         assert_eq!(
-            download_data(address, TOKEN, &key, "dir/data.bin", content.len(), false)
+            download_data(address, &token, &key, "dir/data.bin", content.len(), false)
                 .await
                 .unwrap(),
             content
@@ -261,7 +245,7 @@ mod tests {
         assert!(matches!(
             download_data(
                 address,
-                TOKEN,
+                &token,
                 &key,
                 "dir/data.bin",
                 content.len() - 1,
@@ -279,7 +263,7 @@ mod tests {
         std::fs::write(&local_source, &content).unwrap();
         upload_file(
             address,
-            TOKEN,
+            &token,
             &key,
             "dir/file.bin",
             local_source.to_str().unwrap(),
@@ -289,7 +273,7 @@ mod tests {
         .unwrap();
         download_file(
             address,
-            TOKEN,
+            &token,
             &key,
             "dir/file.bin",
             local_target.to_str().unwrap(),
@@ -299,55 +283,57 @@ mod tests {
         .unwrap();
         assert_eq!(std::fs::read(&local_target).unwrap(), content);
 
-        let info = get_file_info(address, TOKEN, &key, "dir/file.bin", false)
+        let info = get_file_info(address, &token, &key, "dir/file.bin", false)
             .await
             .unwrap();
         assert_eq!(info.size, content.len() as u64);
         assert_eq!(info.sha256.len(), 64);
 
-        let entries = list_directory(address, TOKEN, &key, "dir", false)
+        let entries = list_directory(address, &token, &key, "dir", false)
             .await
             .unwrap();
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, ["data.bin", "file.bin"]);
 
-        delete_file(address, TOKEN, &key, "dir/data.bin", false)
+        delete_file(address, &token, &key, "dir/data.bin", false)
             .await
             .unwrap();
         assert!(matches!(
-            download_data(address, TOKEN, &key, "dir/data.bin", 10, false).await,
+            download_data(address, &token, &key, "dir/data.bin", 10, false).await,
             Err(AinariError::NotFound(_))
         ));
 
-        delete_directory(address, TOKEN, &key, "dir", false)
+        delete_directory(address, &token, &key, "dir", false)
             .await
             .unwrap();
         assert!(matches!(
-            list_directory(address, TOKEN, &key, "dir", false).await,
+            list_directory(address, &token, &key, "dir", false).await,
             Err(AinariError::NotFound(_))
         ));
 
         // invalid paths are rejected
         assert!(matches!(
-            upload_data(address, TOKEN, &key, "../outside.bin", vec![1], false).await,
+            upload_data(address, &token, &key, "../outside.bin", vec![1], false).await,
             Err(AinariError::InvalidInput(_))
         ));
         assert!(matches!(
-            delete_directory(address, TOKEN, &key, "", false).await,
+            delete_directory(address, &token, &key, "", false).await,
             Err(AinariError::InvalidInput(_))
         ));
     }
 
     #[actix_rt::test]
     async fn test_copy_file_between_onsens() {
-        let source = start_onsen();
-        let target = start_onsen();
+        let source = start_onsen().await;
+        let target = start_onsen().await;
+        // both fake mikos sign with the same key, so the token is valid for both onsens
+        let token = source.token.clone();
         let key = Secret::from(API_KEY);
 
         let content: Vec<u8> = (0..CHUNK_SIZE * 2 + 123).map(|i| (i % 251) as u8).collect();
         upload_data(
             &source.address,
-            TOKEN,
+            &token,
             &key,
             "source.bin",
             content.clone(),
@@ -361,7 +347,7 @@ mod tests {
             "source.bin",
             &target.address,
             "copy/target.bin",
-            TOKEN,
+            &token,
             &key,
             false,
         )
@@ -371,7 +357,7 @@ mod tests {
         assert_eq!(
             download_data(
                 &target.address,
-                TOKEN,
+                &token,
                 &key,
                 "copy/target.bin",
                 content.len(),
@@ -389,7 +375,7 @@ mod tests {
                 "missing.bin",
                 &target.address,
                 "copy/missing.bin",
-                TOKEN,
+                &token,
                 &key,
                 false
             )
@@ -399,7 +385,7 @@ mod tests {
         assert!(!target.storage.join("copy/missing.bin").exists());
 
         // an empty file is copied as well
-        upload_data(&source.address, TOKEN, &key, "source.bin", vec![], false)
+        upload_data(&source.address, &token, &key, "source.bin", vec![], false)
             .await
             .unwrap();
         assert_eq!(
@@ -408,7 +394,7 @@ mod tests {
                 "source.bin",
                 &target.address,
                 "copy/target.bin",
-                TOKEN,
+                &token,
                 &key,
                 false
             )
@@ -417,7 +403,7 @@ mod tests {
             0
         );
         assert!(
-            download_data(&target.address, TOKEN, &key, "copy/target.bin", 10, false)
+            download_data(&target.address, &token, &key, "copy/target.bin", 10, false)
                 .await
                 .unwrap()
                 .is_empty()
@@ -426,7 +412,7 @@ mod tests {
 
     #[actix_rt::test]
     async fn test_openapi_spec() {
-        let onsen = start_onsen();
+        let onsen = start_onsen().await;
         let client = ainari_clients::prepare_client(&onsen.public_address, false);
         let mut response = client
             .get(format!("{}/openapi.json", onsen.public_address))
@@ -457,13 +443,14 @@ mod tests {
 
     #[actix_rt::test]
     async fn test_internal_endpoints_are_protected() {
-        let onsen = start_onsen();
+        let onsen = start_onsen().await;
+        let token = onsen.token.clone();
 
         // a wrong internal API-key
         assert!(matches!(
             upload_data(
                 &onsen.address,
-                TOKEN,
+                &token,
                 &Secret::from("wrong"),
                 "file.bin",
                 vec![1],
@@ -502,7 +489,7 @@ mod tests {
         assert!(matches!(
             upload_data(
                 &onsen.public_address,
-                TOKEN,
+                &token,
                 &Secret::from(API_KEY),
                 "file.bin",
                 vec![1],

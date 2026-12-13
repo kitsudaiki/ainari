@@ -14,7 +14,7 @@ internal_port = 10416
 file_path = "/etc/ainari/ryokan_db"
 
 [miko]
-address = "http://miko:11417"
+address = "http://miko:10417"
 
 [storage]
 tempfile_location = "/tmp/ryokan"

@@ -79,9 +79,9 @@ fn default_insecure_clients() -> bool {
 /// are not listed in the endpoints, that miko provides.
 #[derive(Debug, Deserialize)]
 pub struct MikoConf {
-    /// Public address, which is used for the token-validation and the endpoint-list
+    /// Public address, which is used for the endpoint-list
     pub address: String,
-    /// Internal address for the internal endpoints of miko
+    /// Internal address for the internal endpoints of miko and the verification of the tokens
     pub internal_address: String,
 }
 
@@ -94,6 +94,17 @@ impl MikoConf {
     pub fn public(&self) -> ainari_config::MikoEndpoint {
         ainari_config::MikoEndpoint {
             address: self.address.clone(),
+        }
+    }
+
+    /// Internal endpoint of miko, with which the tokens are verified.
+    ///
+    /// # Returns
+    ///
+    /// The internal endpoint of miko.
+    pub fn internal(&self) -> ainari_config::MikoEndpoint {
+        ainari_config::MikoEndpoint {
+            address: self.internal_address.clone(),
         }
     }
 

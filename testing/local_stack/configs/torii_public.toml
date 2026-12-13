@@ -16,7 +16,7 @@ internal_port = 10419
 file_path = "/etc/ainari/torii_db"
 
 [miko]
-address = "http://miko:11417"
+address = "http://miko:10417"
 
 [proxy]
 # The proxies make the external api of the sakura-hosts reachable from the outside. Every proxy is

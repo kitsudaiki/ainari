@@ -12,83 +12,105 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use crate::{handle_response, prepare_client};
-use ainari_api_structs::auth_structs::{TokenProjectAdminReq, TokenRenewReq, UserTokenResp};
+use std::time::Duration;
+
+use crate::{
+    handle_response, handle_response_with_limit, prepare_client, prepare_client_with_timeout,
+};
+use ainari_api_structs::auth_structs::{
+    Jwk, JwkSet, TokenProjectAdminReq, TokenRenewReq, TokenStateResp, UserTokenResp,
+};
 use ainari_common::error::AinariError;
+use ainari_common::secret::Secret;
 use awc::http::StatusCode;
 
-/// Asynchronously checks the validity of a token against a Miko server.
+/// Timeout of the requests of the token-keys and the token-state, which are repeated
+/// periodically, so a hanging request must not block the next one for long.
+const TOKEN_SYNC_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Maximum size of the token-state in bytes. It contains the token-versions of nearly all users,
+/// so it is larger than the other responses.
+const TOKEN_STATE_LIMIT: usize = 64 * 1024 * 1024;
+
+/// Requests the public keys of Miko, with which the tokens are verified.
 ///
-/// This function makes an HTTP GET request to the Miko server's token validation endpoint.
-/// The request includes the provided token in the Authorization header.
+/// Keys, which can't be read, like keys of a newer algorithm, are skipped with a warning, so Miko
+/// can publish keys of a new algorithm, before all components support it.
 ///
 /// # Arguments
 ///
 /// * `address` - The base URL of the Miko server.
-/// * `token` - The token to be validated.
 /// * `insecure_client` - A boolean indicating whether to use an insecure client (for testing purposes).
 ///
 /// # Returns
 ///
-/// * `Result<String, AinariError>` - On success, returns the response body as a String.
-///   On failure, returns an `AinariError` with appropriate error details.
-pub async fn check_token(
-    address: String,
-    token: String,
+/// * `Result<JwkSet, AinariError>` - The public keys as JWKS.
+pub async fn get_token_keys(address: &str, insecure_client: bool) -> Result<JwkSet, AinariError> {
+    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT);
+    let url = format!("{address}/v1alpha/token/keys");
+
+    let response = client.get(url).send().await;
+
+    let raw: RawJwkSet = handle_response(response, "token-keys", "").await?;
+    let keys = raw
+        .keys
+        .into_iter()
+        .filter_map(|key| match serde_json::from_value::<Jwk>(key.clone()) {
+            Ok(jwk) => Some(jwk),
+            Err(e) => {
+                log::warn!("Skipped unsupported token-key of Miko '{key}': {e}");
+                None
+            }
+        })
+        .collect();
+    Ok(JwkSet { keys })
+}
+
+/// JWKS, whose keys are not read yet, so a single unsupported key doesn't fail the whole set.
+#[derive(serde::Deserialize)]
+struct RawJwkSet {
+    keys: Vec<serde_json::Value>,
+}
+
+/// Requests the revocation-state of Miko, with which the tokens are verified.
+///
+/// # Arguments
+///
+/// * `address` - The base URL of the internal connection of the Miko server.
+/// * `internal_api_key` - The internal API-key, which protects the internal endpoint.
+/// * `revision` - The revision of the state, which the caller already has, if any.
+/// * `insecure_client` - A boolean indicating whether to use an insecure client (for testing purposes).
+///
+/// # Returns
+///
+/// * `Ok(Some(TokenStateResp))` - The current state.
+/// * `Ok(None)` - The state is still the one of the given revision.
+/// * `Err(AinariError)` - The state could not be requested.
+pub async fn get_token_state(
+    address: &str,
+    internal_api_key: &Secret,
+    revision: Option<&str>,
     insecure_client: bool,
-) -> Result<String, AinariError> {
-    let client = prepare_client(&address, insecure_client);
-    let url = format!("{address}/v1alpha/token");
+) -> Result<Option<TokenStateResp>, AinariError> {
+    let client = prepare_client_with_timeout(address, insecure_client, TOKEN_SYNC_TIMEOUT);
+    // the revision is a hex-string, so it needs no encoding
+    let url = match revision {
+        Some(revision) => format!("{address}/v1alpha/token/state/internal?revision={revision}"),
+        None => format!("{address}/v1alpha/token/state/internal"),
+    };
 
     let response = client
         .get(url)
-        .insert_header(("Authorization", format!("Bearer {}", token)))
+        .insert_header(("X-Internal-API-Key", internal_api_key.reveal()))
         .send()
         .await;
 
-    match response {
-        Ok(mut resp) => {
-            match resp.status() {
-                StatusCode::UNAUTHORIZED => {
-                    log::debug!("Invalid token with 401-error");
-                    return Err(AinariError::InvalidInput("Invalid token".to_string()));
-                }
-                StatusCode::FORBIDDEN => {
-                    log::debug!("Invalid token with 403-error");
-                    return Err(AinariError::InvalidInput("Invalid token".to_string()));
-                }
-                StatusCode::OK => {
-                    log::debug!("Successfully checked token against Miko");
-                }
-                code => {
-                    log::error!(
-                        "Error while sending request for token-validation. Got response-code: {code}"
-                    );
-                    return Err(AinariError::internal(format!(
-                        "Error while sending request for token-validation. Got response-code: {code}"
-                    )));
-                }
-            }
-
-            let body_str = match resp.body().await {
-                Ok(body) => String::from_utf8_lossy(&body).into_owned(),
-                Err(e) => {
-                    log::error!("Error while getting token-validation-body: {e}");
-                    return Err(AinariError::internal(format!(
-                        "Error while getting token-validation-body: {e}"
-                    )));
-                }
-            };
-            Ok(body_str)
-            // println!("Success: {body_str}");
-        }
-        Err(e) => {
-            log::error!("Error while sending request for token-validation: {e}");
-            Err(AinariError::internal(format!(
-                "Error while sending request for token-validation: {e}"
-            )))
-        }
+    if matches!(&response, Ok(resp) if resp.status() == StatusCode::NOT_MODIFIED) {
+        return Ok(None);
     }
+    handle_response_with_limit(response, "token-state", "", TOKEN_STATE_LIMIT)
+        .await
+        .map(Some)
 }
 
 /// Renews a token at the Miko server, so a long running operation can go on after the lifetime

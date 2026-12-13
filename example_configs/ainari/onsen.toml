@@ -13,7 +13,7 @@ internal_ip = "0.0.0.0"
 internal_port = 10426
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [storage]
 location = "/tmp/onsen"

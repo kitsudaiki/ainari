@@ -64,6 +64,9 @@ pub async fn run_server() -> Result<(), impl Error> {
     )
     .restrict_internal_endpoints(internal_port)
     .authorize_internal_endpoints_by_api_key();
+    // the tokens are verified locally with the keys and the revocation-state of miko, which are
+    // synced in the background
+    api_validation_config.start_token_verifier();
 
     // test-code to spawn a proxy
     // let source_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), 12344);

@@ -47,4 +47,5 @@ sha2 = "0.11"
 hex = "0.4"
 
 [dev-dependencies]
+ainari_api = { path = "../../libs/rust/ainari_api", features = ["testing"] }
 serial_test = "4"

@@ -14,7 +14,7 @@ internal_port = 10418
 file_path = "/etc/ainari/hanami_db"
 
 [miko]
-address = "http://miko:11417"
+address = "http://miko:10417"
 
 [network]
 # The floating ip-addresses are served by the torii at the edge of the network. The host reaches
