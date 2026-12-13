@@ -118,6 +118,7 @@ sequenceDiagram
         I->>M: POST /project/{project_id}/import/internal<br/>{name and quota of the backup}
     end
     I->>M: POST /project/{project_id}/lock/internal<br/>{job_uuid, reason: "restore of backup <uuid>"}
+    M-->>I: locked, effective_after (or 409)
     alt locked by a failed restore of the same backup and force
         M-->>I: 409
         I->>M: DELETE /project/{project_id}/lock/internal {failed job}
@@ -145,6 +146,10 @@ like the one of a running backup or of an admin, is never taken over.
 
 ## The job
 
+Like a backup, the job waits first, until `effective_after` has passed since the lock, so the lock
+applies to all components, before the project is changed (see
+[creation of a backup](backup_create.md#the-job)).
+
 The job checks the disks and images of the package against the manifest first, so a manipulated
 package changes nothing. If this check fails, the project is unlocked again, because it wasn't
 changed yet.
@@ -155,6 +160,7 @@ sequenceDiagram
     participant R as ryokan
     participant M as miko
 
+    J->>J: wait until effective_after has passed since the lock
     loop every disk and image of the manifest
         J->>R: GET /backup/{uuid}/file_info/internal?path=...
         R-->>J: size and sha256

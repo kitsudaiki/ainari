@@ -15,6 +15,7 @@
 use actix_web::web::{self, Json, Path};
 use apistos::actix::CreatedJson;
 use apistos::api_operation;
+use std::time::Instant;
 use uuid::Uuid;
 use validator::Validate;
 
@@ -192,9 +193,10 @@ pub async fn restore_backup(
     }
 
     let job_uuid = Uuid::new_v4();
-    lock_for_restore(&services, &target, &job_uuid, &backup_uuid, body.force)
-        .await
-        .map_err(map_error)?;
+    let lock_effective_at =
+        lock_for_restore(&services, &target, &job_uuid, &backup_uuid, body.force)
+            .await
+            .map_err(map_error)?;
 
     let plan_resp = plan.to_resp();
     let restore = RestoreJob {
@@ -231,6 +233,7 @@ pub async fn restore_backup(
         backup_uuid: *backup_uuid,
         project_id: target,
         context: job_context,
+        lock_effective_at,
         variant: JobVariant::Restore(Box::new(restore)),
     });
 
@@ -319,14 +322,15 @@ fn check_new_project(kind: BackupKind, is_admin: bool, target: &str) -> Result<(
 ///
 /// # Returns
 ///
-/// Ok, if the project is locked by the job, otherwise `Conflict`.
+/// The time, from which the lock applies to all components, if the project is locked by the job,
+/// otherwise `Conflict`.
 async fn lock_for_restore(
     services: &Services,
     project_id: &str,
     job_uuid: &Uuid,
     backup_uuid: &Uuid,
     force: bool,
-) -> Result<(), AinariError> {
+) -> Result<Instant, AinariError> {
     let reason = format!("restore of backup {backup_uuid}");
     let conflict = match services.lock(project_id, job_uuid, &reason).await {
         Err(AinariError::Conflict(message)) if force => message,

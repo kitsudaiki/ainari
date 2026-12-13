@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 use ainari_api_structs::task_structs::{TaskResp, TaskState};
@@ -79,6 +79,11 @@ impl Services {
 
     /// Locks a project for a job, so its users can only read it.
     ///
+    /// The other components get the lock with the revocation-state of miko, so it applies to all
+    /// of them only after `effective_after` seconds. Writes of users, which were accepted just
+    /// before, can still change the project until then, so the job must not read the project
+    /// before the returned time.
+    ///
     /// # Arguments
     ///
     /// * `project_id` - The project
@@ -87,13 +92,14 @@ impl Services {
     ///
     /// # Returns
     ///
-    /// Ok, if the project was locked, `Conflict`, if it is already locked.
+    /// The time, from which the lock applies to all components, if the project was locked, or
+    /// `Conflict`, if it is already locked.
     pub async fn lock(
         &self,
         project_id: &str,
         job_uuid: &Uuid,
         reason: &str,
-    ) -> Result<(), AinariError> {
+    ) -> Result<Instant, AinariError> {
         lock_project(
             &self.miko,
             &self.token,
@@ -104,7 +110,7 @@ impl Services {
             self.insecure(),
         )
         .await
-        .map(|_| ())
+        .map(|resp| Instant::now() + Duration::from_secs(resp.effective_after))
     }
 
     /// Removes the lock of a project, which was set by a job.

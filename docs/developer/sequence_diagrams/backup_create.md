@@ -122,7 +122,7 @@ sequenceDiagram
         I->>R: DELETE /v1alpha/backup/{uuid}/internal
         I-->>U: 409 Conflict
     else
-        M-->>I: locked
+        M-->>I: locked, effective_after
         I->>DB: backup (CREATING) and job (QUEUED)
         I->>I: add the job with the passphrase to the queue
         I-->>U: 201 {backup, job}
@@ -137,6 +137,11 @@ options of the job, which are stored in the database, don't contain it.
 The job runs on one of the worker-threads of isekai. Its current step is stored in the job, so the
 user can follow it with `GET /v1alpha/job/{job_uuid}`.
 
+The other components verify the tokens locally and get the lock with the revocation-state of miko,
+so it applies to all of them only after `effective_after` (2 × `auth.revocation_sync_interval`,
+10 s by default). The job waits this time after the lock, before it reads the project, so writes,
+which were accepted just before the lock, can't change the project during the backup anymore.
+
 ```mermaid
 sequenceDiagram
     participant J as backup-job
@@ -146,6 +151,7 @@ sequenceDiagram
     participant R as ryokan
     participant M as miko
 
+    J->>J: wait until effective_after has passed since the lock
     J->>J: derive the keys from the passphrase (Argon2id, new salt)
     J->>H: GET /project/{project_id}/export/internal
     H-->>J: networks, VMs with their addresses, filters, floating IPs

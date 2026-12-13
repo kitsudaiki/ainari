@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::time::Instant;
 use uuid::Uuid;
 
 use ainari_api::omikuji_logging::report_internal_error;
@@ -44,6 +45,9 @@ pub struct Job {
     pub project_id: String,
     /// Context of the user, who has started the job, whose token is used for all calls
     pub context: UserContext,
+    /// Time, from which the lock of the project applies to all components. The job doesn't read
+    /// the project before.
+    pub lock_effective_at: Instant,
     pub variant: JobVariant,
 }
 
@@ -85,6 +89,7 @@ pub async fn process_job(job: Job) {
         return;
     }
     let _ = job_table::update_job_state(&job.uuid, JobState::Active);
+    wait_until_lock_applies(&job).await;
 
     let result = match &job.variant {
         JobVariant::Backup(backup) => run_backup(&job, backup).await,
@@ -121,6 +126,28 @@ pub async fn process_job(job: Job) {
             let _ = job_table::update_job_state(&job.uuid, JobState::Error);
         }
     }
+}
+
+/// Waits, until the lock of the project of a job applies to all components.
+///
+/// Writes of users, which were accepted by a component before it got the lock, could otherwise
+/// still change the project, while the job already reads it.
+///
+/// # Arguments
+///
+/// * `job` - The job
+async fn wait_until_lock_applies(job: &Job) {
+    let remaining = job
+        .lock_effective_at
+        .saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return;
+    }
+    job.step(&format!(
+        "waiting {} seconds, until the lock of the project applies to all components",
+        remaining.as_secs_f64().ceil()
+    ));
+    actix_rt::time::sleep(remaining).await;
 }
 
 /// Marks all jobs as failed, which were queued or active, when isekai was stopped.
@@ -169,5 +196,48 @@ fn admin_context() -> UserContext {
         project_id: String::new(),
         is_admin: true.to_string(),
         project_role: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::backup::BackupScope;
+    use ainari_common::secret::Secret;
+    use std::time::Duration;
+
+    fn new_job(lock_effective_at: Instant) -> Job {
+        Job {
+            uuid: Uuid::new_v4(),
+            backup_uuid: Uuid::new_v4(),
+            project_id: "test-project".to_string(),
+            context: UserContext {
+                token: String::new(),
+                user_id: "test-user".to_string(),
+                project_id: "test-project".to_string(),
+                is_admin: false.to_string(),
+                project_role: "member".to_string(),
+            },
+            lock_effective_at,
+            variant: JobVariant::Backup(BackupJob {
+                scope: BackupScope::Project,
+                passphrase: Secret::from("passphrase"),
+                stop_vms: false,
+                include_images: false,
+            }),
+        }
+    }
+
+    #[actix_rt::test]
+    async fn test_wait_until_lock_applies() {
+        // a lock, which applies already, doesn't delay the job
+        let start = Instant::now();
+        wait_until_lock_applies(&new_job(start - Duration::from_secs(1))).await;
+        assert!(start.elapsed() < Duration::from_millis(100));
+
+        // otherwise the job waits for the lock
+        let start = Instant::now();
+        wait_until_lock_applies(&new_job(start + Duration::from_millis(300))).await;
+        assert!(start.elapsed() >= Duration::from_millis(300));
     }
 }

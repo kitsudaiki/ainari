@@ -16,7 +16,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 2c: job sessions
 - [x] Step 3: state endpoint
 - [x] Step 4: local verification
-- [ ] Step 5: project lock delay
+- [x] Step 5: project lock delay
 - [ ] Step 6a: `TokenSession` and hanami
 - [ ] Step 6b: job sessions in isekai
 - [ ] Step 6c: job sessions in sakura
@@ -327,6 +327,9 @@ of a backup. Therefore:
 - the lock endpoint of miko returns `effective_after` (= 2 × `sync_interval` seconds),
 - isekai waits this time after `lock_project` (`src/binaries/isekai/src/core/services.rs`),
   before it reads the state of the project. Each backup and restore takes about 10 s longer.
+  The wait is in the job, not in the request: `Services::lock` returns the time, from which the
+  lock applies (`Job.lock_effective_at`), and `process_job` waits until then with a visible job
+  step. So the request, which starts a backup or restore, returns immediately.
 - **Stale state**: a component, whose state is older than 3 × `sync_interval` (e.g. it can't
   reach miko, but users can still reach it), can't know about new locks. It rejects writes of
   users with `503` and still serves reads. Like `check_project_lock`, this doesn't apply to
@@ -739,7 +742,7 @@ searched again. Verify them anyway, if the code has changed in the meantime.
   `src/binaries/hanami/src/core/mls.rs` (`thread::spawn` + `actix_rt::System::new()` +
   `block_on`).
 - isekai locks the project in `Services::lock` (`src/binaries/isekai/src/core/services.rs`);
-  the wait of section 3.7 belongs there.
+  the wait of section 3.7 is in `process_job` (`core/processing/jobs.rs`).
 
 ### Clients
 

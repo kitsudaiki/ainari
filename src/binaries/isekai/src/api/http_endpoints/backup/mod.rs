@@ -96,10 +96,13 @@ async fn start_backup(
     .map_err(|e| map_ainari_error_to_api_response(e, Some(context)))?;
 
     let reason = format!("backup {backup_uuid}");
-    if let Err(e) = services.lock(&project_id, &job_uuid, &reason).await {
-        revert_start(&services, &backup_uuid, None, &project_id).await;
-        return Err(map_ainari_error_to_api_response(e, Some(context)));
-    }
+    let lock_effective_at = match services.lock(&project_id, &job_uuid, &reason).await {
+        Ok(lock_effective_at) => lock_effective_at,
+        Err(e) => {
+            revert_start(&services, &backup_uuid, None, &project_id).await;
+            return Err(map_ainari_error_to_api_response(e, Some(context)));
+        }
+    };
 
     let stored = backup_table::add_new_backup(
         &backup_uuid,
@@ -129,6 +132,7 @@ async fn start_backup(
         backup_uuid,
         project_id,
         context: context.clone(),
+        lock_effective_at,
         variant: JobVariant::Backup(backup),
     });
 

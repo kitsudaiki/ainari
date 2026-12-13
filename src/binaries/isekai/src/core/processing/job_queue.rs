@@ -70,6 +70,7 @@ mod tests {
                 is_admin: false.to_string(),
                 project_role: "member".to_string(),
             },
+            lock_effective_at: std::time::Instant::now(),
             variant: JobVariant::Backup(BackupJob {
                 scope: BackupScope::Project,
                 passphrase: Secret::from("passphrase"),
