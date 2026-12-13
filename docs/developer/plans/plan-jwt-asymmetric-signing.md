@@ -23,7 +23,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 7a: SDKs and CLI
 - [x] Step 7b: dashboard
 - [x] Step 8: removal of the `PUT` renewals
-- [ ] Step 9: defaults, e2e tests, docs
+- [x] Step 9: defaults, e2e tests, docs
 
 ## 0. Rules for working on this plan
 
@@ -691,6 +691,11 @@ user and deployer docs are updated.
   name), `deploy/operator/README.md`. `CHANGELOG.md` entry with the breaking changes (token
   format, config keys, secret name, removed endpoints).
 - OpenAPI files: regenerate or list as "to regenerate".
+- Implemented: the logout-everywhere tests use own users, because a logout everywhere would also
+  end the session of the main context of the e2e tests. The script is
+  `testing/local_stack/miko_down_test.py`, described in `docs/developer/test_guide.md`. The
+  OpenAPI files were regenerated from a local stack with the state of step 8 (step 9 changes no
+  API).
 
 ## 5. Tests (summary)
 

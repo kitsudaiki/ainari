@@ -46,7 +46,9 @@ func testSpec() *ainariv1alpha1.AinariSpec {
 		Miko: ainariv1alpha1.MikoSpec{
 			Replicas: 1, Image: "kitsudaiki/miko:develop", Domain: "local-miko",
 			Admin: ainariv1alpha1.MikoAdminSpec{ID: "admin", Name: "admin"},
-			Token: ainariv1alpha1.MikoTokenSpec{ExpireTime: 3600},
+			Token: ainariv1alpha1.MikoTokenSpec{
+				AccessTokenExpireTime: 300, MaxSessionLifetime: 21600, MaxJobSessionLifetime: 21600,
+			},
 		},
 		Hanami: ainariv1alpha1.HanamiSpec{
 			Replicas: 1, Image: "kitsudaiki/hanami:develop", Domain: "local-hanami",

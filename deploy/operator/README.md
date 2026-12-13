@@ -44,7 +44,7 @@ and stores it in a secret of the namespace:
 | `onsen-registration-key`  | key, with which onsen registers at ryokan                       |
 | `sakura-registration-key` | key, with which sakura registers at hanami                      |
 | `mls-grant-signing-key`   | Ed25519-key of hanami for the MLS-groups, its public key is in `status.mlsGrantPublicKey` |
-| `token-key`               | key, with which miko signs its tokens                           |
+| `token-signing-key`       | ECDSA P-384 private key, with which miko signs its tokens       |
 | `miko-admin`              | passphrase of the admin                                         |
 | `omamori-encryption-key`  | key, with which omamori encrypts the stored secrets             |
 | `mysql-credentials`       | passwords of the deployed mysql-server                          |

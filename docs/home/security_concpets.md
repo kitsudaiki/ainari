@@ -16,7 +16,7 @@ exposed to attackers, as "dumb" as possible.
 
 | Component | Trust | Reason |
 |---|---|---|
-| **Miko** | highest | Issues and validates the JWT-tokens of all users |
+| **Miko** | highest | Issues the JWT-tokens of all users and is the only component, which can sign them |
 | **Hanami** | high | Decides which hosts are allowed to join the encrypted tenant networks |
 | **Omamori** | high | Holds the keys of the users |
 | **Isekai** | medium | Orchestrates backups and restores, handles the backup-passphrase and the wrapped project-secrets, but stores no data itself |
@@ -102,8 +102,36 @@ ports and IP-ranges.
 *Threat:* An attacker gets the passphrase or a token of a user.
 
 - **Strong passphrase hashing:** Passphrases are hashed with Argon2id.
-- **Expiring tokens:** Access is based on JWT-tokens with an expiration time, which are validated
-  by Miko for every request.
+- **Short-living tokens:** Access-tokens expire after 5 minutes. Clients refresh them with the
+  refresh-token of their session, which is replaced with every refresh.
+- **Limited sessions:** A session can only be refreshed until its maximal lifetime (6 hours by
+  default), so a stolen token or refresh-token never lasts forever.
+- **Reuse detection:** A refresh-token, which was already used, ends the whole session, because
+  someone else has a copy of it.
+- **Revocation:** A logout, a logout everywhere, a changed role and a deleted user or project
+  invalidate the tokens. Miko rejects them immediately, all other components within the
+  `revocation_sync_interval` of miko (5 seconds by default) and the time of one request.
+
+### Forged tokens
+
+*Threat:* An attacker creates tokens for other users, for example with the key of a component.
+
+- **Asymmetric signatures:** Only miko holds the private key (ES384 by default, also EdDSA and
+  RS512). The other components only get the public keys, so a compromised component can verify
+  tokens, but not create them.
+- **No algorithm confusion:** Every key belongs to exactly one algorithm, a token with another
+  algorithm in its header is rejected.
+
+### Unavailable miko
+
+*Threat:* Miko is not reachable, for example during an update or an attack.
+
+- **Local verification:** The components verify the tokens themselves with the public keys and the
+  revocation-state of miko, which they sync in the background. Miko is no single point of failure
+  for the requests anymore: without it, tokens are accepted until they expire.
+- **Fail-safe writes:** If the revocation-state is older than 3 sync-intervals, new locks and
+  revocations could be missed, so writes of users are rejected with `503`, while reads still
+  work.
 
 ### Man-in-the-middle on the VM control path
 

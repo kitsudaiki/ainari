@@ -82,7 +82,7 @@
           "backup"
         ],
         "summary": "Create backup of project",
-        "description": "Create a backup of the whole project of the user.\\\n\\\nThe backup contains the project with its quota, the secrets and public-keys, the images and\\\nsnapshots, the networks, virtual_machines, packet-filters and floating ip-addresses and a copy of\\\nthe root-disk of every virtual_machine. Users and their assignments to the project are not part\\\nof it.\\\n\\\nThe backup is created by a job in the background, which can be followed over the returned job.\\\nThe project is locked for the whole duration of the backup, so all resources of the project can\\\nonly be read in the meantime. A project, which is already locked by another backup or restore, is\\\nrejected with `409`.\\\n\\\nWith `stop_vms` every running virtual_machine is shut down, while its root-disk is saved, and\\\nstarted again afterwards. Otherwise the virtual_machines are only paused shortly. With\\\n`include_images` the files of the images of the project are copied into the backup as well.\\\n\\\nThe backup is encrypted with a key, which is derived from the `passphrase`. The passphrase is not\\\nstored, so the backup can't be restored without it.",
+        "description": "Create a backup of the whole project of the user.\\\n\\\nThe backup contains the project with its quota, the secrets and public-keys, the images and\\\nsnapshots, the networks, virtual_machines, packet-filters and floating ip-addresses and a copy of\\\nthe root-disk of every virtual_machine. Users and their assignments to the project are not part\\\nof it.\\\n\\\nThe backup is created by a job in the background, which can be followed over the returned job.\\\nThe project is locked for the whole duration of the backup, so all resources of the project can\\\nonly be read in the meantime. A project, which is already locked by another backup or restore, is\\\nrejected with `409`.\\\n\\\nWith `stop_vms` every running virtual_machine is shut down, while its root-disk is saved, and\\\nstarted again afterwards. Otherwise the virtual_machines are only paused shortly. With\\\n`include_images` the files of the images of the project are copied into the backup as well.\\\n\\\nThe backup is encrypted with a key, which is derived from the `passphrase`. The passphrase is not\\\nstored, so the backup can't be restored without it.\\\n\\\nWith `project_id` admins can create a backup of another project than the one of their token.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1227,6 +1227,13 @@
             "minLength": 12,
             "maxItems": 1024,
             "minItems": 12
+          },
+          "project_id": {
+            "description": "Project, which is saved. If not set, the project of the token is saved. Only admins can save another project.",
+            "type": "string",
+            "maxLength": 127,
+            "minLength": 4,
+            "nullable": true
           },
           "stop_vms": {
             "description": "Shut the running virtual_machines down for the time of the saving of their root-disks and start them again afterwards, so the root-disks are consistent. Otherwise they are only paused shortly, which is like a power-loss for the applications within them.",

@@ -36,6 +36,7 @@ from ainari_sdk import project
 from ainari_sdk import public_key
 from ainari_sdk import secret
 from ainari_sdk import task
+from ainari_sdk import user
 from ainari_sdk import virtual_machine
 
 from ainari_test.checks import (CheckFailed, SkipTest, check, check_equal, check_in, check_not_in,
@@ -651,6 +652,31 @@ def unmark_with_backups(ctx):
     finally:
         if not host.get_onsen_host(ctx.api, target)["is_backup_target"]:
             host.set_onsen_host_backup_target(ctx.api, target, True)
+
+
+@suite.test("backup continues after a logout everywhere", requires=("backup_target",))
+def backup_after_logout_everywhere(ctx):
+    # with an own user, because the logout everywhere ends all sessions of the user, also the
+    # one of the main context
+    user_id = f"lst-bkp-{ctx.test_id}"
+    passphrase = str(uuid.uuid4())
+    user.create_user(ctx.api, user_id, f"local-stack-test {ctx.test_id}", passphrase, False)
+    ctx.cleanup.add("user", user_id, user_id,
+                    lambda: user.delete_user(ctx.api, user_id),
+                    lambda: exists(user.get_user, ctx.api, user_id))
+    context = login.request_context(ctx.config.miko_address, user_id, passphrase,
+                                    verify_connection=False)
+
+    # the job waits for the lock and runs with its own job-session, which is not ended by the
+    # logout everywhere of its user
+    result = backup.create_project_backup(context, ctx.name("logout-backup"),
+                                          ctx.config.backup_passphrase, include_images=False)
+    backup_uuid = register_backup(ctx, result)
+    login.logout_everywhere(context)
+    expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, context)
+
+    wait_for_job(ctx, result["job"]["uuid"])
+    check_equal(backup.get_backup(ctx.api, backup_uuid)["state"], "READY", "state of the backup")
 
 
 @suite.test("delete backups", requires=("vm_backup",))

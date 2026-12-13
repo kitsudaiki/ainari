@@ -10,10 +10,16 @@ shown and described below:
 ### Miko
 
 Miko is the most trustworthy component of the setup and provides the authentication service. It
-provides user-, project- and quota-management. Whenever a user want to interact with the backend, he
-must at first login in his user-account over Miko, which returns a JWT-token. This this token the
-user can also access all other component. Each components checks the provided JWT-tokens against
-Miko, to check if the token is valid.
+provides user-, project- and quota-management. Whenever users want to interact with the backend,
+they first log in over Miko, which starts a session and returns a short-living JWT-token together
+with a refresh-token. With this token the user can access all other components.
+
+- Miko signs the tokens with its private key. The other components verify them themselves with the
+  public keys of Miko, so Miko is not asked for every request.
+- The components sync the revocation-state of Miko every few seconds (ended sessions, changed
+  roles, deleted users and projects, locked projects), so revoked tokens are rejected quickly.
+- Long-running jobs, like backups or migrations, use their own job-sessions, which are not ended by
+  a logout of the user.
 
 ### Sakura
 
@@ -46,8 +52,9 @@ Torii is the gateway-component, is configured by hanami and handles 2 different 
 The Onsen is the storage-pool all images and snapshots from the Ryokan and Sakura are stored
 here. This component is/must not be accessible from the internet. Its REST-API only has internal
 endpoints, which are protected by the internal API-key and, like for all other components, by the
-JWT-token of the user, which is checked against Miko. The Ryokan and Sakura store and read the files
-over this API on behalf of the user, which is secured by TLS like the APIs of all other components.
+JWT-token of the user, which is verified with the keys of Miko. The Ryokan and Sakura store and
+read the files over this API on behalf of the user, which is secured by TLS like the APIs of all
+other components.
 All images and snapshots are already encrypted, before they are sent to the Onsen.
 
 ### Ryokan

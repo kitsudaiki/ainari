@@ -20,6 +20,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - new messages between torii and izakaya for the key-exchange of the network-encryption, so all
   torii and izakaya have to be updated together. The torii drop their persisted MLS-state in the
   old format and join their groups again with new keys.
+- new token-handling (#1086), all components, SDKs, the cli and the dashboard have to be updated
+  together and all users have to log in again:
+    - miko signs the tokens asymmetrically (ES384 by default) instead of HS256 with a shared
+      secret, so old tokens are invalid
+    - config of miko: `auth.token_key_path` is replaced by `auth.signing_key_path` (PKCS#8 PEM)
+      and `auth.token_expire_time` by `auth.access_token_expire_time` (default `300`)
+    - secret `token-key` of the operator is replaced by `token-signing-key`, the field
+      `miko.token.expireTime` of the `Ainari`-CRD by `accessTokenExpireTime`,
+      `maxSessionLifetime` and `maxJobSessionLifetime`
+    - the `[miko] address` of all components has to reach the internal port of miko
+    - removed `PUT /v1alpha/token` and `PUT /v1alpha/token/project/admin`, replaced by the
+      refresh-grant of `POST /v1alpha/token`
 
 ### Added
 
@@ -33,8 +45,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the state of the key-exchange with every other torii of each network
 - new config-value `mls.commit_delay` of izakaya (default `1000` milliseconds), within which
   queued additions and removals of a group are made with one commit
+- sessions with refresh-tokens (rotation and reuse-detection) and a maximal lifetime, logout
+  (`DELETE /v1alpha/token`), logout everywhere (`DELETE /v1alpha/token/all`) and the revocation
+  of the sessions of a user by an admin (`DELETE /v1alpha/user/{user_id}/tokens/admin`)
+- job-sessions for long-running jobs of isekai, hanami and sakura, which are not ended by a logout
+  of the user
+- public keys of miko at `GET /v1alpha/token/keys` and the revocation-state for the other
+  components at `GET /v1alpha/token/state/internal`
+- optional `project_id` of `POST /v1alpha/backup` of isekai, so admins can back up other projects
+- `ainarictl token revoke-all` and `switch_project`, `logout` and `logout_everywhere` in the SDKs
 
 ### Changed
+
+- the components verify the tokens locally with the public keys and the synced revocation-state
+  of miko, instead of asking miko for every request. Revoked tokens are rejected by all components
+  within the `revocation_sync_interval` of miko (default 5 seconds). Without miko, the tokens are
+  accepted until they expire and writes of users are rejected, as soon as the state is outdated.
+- isekai waits after the lock of a project, until all components know the lock
+- the SDKs and the dashboard refresh the access-tokens automatically, before they expire and after
+  a `401`
 
 - the keys of the network-encryption are switched per pair of torii, coordinated by signed and
   encrypted MLS-messages between the two torii instead of the rounds of izakaya. A slow or silent

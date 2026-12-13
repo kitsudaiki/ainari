@@ -417,12 +417,28 @@ spec:
                     type: integer
                   token:
                     default: {}
-                    description: MikoTokenSpec configures the tokens, which miko hands
-                      out.
+                    description: MikoTokenSpec configures the tokens and sessions,
+                      which miko hands out.
                     properties:
-                      expireTime:
-                        default: 3600
-                        description: seconds, until a token expires
+                      accessTokenExpireTime:
+                        default: 300
+                        description: |-
+                          seconds, until an access-token expires. The clients refresh it with the refresh-token of
+                          their session.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      maxJobSessionLifetime:
+                        default: 21600
+                        description: seconds, after which the session of a job, like
+                          a backup, ends. Longer jobs fail.
+                        format: int64
+                        minimum: 1
+                        type: integer
+                      maxSessionLifetime:
+                        default: 21600
+                        description: seconds, after which the session of a login ends
+                          and a new login is required
                         format: int64
                         minimum: 1
                         type: integer

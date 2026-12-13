@@ -73,7 +73,7 @@ pub struct Auth {
 }
 
 fn default_access_token_expire_time() -> u64 {
-    3600
+    300
 }
 
 fn default_max_session_lifetime() -> u64 {

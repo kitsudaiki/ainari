@@ -304,7 +304,7 @@ restart of the operator or a change of the resource. They have no owner, so they
 | Secret                    | Content                                                         |
 | ------------------------- | --------------------------------------------------------------- |
 | `miko-admin`              | passphrase of the admin-user                                    |
-| `token-key`               | key, with which miko signs the tokens of the users              |
+| `token-signing-key`       | ECDSA P-384 private key, with which miko signs the tokens       |
 | `internal-api-key`        | key, with which the components authenticate each other         |
 | `onsen-registration-key`  | key, with which onsen registers at ryokan                       |
 | `sakura-registration-key` | key, with which sakura registers at hanami                      |
