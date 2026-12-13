@@ -21,7 +21,7 @@ virtual machines of the project of the test-user, also the ones, which were crea
 the test, like by prepare_resources.py.
 """
 
-import dataclasses
+import time
 import uuid
 
 from ainari_sdk import ainari_exceptions
@@ -74,9 +74,12 @@ def own_project(ctx) -> str:
 def project_context(ctx, project_id: str):
     """
     Access-context of the admin for another project, so its resources can be listed and deleted.
+    It has its own session, so the session of the main context stays in its project.
     """
-    token = login.renew_token_for_project_admin(ctx.api, project_id)["access_token"]
-    return dataclasses.replace(ctx.api, token=token)
+    context = login.request_context(ctx.config.miko_address, ctx.config.user_id,
+                                    ctx.config.passphrase, verify_connection=False)
+    login.switch_project(context, project_id)
+    return context
 
 
 def list_resources(context) -> dict:
@@ -168,6 +171,8 @@ def check_backup_task(ctx, entry: dict, task_type: str, backup_uuid: str):
 def check_unlocked(ctx, project_id: str, what: str):
     check_equal(project.get_project(ctx.api, project_id).get("lock"), None,
                 f"lock of the project {what}")
+    # the other components still reject writes, until they know the unlock
+    time.sleep(ctx.config.propagation_time)
 
 
 def planned(plan: dict, key: str, resource_type: str) -> list:
@@ -357,9 +362,11 @@ def prune_without_force(ctx):
 def locked_project(ctx):
     project_id = ctx.state["backup_project"]
     reason = f"maintenance of {ctx.name()}"
-    project.lock_project(ctx.api, project_id, reason)
+    lock_resp = project.lock_project(ctx.api, project_id, reason)
     lock_key = register_unlock(ctx, project_id)
     try:
+        # the other components know the lock only after their next sync of the revocation-state
+        time.sleep(lock_resp.get("effective_after", ctx.config.propagation_time))
         lock = project.get_project(ctx.api, project_id)["lock"]
         check(lock is not None, "project is not locked")
         check_equal(lock["lock_reason"], reason, "reason of the lock")
@@ -566,6 +573,12 @@ def create_project_backup(ctx):
     if "lock_reason" not in locked:
         raise SkipTest("backup was finished, before the lock was seen")
     check_equal(locked["locked_by_job"], job_uuid, "job of the lock")
+
+    # the other components know the lock only after their next sync of the revocation-state. The
+    # job waits the same time, before it reads the project, so it should still be running.
+    time.sleep(ctx.config.propagation_time)
+    if project.get_project(ctx.api, project_id).get("lock") is None:
+        raise SkipTest("backup was finished, before the lock reached all components")
 
     expect_error(ainari_exceptions.LockedException, secret.generate_secret, ctx.api,
                  ctx.name("backup-secret"))

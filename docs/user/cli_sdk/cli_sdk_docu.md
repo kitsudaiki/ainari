@@ -36,14 +36,19 @@ see the [Example-Workflow](example_workflow.md).
 
 ## Login
 
-Every action requires a token of the user, which is requested from miko. The token is only valid
-for a certain amount of time, based on the configuration of the server. Besides the token, miko
+Every action requires a token of the user, which is requested from miko. The login starts a
+session, which returns a short-living access-token and a refresh-token. Besides the tokens, miko
 returns the addresses of all other components, so only the address of miko is required.
+
+- The SDKs refresh the access-token automatically, 30 seconds before it expires and once after a
+  request was rejected with `401`.
+- A session can only be refreshed until its maximal lifetime (6 hours by default), then a new
+  login is required.
 
 === "CLI"
 
-    The address and the login-credentials are set via environment-variables. A new token is
-    requested automatically for every command.
+    The address and the login-credentials are set via environment-variables. Every command logs in
+    with its own session, which is ended after the command.
 
     ```bash
     export AINARI_ADDRESS=http://127.0.0.1:11417
@@ -87,6 +92,10 @@ returns the addresses of all other components, so only the address of miko is re
     The optional components omikuji and isekai have an empty address within the context, if
     they are not deployed (`context.omikuji_address`, `context.isekai_address`).
 
+    The session should be ended with `login.logout(context)`, when the context is not needed
+    anymore. Copies of the context, which are created with `dataclasses.replace`, share its
+    session.
+
 Each user has its own project `default-<USER_ID>`, in which the user is admin. The token is only
 created, if the user is assigned to the requested project, and contains the role of the user
 within this project. The role is one of `admin`, `member` or `observer`. Observers, which are not
@@ -94,16 +103,16 @@ admins, can only read resources. Creating, changing or deleting them is rejected
 
 !!! info "Invalidation of tokens"
 
-    Besides its expiration, a token is checked against the current state of miko with every
-    request. A token is invalidated immediately and rejected with `401`, as soon as
+    Besides its expiration, an access-token is rejected with `401`, as soon as
 
+    - its session was ended by a logout, a logout everywhere or an admin,
     - its user was deleted or the admin-flag of the user was changed,
-    - the user was removed from the project of the token or the project was deleted,
-    - the role of the user within the project was changed.
+    - the user was added to or removed from a project, or its role within a project was changed,
+    - the project of the token was deleted.
 
-    After a change of the role, the token can still be renewed with `token renew` or
-    `login.renew_token` to get a new token with the new role. In all other cases a new login is
-    required.
+    Miko rejects it immediately, the other components within a few seconds. After a change of the
+    projects or roles, the SDKs refresh the token automatically, which gets the current role. In
+    all other cases a new login is required.
 
 ## Exceptions
 
@@ -165,8 +174,11 @@ admins, can only read resources. Creating, changing or deleting them is rejected
     # validate the own token and print its user-context
     ainarictl token validate
 
-    # request a new token
+    # refresh the token of the session
     ainarictl token renew
+
+    # end all sessions of the own user, like a logout on all devices
+    ainarictl token revoke-all
 
     # addresses of the components
     ainarictl endpoints
@@ -194,7 +206,10 @@ admins, can only read resources. Creating, changing or deleting them is rejected
     from ainari_sdk import common, login
 
     login.validate_token(context)     # {"context": {"user_id": "asdf", "is_admin": "true", ...}}
-    login.renew_token(context)        # {"access_token": "eyJ0eXAi..."}
+    login.renew_token(context)        # {"access_token": "eyJ0eXAi...", "refresh_token": ...}
+    login.switch_project(context, "my_project")   # the session switches to another project
+    login.logout(context)             # ends the session of the context
+    login.logout_everywhere(context)  # ends all sessions of the own user
     login.get_endpoints(context)      # {"hanami": {"public_address": ..., "internal_address": ...}, ...}
 
     common.get_version(context, context.miko_address)
@@ -208,8 +223,9 @@ admins, can only read resources. Creating, changing or deleting them is rejected
     # }
     ```
 
-    `renew_token` doesn't modify the context, so the new token has to be set with
-    `context.token = result["access_token"]`.
+    `renew_token` and `switch_project` update the token of the context and all of its copies. A
+    session can switch to all projects, to which the user is assigned, and for admins also to all
+    other projects. The logout everywhere doesn't stop running jobs, like backups.
 
 ## Hosts
 

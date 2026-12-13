@@ -38,6 +38,9 @@ def request_context(address: str,
         project_id: The project, for which the token is created. If not set, the default-project
             of the user is used.
 
+    The login starts a session at the backend, which should be ended with `logout`, when the
+    context is not needed anymore.
+
     Returns:
         AccessContext: An object containing the authentication token and endpoint addresses.
 
@@ -60,8 +63,10 @@ def request_context(address: str,
 
     resp = requests.post(auth_url, data=body, verify=verify_connection)
     token = ""
+    login_response = {}
     if resp.status_code == 200:
-        token = resp.json()["access_token"]
+        login_response = resp.json()
+        token = login_response["access_token"]
     if resp.status_code == 400:
         raise ainari_exceptions.BadRequestException(resp.content)
     if resp.status_code == 401:
@@ -92,40 +97,67 @@ def request_context(address: str,
     # isekai is optional as well, like omikuji
     isekai_address = resp.get("isekai", {}).get("public_address", "")
 
-    # Create and return the context object
+    # Create and return the context object. The access-token is refreshed automatically by all
+    # requests of the context, until the maximal lifetime of the session is reached.
     context = AccessContext(token, miko_address, hanami_address,
                             ryokan_address, omamori_address, torii_address,
-                            verify_connection, omikuji_address, isekai_address)
+                            verify_connection, omikuji_address, isekai_address,
+                            session=ainari_request.new_session(login_response))
     return context
 
 
 def renew_token(context: AccessContext) -> dict:
     """
-    Requests a new token for the user of the given access-context. The returned token has to be set
-    in a new context, because the context of this call is not modified.
+    Refreshes the access-token of the context with the refresh-grant. The context and all of its
+    copies use the new token afterwards. A refresh is only possible until the end of the maximal
+    lifetime of the session.
+
+    Returns:
+        dict: The response of the backend with the new tokens.
     """
-    path = "/v1alpha/token"
-    return ainari_request.send_put_request(context,
-                                           context.miko_address,
-                                           path,
-                                           {})
+    if context.session is None:
+        raise ainari_exceptions.UnauthorizedException(b"The context has no session")
+    with context.session.lock:
+        return ainari_request.refresh_session(context)
 
 
-def renew_token_for_project_admin(context: AccessContext,
-                                  project_id: str) -> dict:
+def switch_project(context: AccessContext, project_id: str) -> dict:
     """
-    Requests a new token of an admin for any existing project, also if the admin is not assigned
-    to it. The returned token has to be set in a new context, because the context of this call is
-    not modified.
+    Switches the session of the context to another project. Users can switch to all projects, to
+    which they are assigned, and admins also to all other projects. The context and all of its
+    copies use the token for the new project afterwards.
+
+    Returns:
+        dict: The response of the backend with the new tokens.
     """
-    path = "/v1alpha/token/project/admin"
-    json_body = {
-        "project_id": project_id,
-    }
-    return ainari_request.send_put_request(context,
-                                           context.miko_address,
-                                           path,
-                                           json_body)
+    if context.session is None:
+        raise ainari_exceptions.UnauthorizedException(b"The context has no session")
+    with context.session.lock:
+        return ainari_request.refresh_session(context, project_id)
+
+
+def logout(context: AccessContext):
+    """
+    Ends the session of the context, so its tokens can't be used anymore. The logout is
+    authenticated by the refresh-token, so it also works with an expired access-token.
+    """
+    if context.session is None or not context.session.refresh_token:
+        return
+    with context.session.lock:
+        response = requests.delete(f'{context.miko_address}/v1alpha/token',
+                                   json={"refresh_token": context.session.refresh_token},
+                                   verify=context.verify_connection)
+        ainari_request._handle_response(response)
+        context.session.refresh_token = ""
+
+
+def logout_everywhere(context: AccessContext):
+    """
+    Ends all sessions of the logins of the own user, also the one of this context. Running jobs,
+    like backups, are not stopped.
+    """
+    path = "/v1alpha/token/all"
+    ainari_request.send_delete_request(context, context.miko_address, path, "")
 
 
 def validate_token(context: AccessContext) -> dict:

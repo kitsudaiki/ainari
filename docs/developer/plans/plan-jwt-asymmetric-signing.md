@@ -20,7 +20,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 6a: `TokenSession` and hanami
 - [x] Step 6b: job sessions in isekai
 - [x] Step 6c: job sessions in sakura
-- [ ] Step 7a: SDKs and CLI
+- [x] Step 7a: SDKs and CLI
 - [ ] Step 7b: dashboard
 - [ ] Step 8: removal of the `PUT` renewals
 - [ ] Step 9: defaults, e2e tests, docs
@@ -389,7 +389,24 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
   access token expires within 30 s, refresh it; on a `401`, refresh once and repeat the request.
   `RenewToken` uses the refresh grant, `RenewTokenForProjectAdmin` becomes `SwitchProject`.
   New: `Logout`, `LogoutEverywhere`. The CLI needs no own logic, it logs in per call.
+  Implemented with the token state behind a pointer (`tokens *tokenState`) and `withToken`, which
+  wraps all `Send*` functions and `UploadFile` (the file is opened again for the repeated
+  request). The login sends its form with `Content-Type: application/x-www-form-urlencoded`.
+- **CLI**: every command ends its session after the command (`PersistentPostRun` of the root
+  command), so the CLI doesn't leave a session per call in miko. New: `ainarictl token
+  revoke-all` for the logout everywhere.
 - **Python SDK**: same as Go. `ainari_test` uses it, so the e2e tests exercise the refresh.
+  `AccessContext.session` (`TokenSession` with the refresh-token) is shared by the copies of
+  `dataclasses.replace`; `session=None` is a context without refresh, which the e2e tests use for
+  deliberately invalid or outdated tokens. New: `switch_project`, `logout`, `logout_everywhere`.
+  Unit tests in `src/sdk/python/ainari_sdk/tests/` (`python3 -m unittest discover tests`).
+- The e2e tests (`suites/auth.py`, `projects.py`, `backups.py`) and the login- and token-parts of
+  `docs/user/cli_sdk/cli_sdk_docu.md` are adapted in step 7a, because the behaviour of the SDKs
+  changes there.
+- Since step 4 the components learn deletions, locks and unlocks only with their next sync. The
+  e2e tests wait for it (`AINARI_PROPAGATION_TIME`, default 10 s = `effective_after`): reads are
+  polled until they are rejected (`waiting.wait_for_rejection`), writes to a locked project are
+  checked after `effective_after`, and `check_unlocked` waits after an unlock.
 - **Dashboard**: `AuthContext` stores `refresh_token` and `session_expires` as well. A timer
   refreshes the access token 30 s before `exp`; the logout happens only, if the refresh fails or
   the session has reached its max lifetime. The axios interceptor refreshes once on `401`. The

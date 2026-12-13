@@ -30,6 +30,7 @@ from ainari_sdk import user
 
 from ainari_test.checks import check_equal, check_in, check_not_in, exists, expect_error
 from ainari_test.framework import Suite
+from ainari_test.waiting import wait_for_rejection
 
 suite = Suite("projects", "default-projects, project-roles and project-assignments")
 
@@ -453,8 +454,9 @@ def delete_user_with_projects(ctx):
     check_equal(secret.get_secret(ctx.api, other_secret_uuid)["uuid"], other_secret_uuid,
                 "resource of the other project still exists after the user-delete")
 
-    # the tokens of the deleted user are not valid anymore
-    expect_error(ainari_exceptions.UnauthorizedException, secret.list_secrets, other)
+    # the tokens of the deleted user are rejected with the next sync of the revocation-state
+    wait_for_rejection(ainari_exceptions.UnauthorizedException, ctx.config.propagation_time + 5,
+                       "token of the deleted user", secret.list_secrets, other)
 
 
 @suite.test("tokens are invalidated by changes of the user or project", requires=("project_user",))
@@ -469,17 +471,22 @@ def token_invalidation(ctx):
     member = login_project_user(ctx, token_project_id)
     secret.list_secrets(member)
 
-    # a changed role invalidates the token, but it can still be renewed to get the new role
+    # a changed role makes the token outdated. Miko rejects it immediately, the other components
+    # after their next sync, so the rejection is checked at miko with a copy of the context
+    # without its session, which the SDK can't refresh.
     user.set_project_role(ctx.api, user_id, token_project_id, "observer")
-    expect_error(ainari_exceptions.UnauthorizedException, secret.list_secrets, member)
-    observer = dataclasses.replace(member, token=login.renew_token(member)["access_token"])
-    check_equal(token_context(observer)["project_role"], "observer", "role in the renewed token")
-    secret.list_secrets(observer)
+    without_session = dataclasses.replace(member, session=None)
+    expect_error(ainari_exceptions.UnauthorizedException, token_context, without_session)
 
-    # removing the user from the project invalidates the token as well, also for a renewal
+    # the SDK refreshes the token of the session after the rejection, which gets the new role
+    check_equal(token_context(member)["project_role"], "observer", "role in the refreshed token")
+    secret.list_secrets(member)
+
+    # removing the user from the project invalidates the token, and the refresh is refused
     project.remove_user_from_project(ctx.api, token_project_id, user_id)
-    expect_error(ainari_exceptions.UnauthorizedException, secret.list_secrets, observer)
-    expect_error(ainari_exceptions.UnauthorizedException, login.renew_token, observer)
+    expect_error(ainari_exceptions.UnauthorizedException, token_context, member)
+    expect_error(ainari_exceptions.UnauthorizedException, login.renew_token, member)
 
-    # the token of the default-project is not affected by the changes of the other project
+    # the token version is the one of the user, so a new login is needed for its default-project
+    # as well, which a session would do with a refresh
     secret.list_secrets(login_project_user(ctx))

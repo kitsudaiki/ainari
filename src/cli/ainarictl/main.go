@@ -32,7 +32,14 @@ import (
 // version of the cli, which is updated by scripts/update_version.sh
 var version = "0.23.0"
 
-var rootCmd = &cobra.Command{Use: "ainarictl", Version: version}
+var rootCmd = &cobra.Command{
+	Use:     "ainarictl",
+	Version: version,
+	// every command logs in with its own session, which is ended afterwards
+	PersistentPostRun: func(cmd *cobra.Command, args []string) {
+		ainari_resources.Logout()
+	},
+}
 
 func init() {
 	rootCmd.PersistentFlags().BoolVarP(&ainarictl_common.PrintAsJson, "json_output", "j", false, "Return output as json")

@@ -51,6 +51,27 @@ def wait_until(condition, timeout: float, what: str, interval: float = 2.0):
     raise TimeoutError(message)
 
 
+def wait_for_rejection(exception_type, timeout: float, what: str, function, *args, **kwargs):
+    """
+    Calls the function until it raises the expected exception. The components verify the tokens
+    themselves with the revocation-state of miko, so a revocation reaches them only with their
+    next sync. Only for functions, which don't change anything, like reading requests.
+    """
+    end_time = time.time() + timeout
+    last_result = None
+    while True:
+        try:
+            last_result = function(*args, **kwargs)
+        except exception_type:
+            return
+        except Exception as error:  # noqa: BLE001
+            last_result = error
+        if time.time() >= end_time:
+            raise CheckFailed(f"{what}: expected {exception_type.__name__} within {timeout}s, "
+                              f"but got: {last_result}")
+        time.sleep(1)
+
+
 def wait_for_task(context, torii_address: str, task_uuid: str, timeout: float) -> dict:
     """
     Waits until the task reached a final state and checks, that it was finished successfully.

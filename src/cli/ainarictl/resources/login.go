@@ -27,6 +27,12 @@ import (
 	ainari_sdk "github.com/kitsudaiki/ainari"
 )
 
+// loginContext is the context of the login of the current command, whose session is ended after
+// the command, so it doesn't stay open until its maximal lifetime.
+var loginContext *ainari_sdk.AccessContext
+
+// Login logs in with the credentials of the environment-variables and starts a new session at the
+// backend, which is ended by Logout after the command.
 func Login() (ainari_sdk.AccessContext, error) {
 
 	user := os.Getenv("AINARI_USER")
@@ -45,5 +51,18 @@ func Login() (ainari_sdk.AccessContext, error) {
 		panic("AINARI_ADDRESS is not set")
 	}
 
-	return ainari_sdk.RequestContext(address, user, passphrase, project, ainarictl_common.DisableTlsVerification)
+	context, err := ainari_sdk.RequestContext(address, user, passphrase, project, ainarictl_common.DisableTlsVerification)
+	if err == nil {
+		loginContext = &context
+	}
+	return context, err
+}
+
+// Logout ends the session of the login of the current command. Errors are ignored, because the
+// session also ends at its maximal lifetime, like after a logout everywhere.
+func Logout() {
+	if loginContext != nil {
+		_ = ainari_sdk.Logout(*loginContext)
+		loginContext = nil
+	}
 }

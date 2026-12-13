@@ -85,6 +85,24 @@ var renewTokenCmd = &cobra.Command{
 	},
 }
 
+var revokeAllTokensCmd = &cobra.Command{
+	Use:   "revoke-all",
+	Short: "End all sessions of the logins of the own user, like a logout on all devices. Running jobs, like backups, are not stopped.",
+	Run: func(cmd *cobra.Command, args []string) {
+		context, err := Login()
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		_, err = ainari_sdk.LogoutEverywhere(context)
+		if err != nil {
+			fmt.Println(err)
+			os.Exit(1)
+		}
+		fmt.Println("All sessions of the own user were ended.")
+	},
+}
+
 var validateTokenCmd = &cobra.Command{
 	Use:   "validate",
 	Short: "Validate the token of the own user and return its user-context.",
@@ -116,6 +134,8 @@ func Init_Common_Commands(rootCmd *cobra.Command) {
 	rootCmd.AddCommand(tokenCmd)
 
 	tokenCmd.AddCommand(renewTokenCmd)
+
+	tokenCmd.AddCommand(revokeAllTokensCmd)
 
 	tokenCmd.AddCommand(validateTokenCmd)
 }

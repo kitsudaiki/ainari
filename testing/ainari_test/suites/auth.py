@@ -60,7 +60,8 @@ def wrong_passphrase(ctx):
 
 @suite.test("invalid token is rejected")
 def invalid_token(ctx):
-    broken = dataclasses.replace(ctx.api, token="invalid-token")
+    # without its session, the SDK can't refresh the token after the rejection
+    broken = dataclasses.replace(ctx.api, token="invalid-token", session=None)
     expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, broken)
 
 
