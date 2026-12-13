@@ -70,7 +70,8 @@ pub async fn cancel_migration_internal(
         description,
         TaskVariant::CloudHypervisorVirtualMachineMigrationCancel(info),
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

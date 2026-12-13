@@ -35,6 +35,7 @@ pub mod route;
 pub mod secret;
 pub mod storage;
 pub mod task;
+pub mod token_session;
 pub mod virtual_machine;
 pub mod virtual_machine_migration;
 

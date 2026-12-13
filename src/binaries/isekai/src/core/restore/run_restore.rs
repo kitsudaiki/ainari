@@ -36,7 +36,7 @@ use crate::core::services::Services;
 /// Ok, if the backup was restored and the project unlocked again, or the error, which made it
 /// fail.
 pub async fn run_restore(job: &Job, restore: &RestoreJob) -> Result<(), AinariError> {
-    let services = Services::connect(&job.context).await?;
+    let services = Services::connect_with(job.credentials.clone()).await?;
 
     job.step("verify backup");
     if let Err(e) = verify_files(&services, &job.backup_uuid, &restore.manifest).await {

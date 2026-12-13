@@ -46,7 +46,7 @@ pub(super) async fn write_metadata<T: Serialize>(
 
     backup_clients::write_backup_file(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.backup_uuid,
         path,
@@ -70,7 +70,7 @@ pub(super) async fn file_info(
 ) -> Result<ManifestFile, AinariError> {
     let info = backup_clients::get_backup_file_info(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.backup_uuid,
         path,
@@ -103,7 +103,7 @@ pub async fn delete_backup_content(
 ) -> Result<(), AinariError> {
     let result = match backup_clients::delete_backup(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &entry.uuid,
         services.insecure(),
@@ -142,7 +142,7 @@ pub async fn delete_backup_secrets(
     for secret_uuid in entry.secrets() {
         match delete_secret(
             &services.endpoints.omamori,
-            &services.token,
+            &services.token().await?,
             services.key(),
             &secret_uuid,
             services.insecure(),

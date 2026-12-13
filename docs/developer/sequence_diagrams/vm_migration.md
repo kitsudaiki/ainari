@@ -14,7 +14,7 @@ it, like a start or a snapshot.
 | Component | Role |
 |---|---|
 | **hanami** | Accepts the request of the admin, allocates the resources on the new host and runs the background-job, which calls all other components. It moves the network of the virtual machine between the gateways and rolls the migration back, if a step fails. |
-| **miko** | Renews the token of the admin during the migration, because the transfer of a large disk can take longer than the lifetime of a token. |
+| **miko** | Gives the migration its own job-session, whose token is refreshed during the migration, because the transfer of a large disk can take longer than the lifetime of a token. A logout of the admin doesn't stop the migration. |
 | **sakura** (source) | *Prepares* the virtual machine: shuts it down and freezes it in the state `MIGRATING`. Serves its description and its files to the target and removes its copy at the end. |
 | **sakura** (target) | *Imports* the virtual machine: creates it with the same identity, pulls its seed-image and its root-disk from the source and boots it. |
 | **torii** (hosts) | Get the TAP-device, the routes and the packet-filters of the virtual machine on the new host and forget them on the old host. |
@@ -25,7 +25,7 @@ it, like a start or a snapshot.
 flowchart LR
     admin["admin"]
     hanami["hanami<br/>background-job"]
-    miko["miko<br/>token renewal"]
+    miko["miko<br/>job-session"]
     source["sakura (source)<br/>prepare, serve files, remove"]
     target["sakura (target)<br/>import, boot"]
     toriiS["torii (source)"]
@@ -100,31 +100,38 @@ sequenceDiagram
     H->>H: target is not the current host (400),<br/>both hosts exist (404)
     H->>DB: address of the VM, has a host-address (409)
     H->>DB: mark the VM as migrated (409, if it is already)
-    H->>M: PUT /v1alpha/token
-    M-->>H: new token with its lifetime
+    H->>M: POST /v1alpha/token/job/internal<br/>{description: "hanami migration of virtual_machine <uuid>"}
+    M-->>H: access-token and refresh-token of the job-session
     H->>DB: allocate the resources of the VM on the target host,<br/>same isolation as the current host (409)
+    opt not enough resources
+        H->>M: DELETE /v1alpha/token {refresh_token}
+    end
     H-->>A: 202 Accepted {virtual_machine_uuid, source_host_uuid, target_host_uuid}
     H->>H: start the background-job
 ```
 
-### Renewal of the token
+### Job-session
 
 The sakura-hosts accept their internal endpoints only with a valid token, so the job holds a
-session, which renews the token at miko, as soon as half of its lifetime is over. Every call of the
-job takes its token from this session.
+job-session (`ainari_clients::token_session::TokenSession`), which refreshes the token at miko, as
+soon as half of its lifetime is over. Every call of the job takes its token from this session. At
+the end of the job, also after a failure, the session is ended.
 
 ```mermaid
 sequenceDiagram
     participant J as migration-job
-    participant S as session
+    participant S as job-session
     participant M as miko
 
     J->>S: context()
     alt half of the lifetime of the token is over
-        S->>M: PUT /v1alpha/token (current token)
-        M-->>S: new token, lifetime
+        S->>M: POST /v1alpha/token<br/>grant_type=refresh_token
+        M-->>S: new access-token and refresh-token, lifetime
     end
     S-->>J: context with a valid token
+    Note over J,M: ... all steps of the migration ...
+    J->>S: end()
+    S->>M: DELETE /v1alpha/token {refresh_token}
 ```
 
 ## Step 1: prepare the virtual machine on the source host

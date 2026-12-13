@@ -45,7 +45,7 @@ pub async fn list_backup(
     let packages: HashMap<_, _> = match Services::connect(&context).await {
         Ok(services) => backup_clients::list_backups(
             &services.endpoints.ryokan,
-            &services.token,
+            &context.token,
             services.key(),
             query.project_id.as_deref(),
             services.insecure(),

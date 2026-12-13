@@ -44,7 +44,7 @@ pub(super) async fn save_virtual_machines(
     for virtual_machine in virtual_machines {
         let host = get_virtual_machine_host(
             &services.endpoints.hanami,
-            &services.token,
+            &services.token().await?,
             services.key(),
             &virtual_machine.uuid,
             services.insecure(),
@@ -92,7 +92,7 @@ async fn save_virtual_machine(
     // shutdown for the saving
     let config = export_virtual_machine(
         sakura_address,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &virtual_machine.uuid,
         services.insecure(),
@@ -102,7 +102,7 @@ async fn save_virtual_machine(
     // every disk gets its own secret, which belongs to the backup and not to the project
     let secret = generate_secret(
         &services.endpoints.omamori,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &format!("backup-{}-disk-{}", job.backup_uuid, virtual_machine.uuid),
         SECRET_OWNER_BACKUP,
@@ -120,7 +120,7 @@ async fn save_virtual_machine(
     };
     let task = backup_virtual_machine(
         sakura_address,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &virtual_machine.uuid,
         &request,

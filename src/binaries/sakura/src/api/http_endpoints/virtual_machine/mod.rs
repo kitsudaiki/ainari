@@ -113,7 +113,7 @@ fn reject_image_not_ready(image_resp: &ImageInternalResp) -> Result<(), ErrorRes
 /// # Returns
 /// * `Ok(TaskResp)` with the new task on success
 /// * `Err(ErrorResponse)` if the virtual_machine doesn't exist or the task could not be created
-fn add_power_task(
+async fn add_power_task(
     virtual_machine_uuid: &Uuid,
     task_type: TaskType,
     action: &str,
@@ -148,9 +148,11 @@ fn add_power_task(
         resource_type: TaskResourceType::VirtualMachine,
         description: task_description,
         info: variant(info),
+        session: crate::core::processing::task_session::TaskSession::default(),
         meta: TaskMeta::new(),
     };
     super::task::add_task(task, &task_type, context)
+        .await
         .inspect_err(|e| log::error!("Creating a {task_type} failed with error: {e}"))?;
 
     // get new created task from database to get additional information

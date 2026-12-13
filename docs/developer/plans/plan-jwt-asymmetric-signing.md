@@ -17,9 +17,9 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 3: state endpoint
 - [x] Step 4: local verification
 - [x] Step 5: project lock delay
-- [ ] Step 6a: `TokenSession` and hanami
-- [ ] Step 6b: job sessions in isekai
-- [ ] Step 6c: job sessions in sakura
+- [x] Step 6a: `TokenSession` and hanami
+- [x] Step 6b: job sessions in isekai
+- [x] Step 6c: job sessions in sakura
 - [ ] Step 7a: SDKs and CLI
 - [ ] Step 7b: dashboard
 - [ ] Step 8: removal of the `PUT` renewals
@@ -346,8 +346,10 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
 
 - Replace `Session` from `src/binaries/hanami/src/core/migration/session.rs` by
   `ainari_clients::token_session::TokenSession`:
-    - `TokenSession::start(miko, context, project_id, description)` creates a job session over
-      `POST /v1alpha/token/job/internal`.
+    - `TokenSession::start(miko_address, internal_api_key, context, project_id, description,
+      insecure)` creates a job session over `POST /v1alpha/token/job/internal`. The context of the
+      session is read from its new token (`UserContext::from_token`), as its project can differ.
+      The errors are `AinariError` (`ainari_clients` can't use `ErrorResponse`).
     - `context()` returns a context with a valid access token: refreshes at half the lifetime of
       the access token, and `refresh()` is called once by the caller on a `401` (a role change
       makes the token outdated before it expires).
@@ -360,6 +362,10 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
 - **isekai**: `Services` keeps a `TokenSession` instead of `token: String`. `context_for_project`
   starts the session with the target project instead of calling
   `PUT /v1alpha/token/project/admin`. The unlock at the end uses the session as well.
+  Implemented as `Credentials` (`Request(token)` for the endpoints, `Session(TokenSession)` for
+  the jobs) with the async `Services::token()`. The session is started in the endpoint, which
+  queues the job (so a queued job doesn't depend on the request), is part of the `Job`, and is
+  ended by `process_job`, also after a failure.
 - **sakura**: the session is started, when the task is created (not when it starts), so a task
   waiting in the queue doesn't depend on the token of the request. Tasks are created in the
   endpoints, which build a `TaskVariant` (`create_virtual_machine_v1_0.rs`,
@@ -367,8 +373,15 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
   `backup_virtual_machine_internal_v1_0.rs` and the `migration/*_internal_v1_0.rs`), all go
   through `task::add_task`. The task keeps the
   `TokenSession` instead of the plain `UserContext` and ends it, when the task is finished.
+  Implemented as `TaskSession` in the `Task` (started by the now async `add_task`), which is
+  passed to the handlers, which call other components, so they take a fresh token for every
+  call, also after long operations like the upload of a disk. Only the tasks, which call other
+  components with the token (create, snapshot/backup-disk, restore, migration-import), get a
+  session; start, stop, reboot, delete and the other migration-steps only act locally.
 - Search for other places, which keep a user token beyond one request (fields and spawned tasks
-  with `UserContext` or `token`), and switch them as well.
+  with `UserContext` or `token`), and switch them as well. Found: the delete-watcher of hanami
+  (`core/delete_watcher.rs`), which polls sakura for up to an hour; it got a `TokenSession` too.
+  The other background-threads use an empty token with the internal API-key.
 
 ### 3.9 Clients
 

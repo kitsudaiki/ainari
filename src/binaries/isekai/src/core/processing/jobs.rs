@@ -22,6 +22,7 @@ use ainari_common::error::AinariError;
 
 use crate::core::backup::{BackupJob, run_backup};
 use crate::core::restore::{RestoreJob, run_restore};
+use crate::core::services::Credentials;
 use crate::database::job_table::{self, JobEntry};
 
 /// The concrete work of a job together with everything it needs for it.
@@ -43,8 +44,11 @@ pub struct Job {
     /// Project, which is saved or restored. It also decides, which worker-thread processes the
     /// job, so all jobs of the same project are serialized.
     pub project_id: String,
-    /// Context of the user, who has started the job, whose token is used for all calls
+    /// Context of the user, who has started the job, within the project of the job. Only for the
+    /// IDs of the user and the project, because its token may be expired.
     pub context: UserContext,
+    /// Job-session, whose token is used for all calls
+    pub credentials: Credentials,
     /// Time, from which the lock of the project applies to all components. The job doesn't read
     /// the project before.
     pub lock_effective_at: Instant,
@@ -95,6 +99,8 @@ pub async fn process_job(job: Job) {
         JobVariant::Backup(backup) => run_backup(&job, backup).await,
         JobVariant::Restore(restore) => run_restore(&job, restore).await,
     };
+    // also after a failure, so the session doesn't stay open until its maximal lifetime
+    job.credentials.end().await;
 
     match result {
         Ok(()) => {
@@ -218,6 +224,7 @@ mod tests {
                 is_admin: false.to_string(),
                 project_role: "member".to_string(),
             },
+            credentials: Credentials::Request(String::new()),
             lock_effective_at,
             variant: JobVariant::Backup(BackupJob {
                 scope: BackupScope::Project,

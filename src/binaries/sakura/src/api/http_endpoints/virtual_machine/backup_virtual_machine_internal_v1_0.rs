@@ -91,9 +91,11 @@ pub async fn backup_virtual_machine_internal(
         resource_type: TaskResourceType::VirtualMachine,
         description: task_description,
         info: TaskVariant::CloudHypervisorVirtualMachineSnapshot(info),
+        session: crate::core::processing::task_session::TaskSession::default(),
         meta: TaskMeta::new(),
     };
     super::super::task::add_task(task, &task_type, &context)
+        .await
         .inspect_err(|e| log::error!("Creating a backup-task failed with error: {e}"))?;
 
     let task_data = task_table::get_task(&task_uuid, &context)

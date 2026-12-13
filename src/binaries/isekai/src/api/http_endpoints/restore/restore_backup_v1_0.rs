@@ -23,7 +23,6 @@ use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::backup_structs::*;
 use ainari_api_structs::user_context::UserContext;
-use ainari_clients::auth::renew_token_for_project_admin;
 use ainari_clients::backup as backup_clients;
 use ainari_clients::imports::import_project;
 use ainari_common::error::AinariError;
@@ -34,7 +33,7 @@ use crate::core::processing::worker_handler::add_job_to_queue;
 use crate::core::restore::{
     PlanOptions, RestoreJob, calculate_plan, load_metadata, load_target_state,
 };
-use crate::core::services::Services;
+use crate::core::services::{Credentials, Services};
 use crate::database::backup_table;
 use crate::database::id_map_table;
 use crate::database::job_table::{self, JobEntry};
@@ -119,7 +118,7 @@ pub async fn restore_backup(
     // the passphrase is checked, before anything is changed
     let content = backup_clients::read_backup_file(
         &services.endpoints.ryokan,
-        &services.token,
+        &context.token,
         services.key(),
         &backup_uuid,
         MANIFEST_FILE,
@@ -181,7 +180,7 @@ pub async fn restore_backup(
     {
         import_project(
             &services.miko,
-            &services.token,
+            &context.token,
             services.key(),
             &target,
             project,
@@ -209,13 +208,23 @@ pub async fn restore_backup(
         metadata,
         plan,
     };
-    let job_context = match context_for_project(&services, &context, &target).await {
-        Ok(job_context) => job_context,
+    // the job runs with its own job-session for the target-project, so it doesn't depend on the
+    // token of the request, while it waits in the queue or runs longer than the token. Miko only
+    // gives admins a session for a project, to which they are not assigned.
+    let description = format!("isekai restore-job {job_uuid} of backup {backup_uuid}");
+    let credentials = match Credentials::start_session(&context, &target, &description).await {
+        Ok(credentials) => credentials,
         Err(e) => {
             unlock_again(&services, &target, &job_uuid).await;
             return Err(map_error(e));
         }
     };
+    // the other components act on the project of the token, so the job has the context of the
+    // target-project
+    let job_context = credentials
+        .session_context()
+        .await
+        .unwrap_or_else(|| context.clone());
     if let Err(e) = job_table::add_new_job(
         &job_uuid,
         JobType::Restore,
@@ -225,6 +234,7 @@ pub async fn restore_backup(
         &context,
     ) {
         unlock_again(&services, &target, &job_uuid).await;
+        credentials.end().await;
         return Err(map_db_write_error("add job", e, Some(&context)));
     }
 
@@ -233,6 +243,7 @@ pub async fn restore_backup(
         backup_uuid: *backup_uuid,
         project_id: target,
         context: job_context,
+        credentials,
         lock_effective_at,
         variant: JobVariant::Restore(Box::new(restore)),
     });
@@ -358,40 +369,6 @@ async fn lock_for_restore(
         failed.uuid
     );
     services.lock(project_id, job_uuid, &reason).await
-}
-
-/// Context of the user for the project, into which the backup is restored.
-///
-/// The other components act on the project of the token, like hanami reserves a new
-/// virtual_machine within it, so a restore into another project gets a token for this project
-/// over the admin-endpoint of miko.
-///
-/// # Returns
-///
-/// The context with a token for the project.
-async fn context_for_project(
-    services: &Services,
-    context: &UserContext,
-    project_id: &str,
-) -> Result<UserContext, AinariError> {
-    if context.project_id == project_id {
-        return Ok(context.clone());
-    }
-    // only admins can restore into another project than the one of their token, which is checked
-    // by `restore_target`, and only they get a token for another project over the admin-endpoint
-    let token = renew_token_for_project_admin(
-        &services.miko.public_address,
-        &context.token,
-        project_id,
-        services.insecure(),
-    )
-    .await?;
-    // the role within the project is only read from the token by the other components
-    Ok(UserContext {
-        token: token.access_token,
-        project_id: project_id.to_string(),
-        ..context.clone()
-    })
 }
 
 /// Removes the lock of a restore again, which failed before its job was queued.

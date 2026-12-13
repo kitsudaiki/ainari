@@ -54,7 +54,7 @@ use crate::database::job_table;
 ///
 /// Ok, if the backup is ready, or the error, which made it fail.
 pub async fn run_backup(job: &Job, backup: &BackupJob) -> Result<(), AinariError> {
-    let services = match Services::connect(&job.context).await {
+    let services = match Services::connect_with(job.credentials.clone()).await {
         Ok(services) => services,
         Err(e) => {
             // without the other components nothing can be cleaned up, so the incomplete backup
@@ -89,7 +89,7 @@ async fn create_backup(
     job.step("collect resources");
     let mut hanami = export_project_networks(
         &services.endpoints.hanami,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.project_id,
         services.insecure(),
@@ -112,7 +112,7 @@ async fn create_backup(
         BackupScope::Project => Some(
             export_project(
                 &services.miko,
-                &services.token,
+                &services.token().await?,
                 services.key(),
                 &job.project_id,
                 services.insecure(),
@@ -123,7 +123,7 @@ async fn create_backup(
     };
     let mut omamori = export_project_secrets(
         &services.endpoints.omamori,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.project_id,
         &keys.wrap_key_base64(),
@@ -173,7 +173,7 @@ async fn create_backup(
     // the manifest is written last, so a backup without manifest is known to be incomplete
     backup_clients::write_backup_file(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.backup_uuid,
         MANIFEST_FILE,
@@ -185,7 +185,7 @@ async fn create_backup(
     job.step("finalize backup");
     backup_clients::finalize_backup(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.backup_uuid,
         services.insecure(),

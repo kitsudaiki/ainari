@@ -30,8 +30,9 @@
 //! host again. After step 4 the virtual_machine runs on the target host, so a failure only leaves
 //! something behind on the source host, which is logged for a manual cleanup.
 //!
-//! The token of the admin is renewed during the migration (see `super::session`), because the transfer
-//! of a large disk can take longer than its lifetime.
+//! The migration runs with its own job-session at miko (`TokenSession`), whose token is refreshed
+//! during the migration, because the transfer of a large disk can take longer than the lifetime of
+//! a token. A logout of the admin doesn't stop the migration.
 
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
@@ -51,14 +52,15 @@ use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::migration_structs::MigrationImportReq;
 use ainari_api_structs::task_structs::{TaskResp, TaskState};
+use ainari_api_structs::user_context::UserContext;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::proxy as proxy_clients;
 use ainari_clients::task::get_task;
+use ainari_clients::token_session::TokenSession;
 use ainari_clients::virtual_machine as virtual_machine_clients;
 use ainari_clients::virtual_machine_migration as migration_clients;
 
 use super::network::VmNetwork;
-use super::session::Session;
 
 /// Interval, in which the tasks of the sakura-hosts are checked
 const TASK_POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -216,7 +218,7 @@ pub struct Migration {
 /// * `migration` - The migration
 /// * `session` - Session of the admin, who started the migration
 /// * `guard` - Marks the virtual_machine as migrated until the migration ended
-pub fn spawn_migration(migration: Migration, session: Session, guard: MigrationGuard) {
+pub fn spawn_migration(migration: Migration, session: TokenSession, guard: MigrationGuard) {
     thread::spawn(move || {
         let _guard = guard;
         let mut session = session;
@@ -229,7 +231,15 @@ pub fn spawn_migration(migration: Migration, session: Session, guard: MigrationG
 
         // the http-client is bound to an actix-runtime, so the thread gets its own one
         let system = actix_rt::System::new();
-        match system.block_on(run(&migration, &mut session)) {
+        let result = system.block_on(async {
+            let result = run(&migration, &mut session).await;
+            // also after a failure, so the session doesn't stay open until its maximal lifetime
+            if let Err(e) = session.end().await {
+                log::warn!("Failed to end the job-session of the migration of '{uuid}': {e}");
+            }
+            result
+        });
+        match result {
             Ok(()) => log::info!(
                 "Migrated virtual_machine '{uuid}' to host '{}'",
                 migration.target.name
@@ -237,6 +247,22 @@ pub fn spawn_migration(migration: Migration, session: Session, guard: MigrationG
             Err(e) => log::error!("Migration of virtual_machine '{uuid}' failed: {e:?}"),
         }
     });
+}
+
+/// Returns the context of the session of a migration with a valid token.
+///
+/// # Arguments
+/// * `session` - Session of the migration
+///
+/// # Returns
+/// * `Ok(&UserContext)` with a valid token
+/// * `Err(ErrorResponse)` if the token had to be refreshed and miko refused it
+async fn session_context(session: &mut TokenSession) -> Result<&UserContext, ErrorResponse> {
+    let user_context = session.user_context().clone();
+    session
+        .context()
+        .await
+        .map_err(|e| map_ainari_error_to_api_response(e, Some(&user_context)))
 }
 
 /// Progress of a migration, which decides what a rollback has to undo
@@ -254,7 +280,7 @@ enum Progress {
 
 /// Runs all steps of a migration and rolls it back, if one of the steps before the takeover
 /// failed.
-async fn run(migration: &Migration, session: &mut Session) -> Result<(), ErrorResponse> {
+async fn run(migration: &Migration, session: &mut TokenSession) -> Result<(), ErrorResponse> {
     let endpoints = get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification)
         .await
         .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context())));
@@ -304,7 +330,7 @@ async fn run(migration: &Migration, session: &mut Session) -> Result<(), ErrorRe
 async fn move_virtual_machine(
     migration: &Migration,
     network: &VmNetwork,
-    session: &mut Session,
+    session: &mut TokenSession,
     progress: &mut Progress,
     boot: &mut bool,
 ) -> Result<(), ErrorResponse> {
@@ -314,7 +340,7 @@ async fn move_virtual_machine(
     // a virtual_machine, which was running before, is running afterwards again
     let virtual_machine = virtual_machine_clients::get_virtual_machine(
         &migration.source.address,
-        &session.context().await?.token,
+        &session_context(session).await?.token,
         &config::INTERNAL_API_KEY,
         uuid,
         skip_tls,
@@ -326,7 +352,7 @@ async fn move_virtual_machine(
     *progress = Progress::PrepareRequested;
     let task = migration_clients::prepare_migration(
         &migration.source.address,
-        &session.context().await?.token,
+        &session_context(session).await?.token,
         &config::INTERNAL_API_KEY,
         uuid,
         skip_tls,
@@ -340,10 +366,10 @@ async fn move_virtual_machine(
     // on the target host
     *progress = Progress::NetworkMoved;
     network
-        .attach_to_host(&migration.target, session.context().await?)
+        .attach_to_host(&migration.target, session_context(session).await?)
         .await?;
     network
-        .point_to_host(&migration.target, session.context().await?)
+        .point_to_host(&migration.target, session_context(session).await?)
         .await?;
     log::info!("Network of virtual_machine '{uuid}' is moved to the target host");
 
@@ -355,7 +381,7 @@ async fn move_virtual_machine(
     };
     let task = migration_clients::import_virtual_machine(
         &migration.target.address,
-        &session.context().await?.token,
+        &session_context(session).await?.token,
         &config::INTERNAL_API_KEY,
         &req,
         skip_tls,
@@ -376,7 +402,7 @@ async fn move_virtual_machine(
 async fn rollback(
     migration: &Migration,
     network: &VmNetwork,
-    session: &mut Session,
+    session: &mut TokenSession,
     progress: Progress,
     boot: bool,
 ) {
@@ -384,7 +410,7 @@ async fn rollback(
     let skip_tls = config::CONFIG.skip_tls_verification;
 
     if progress >= Progress::ImportRequested {
-        let result = match session.context().await {
+        let result = match session_context(session).await {
             Ok(context) => migration_clients::remove_migrated_virtual_machine(
                 &migration.target.address,
                 &context.token,
@@ -427,13 +453,13 @@ async fn rollback(
     if progress >= Progress::NetworkMoved {
         let result = async {
             network
-                .attach_to_host(&migration.source, session.context().await?)
+                .attach_to_host(&migration.source, session_context(session).await?)
                 .await?;
             network
-                .point_to_host(&migration.source, session.context().await?)
+                .point_to_host(&migration.source, session_context(session).await?)
                 .await?;
             network
-                .release_host(&migration.target.address, session.context().await?)
+                .release_host(&migration.target.address, session_context(session).await?)
                 .await
         }
         .await;
@@ -441,7 +467,7 @@ async fn rollback(
     }
 
     if progress >= Progress::PrepareRequested {
-        let result = match session.context().await {
+        let result = match session_context(session).await {
             Ok(context) => migration_clients::cancel_migration(
                 &migration.source.address,
                 &context.token,
@@ -483,11 +509,11 @@ fn log_rollback_step(uuid: &Uuid, step: &str, result: Result<(), ErrorResponse>)
 ///
 /// The virtual_machine runs on the target host already, so a failure is only logged and doesn't
 /// roll the migration back.
-async fn take_over(migration: &Migration, session: &mut Session) {
+async fn take_over(migration: &Migration, session: &mut TokenSession) {
     let uuid = &migration.virtual_machine_uuid;
     let target = &migration.target;
 
-    let context = match session.context().await {
+    let context = match session_context(session).await {
         Ok(context) => context,
         Err(e) => {
             log::error!(
@@ -547,11 +573,11 @@ async fn take_over(migration: &Migration, session: &mut Session) {
 ///
 /// The virtual_machine runs on the target host already, so a failure is only logged. The
 /// resources are only released, if the virtual_machine is really gone from the source host.
-async fn clean_up_source(migration: &Migration, network: &VmNetwork, session: &mut Session) {
+async fn clean_up_source(migration: &Migration, network: &VmNetwork, session: &mut TokenSession) {
     let uuid = &migration.virtual_machine_uuid;
     let source = &migration.source;
 
-    let result = match session.context().await {
+    let result = match session_context(session).await {
         Ok(context) => network.release_host(&source.address, context).await,
         Err(e) => Err(e),
     };
@@ -563,7 +589,7 @@ async fn clean_up_source(migration: &Migration, network: &VmNetwork, session: &m
         );
     }
 
-    let result = match session.context().await {
+    let result = match session_context(session).await {
         Ok(context) => migration_clients::remove_migrated_virtual_machine(
             &source.address,
             &context.token,
@@ -610,7 +636,7 @@ fn release_resources(host: &HostEntry, resources: &HostResources) {
 /// * `Ok(())` if the task finished successfully
 /// * `Err(ErrorResponse)` if the task failed, didn't finish in time or can't be checked anymore
 async fn wait_for_task(
-    session: &mut Session,
+    session: &mut TokenSession,
     host: &HostEntry,
     task: &TaskResp,
 ) -> Result<(), ErrorResponse> {
@@ -620,7 +646,7 @@ async fn wait_for_task(
     loop {
         actix_rt::time::sleep(TASK_POLL_INTERVAL).await;
 
-        let token = session.context().await?.token.clone();
+        let token = session_context(session).await?.token.clone();
         let current = match get_task(
             &host.address,
             &token,

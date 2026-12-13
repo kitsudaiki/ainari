@@ -123,6 +123,8 @@ sequenceDiagram
         I-->>U: 409 Conflict
     else
         M-->>I: locked, effective_after
+        I->>M: POST /v1alpha/token/job/internal<br/>{project_id, description: "isekai backup-job ..."}
+        M-->>I: job-session
         I->>DB: backup (CREATING) and job (QUEUED)
         I->>I: add the job with the passphrase to the queue
         I-->>U: 201 {backup, job}
@@ -131,6 +133,12 @@ sequenceDiagram
 
 The passphrase is only held in the memory of the queued job and is never stored or logged. The
 options of the job, which are stored in the database, don't contain it.
+
+The job runs with its own job-session at miko, whose token is refreshed, as long as the job runs.
+So the job doesn't depend on the token of the request, while it waits in the queue or runs longer
+than the token, and a logout of the user doesn't stop it. The session is ended at the end of the
+job, also after a failure. Sakura starts its own job-session for each task, like the saving of a
+root-disk, from the token of the job.
 
 ## The job
 

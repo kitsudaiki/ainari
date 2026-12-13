@@ -31,7 +31,7 @@ use ainari_common::error::AinariError;
 use crate::core::backup::{BackupJob, BackupScope};
 use crate::core::processing::jobs::{Job, JobVariant};
 use crate::core::processing::worker_handler::add_job_to_queue;
-use crate::core::services::Services;
+use crate::core::services::{Credentials, Services};
 use crate::database::backup_table::{self, BackupEntry};
 use crate::database::id_map_table;
 use crate::database::job_table::{self, JobEntry};
@@ -69,7 +69,7 @@ async fn start_backup(
     if let BackupScope::VirtualMachine(virtual_machine_uuid) = backup.scope {
         get_virtual_machine_host(
             &services.endpoints.hanami,
-            &services.token,
+            &context.token,
             services.key(),
             &virtual_machine_uuid,
             services.insecure(),
@@ -85,7 +85,7 @@ async fn start_backup(
     // ryokan selects the backup-target, which stores the files of the backup
     backup_clients::create_backup(
         &services.endpoints.ryokan,
-        &services.token,
+        &context.token,
         services.key(),
         &backup_uuid,
         &project_id,
@@ -100,6 +100,17 @@ async fn start_backup(
         Ok(lock_effective_at) => lock_effective_at,
         Err(e) => {
             revert_start(&services, &backup_uuid, None, &project_id).await;
+            return Err(map_ainari_error_to_api_response(e, Some(context)));
+        }
+    };
+
+    // the job runs with its own job-session, so it doesn't depend on the token of the request,
+    // while it waits in the queue or runs longer than the token
+    let description = format!("isekai backup-job {job_uuid} of backup {backup_uuid}");
+    let credentials = match Credentials::start_session(context, &project_id, &description).await {
+        Ok(credentials) => credentials,
+        Err(e) => {
+            revert_start(&services, &backup_uuid, Some(&job_uuid), &project_id).await;
             return Err(map_ainari_error_to_api_response(e, Some(context)));
         }
     };
@@ -124,6 +135,7 @@ async fn start_backup(
     if let Err(e) = stored {
         let _ = backup_table::update_backup_state(&backup_uuid, BackupStatus::Error);
         revert_start(&services, &backup_uuid, Some(&job_uuid), &project_id).await;
+        credentials.end().await;
         return Err(map_db_write_error("add backup", e, Some(context)));
     }
 
@@ -132,6 +144,7 @@ async fn start_backup(
         backup_uuid,
         project_id,
         context: context.clone(),
+        credentials,
         lock_effective_at,
         variant: JobVariant::Backup(backup),
     });
@@ -166,15 +179,20 @@ async fn revert_start(
     {
         log::error!("Failed to unlock project '{project_id}' again: {e}");
     }
-    match backup_clients::delete_backup(
-        &services.endpoints.ryokan,
-        &services.token,
-        services.key(),
-        backup_uuid,
-        services.insecure(),
-    )
-    .await
-    {
+    let deleted = match services.token().await {
+        Ok(token) => {
+            backup_clients::delete_backup(
+                &services.endpoints.ryokan,
+                &token,
+                services.key(),
+                backup_uuid,
+                services.insecure(),
+            )
+            .await
+        }
+        Err(e) => Err(e),
+    };
+    match deleted {
         Ok(()) | Err(AinariError::NotFound(_)) => {}
         Err(e) => log::error!("Failed to delete backup {backup_uuid} in ryokan again: {e}"),
     }

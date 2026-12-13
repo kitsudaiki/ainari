@@ -48,7 +48,7 @@ impl Restorer<'_> {
             self.job.step("restore project");
             import_project(
                 &self.services.miko,
-                &self.services.token,
+                &self.services.token().await?,
                 self.services.key(),
                 &self.job.project_id,
                 project,
@@ -133,7 +133,7 @@ impl Restorer<'_> {
         for image in &ryokan.images {
             let copy = backup_clients::copy_backup_file(
                 &self.services.endpoints.ryokan,
-                &self.services.token,
+                &self.services.token().await?,
                 self.services.key(),
                 &self.job.backup_uuid,
                 BackupCopyDirection::OutOfBackup,
@@ -156,7 +156,7 @@ impl Restorer<'_> {
         };
         import_project_images(
             &self.services.endpoints.ryokan,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             &request,
@@ -187,7 +187,7 @@ impl Restorer<'_> {
 
         let target = export_project_networks(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             self.services.insecure(),

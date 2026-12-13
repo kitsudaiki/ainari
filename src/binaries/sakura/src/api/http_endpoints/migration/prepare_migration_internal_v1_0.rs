@@ -61,7 +61,8 @@ pub async fn prepare_migration_internal(
         description,
         TaskVariant::CloudHypervisorVirtualMachineMigrationPrepare(info),
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

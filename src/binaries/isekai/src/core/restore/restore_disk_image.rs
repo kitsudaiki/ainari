@@ -60,7 +60,7 @@ impl Restorer<'_> {
         let image_uuid = Uuid::new_v4();
         let copy = backup_clients::copy_backup_file(
             &self.services.endpoints.ryokan,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.backup_uuid,
             BackupCopyDirection::OutOfBackup,
@@ -105,7 +105,7 @@ impl Restorer<'_> {
         };
         import_project_images(
             &self.services.endpoints.ryokan,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             &request,

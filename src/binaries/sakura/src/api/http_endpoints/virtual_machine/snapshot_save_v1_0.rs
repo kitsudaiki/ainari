@@ -115,9 +115,11 @@ pub async fn snapshot_save_task(
         resource_type: TaskResourceType::VirtualMachine,
         description: task_description,
         info: TaskVariant::CloudHypervisorVirtualMachineSnapshot(info),
+        session: crate::core::processing::task_session::TaskSession::default(),
         meta: TaskMeta::new(),
     };
     super::super::task::add_task(task, &task_type, &context)
+        .await
         .inspect_err(|e| log::error!("Creating a snapshot-task failed with error: {e}"))?;
 
     // get new created task from database to get additional information

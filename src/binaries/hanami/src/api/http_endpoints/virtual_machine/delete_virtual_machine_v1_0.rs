@@ -39,6 +39,7 @@ use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::user_context::UserContext;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::proxy as proxy_clients;
+use ainari_clients::token_session::TokenSession;
 use ainari_clients::virtual_machine as virtual_machine_clients;
 use ainari_common::config::Endpoints;
 
@@ -126,11 +127,28 @@ pub async fn delete_virtual_machine(
 
     // sakura deletes the virtual_machine within a task in the background, so the resources are
     // released by a watcher, as soon as the virtual_machine is really gone
+    // the deletion can take longer than the token of the request, so the watcher gets its own
+    // job-session. Without it, the token of the request is used, so the deletion itself doesn't
+    // fail, if miko can't be reached at the moment.
+    let session = TokenSession::start(
+        &config::CONFIG.miko.address,
+        &config::INTERNAL_API_KEY,
+        &context,
+        None,
+        &format!("hanami delete-watcher of virtual_machine {virtual_machine_uuid}"),
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
+    .inspect_err(|e| {
+        log::warn!("Failed to start the job-session of the delete-watcher: {e}");
+    })
+    .ok();
     spawn_delete_watcher(
         *virtual_machine_uuid,
         sakura_uuid,
         resources,
         context.clone(),
+        session,
     );
 
     // send request to sakura to delete the virtual_machine

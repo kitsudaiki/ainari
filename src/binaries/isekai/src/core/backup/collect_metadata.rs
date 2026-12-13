@@ -175,7 +175,7 @@ pub(super) async fn collect_images(
 ) -> Result<RyokanMetadata, AinariError> {
     let export = export_project_images(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         &job.project_id,
         services.insecure(),
@@ -187,7 +187,7 @@ pub(super) async fn collect_images(
         for image in &export.images {
             backup_clients::copy_backup_file(
                 &services.endpoints.ryokan,
-                &services.token,
+                &services.token().await?,
                 services.key(),
                 &job.backup_uuid,
                 BackupCopyDirection::IntoBackup,
