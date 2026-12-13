@@ -127,8 +127,8 @@ pub(crate) fn reset_group(vni: u32, client_id: &str, now: i64) -> Result<(), Err
     Ok(())
 }
 
-/// Removes a gateway from the group of a network, or drops the whole group, if it was the only
-/// member.
+/// Removes a gateway from the group of a network, or drops the whole group, if all other members
+/// are leaving as well.
 pub(crate) fn remove_member(vni: u32, client_id: &str, now: i64) -> Result<(), ErrorResponse> {
     drop_queued_additions(vni, client_id)?;
 
@@ -138,7 +138,13 @@ pub(crate) fn remove_member(vni: u32, client_id: &str, now: i64) -> Result<(), E
     if !group.is_member(client_id) {
         return Ok(());
     }
-    if group.members.len() == 1 {
+    // A removal is made by a member, which stays. If all members leave at about the same time,
+    // for example the last two hosts of a network, nobody could make the removals and the group
+    // would keep them as members forever, so they would wait for a welcome after their next
+    // subscription instead of creating the group again.
+    let mut leaving = leaving_members(vni)?;
+    leaving.push(client_id.to_string());
+    if group.members.iter().all(|member| leaving.contains(member)) {
         mls_operation_table::drop_open_operations(vni)
             .map_err(|e| internal_error(&format!("drop the operations of tenant {vni}"), e))?;
         mls_group_table::delete_group(vni)

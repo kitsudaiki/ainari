@@ -147,6 +147,20 @@ pub(crate) fn drop_queued_additions(vni: u32, client_id: &str) -> Result<(), Err
     Ok(())
 }
 
+/// Lists the gateways, whose removal from a group is queued or in flight.
+///
+/// # Arguments
+/// * `vni` - Tenant of the network
+///
+/// # Returns
+/// The identities of the gateways
+pub(crate) fn leaving_members(vni: u32) -> Result<Vec<String>, ErrorResponse> {
+    let remove = MlsOperationKind::Remove.to_string();
+    Ok(targets(
+        open_operations(vni)?.iter().filter(|op| op.kind == remove),
+    ))
+}
+
 /// Lists the gateways, which operations add or remove.
 ///
 /// # Arguments

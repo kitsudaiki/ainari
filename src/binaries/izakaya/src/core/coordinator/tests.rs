@@ -305,6 +305,42 @@ fn a_group_is_created_again_after_its_last_members_left_at_once() {
 
 #[test]
 #[serial]
+fn a_group_is_created_again_after_its_last_members_left_within_the_commit_delay() {
+    let vni = new_vni();
+    let now = now_secs();
+    let (a, b) = (client("a"), client("b"));
+    joined_group(vni, &[&a, &b], now);
+    let _delay = CommitDelay::set(DEFAULT_COMMIT_DELAY);
+
+    // hanami revokes a and both gateways drop the group, before the removal is handed out
+    store_grant(
+        &grant(vni, &a, MlsGrantAction::Remove, now + 1),
+        &key().verifying_key(),
+        now + 1,
+    )
+    .unwrap();
+    unsubscribe(vni, &a, now + 1).unwrap();
+    unsubscribe(vni, &b, now + 1).unwrap();
+    assert!(load_group(vni).unwrap().is_none());
+    assert!(open_operations(vni).unwrap().is_empty());
+
+    // later both need the encryption again: the first creates the group, the second joins
+    allow(vni, &a, now + 2);
+    assert_eq!(
+        subscribe_as(vni, &b, false, now + 2),
+        MlsSubscribeAction::Create
+    );
+    assert_eq!(
+        subscribe_as(vni, &a, false, now + 2),
+        MlsSubscribeAction::Joining
+    );
+    tick(now + 3, 3600).unwrap();
+    let ops = take_operations(&b);
+    assert_eq!(added(&ops[0]), vec![a.as_str()]);
+}
+
+#[test]
+#[serial]
 fn a_committer_without_group_is_replaced_by_a_member_with_it() {
     let vni = new_vni();
     let now = now_secs();

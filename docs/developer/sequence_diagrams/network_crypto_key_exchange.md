@@ -431,7 +431,9 @@ sequenceDiagram
 ```
 
 If the leaving torii is the committer, another living member becomes committer before the removal
-is handed out. If it is the last member, the group is deleted together with its queue.
+is handed out. If it is the last member, or all other members are leaving as well (e.g. both
+hosts of a network unsubscribe within the commit-delay), the group is deleted together with its
+queue, because nobody is left to make the removals.
 
 ## Regular key-rotation
 
