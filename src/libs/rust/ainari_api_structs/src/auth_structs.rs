@@ -28,14 +28,10 @@ pub struct UserTokenResp {
     pub token_type: String,
     /// Lifetime of the access-token in seconds
     pub expires: u64,
-    /// New refresh-token of the session, which replaces the one before. Not set by the renewals
-    /// over `PUT`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refresh_token: Option<String>,
-    /// Seconds until the end of the session, after which a new login is required. Not set by the
-    /// renewals over `PUT`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub session_expires: Option<u64>,
+    /// New refresh-token of the session, which replaces the one before
+    pub refresh_token: String,
+    /// Seconds until the end of the session, after which a new login is required
+    pub session_expires: u64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
@@ -53,21 +49,6 @@ pub struct TokenRevokeReq {
     /// Refresh-token of the session, which should be ended
     #[validate(length(min = 1, max = 512))]
     pub refresh_token: String,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
-pub struct TokenRenewReq {
-    /// Project, for which the new token is created. If not set, the project of the current token
-    /// is used.
-    #[validate(length(min = 4, max = 127))]
-    pub project_id: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
-pub struct TokenProjectAdminReq {
-    /// Project, for which the new token is created. The admin doesn't have to be assigned to it.
-    #[validate(length(min = 4, max = 127))]
-    pub project_id: String,
 }
 
 #[derive(Debug, Deserialize, Validate)]

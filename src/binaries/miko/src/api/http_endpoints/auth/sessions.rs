@@ -109,18 +109,17 @@ fn internal_error(message: &str) -> ErrorResponse {
 /// * `project_id` - The project of the new access-token
 /// * `project_role` - The role of the user within the project
 /// * `session` - The session, to which the token belongs
-/// * `refresh_token` - The new refresh-token of the session, which is returned to the client, or
-///   None for the renewals over `PUT`, which don't change the refresh-token
+/// * `refresh_token` - The new refresh-token of the session, which is returned to the client
 ///
 /// # Returns
 ///
 /// The response with the new tokens, or an internal error, if the token could not be created.
-pub(crate) fn token_response(
+fn token_response(
     user: &UserEntry,
     project_id: &str,
     project_role: ProjectRole,
     session: &SessionEntry,
-    refresh_token: Option<Secret>,
+    refresh_token: Secret,
 ) -> Result<UserTokenResp, ErrorResponse> {
     let (access_token, expires) =
         token_handling::create_token(user, project_id, project_role.as_str(), session).map_err(
@@ -137,8 +136,8 @@ pub(crate) fn token_response(
         access_token,
         token_type: "bearer".to_string(),
         expires,
-        session_expires: refresh_token.as_ref().map(|_| session_expires),
-        refresh_token: refresh_token.map(|token| token.reveal().to_string()),
+        refresh_token: refresh_token.reveal().to_string(),
+        session_expires,
     })
 }
 
@@ -184,13 +183,7 @@ fn start_session(
     session_table::add_session(session.clone())
         .map_err(|_| internal_error(&format!("Failed to create session for user '{}'", user.id)))?;
 
-    token_response(
-        user,
-        project_id,
-        project_role,
-        &session,
-        Some(refresh_token),
-    )
+    token_response(user, project_id, project_role, &session, refresh_token)
 }
 
 /// Starts a new user-session after a successful login.
@@ -238,8 +231,7 @@ pub(crate) fn start_job_session(
 ) -> Result<UserTokenResp, ErrorResponse> {
     let claims =
         token_handling::validate_token(&context.token).map_err(ErrorResponse::Unauthorized)?;
-    token_handling::check_token_against_database(&claims, false)
-        .map_err(ErrorResponse::Unauthorized)?;
+    token_handling::check_token_against_database(&claims).map_err(ErrorResponse::Unauthorized)?;
 
     // the user is read before the role, so the token never gets the current token version
     // together with an older role
@@ -408,7 +400,7 @@ pub(crate) fn refresh_session(
         &project_id,
         project_role,
         &session,
-        Some(new_refresh_token),
+        new_refresh_token,
     )
 }
 
@@ -426,26 +418,6 @@ pub(crate) fn end_session(refresh_token: &Secret) -> Result<(), ErrorResponse> {
     let (session, _) = check_refresh_token(refresh_token)?;
     session_table::revoke_session(&session.id)
         .map_err(|_| internal_error(&format!("Failed to end session '{}'", session.id)))
-}
-
-/// Gets the session of the access-token of a request.
-///
-/// # Arguments
-///
-/// * `context` - The context of the request, which contains the access-token
-///
-/// # Returns
-///
-/// The session, or `Unauthorized`, if it doesn't exist anymore.
-pub(crate) fn session_of_context(context: &UserContext) -> Result<SessionEntry, ErrorResponse> {
-    let claims =
-        token_handling::validate_token(&context.token).map_err(ErrorResponse::Unauthorized)?;
-    session_table::get_session(&claims.sid).map_err(|e| match e {
-        DbError::InternalError => {
-            internal_error(&format!("Failed to get session '{}'", claims.sid))
-        }
-        _ => ErrorResponse::Unauthorized("Session of the token was ended".to_string()),
-    })
 }
 
 #[cfg(test)]
@@ -544,14 +516,14 @@ mod tests {
 
     /// True, if miko accepts the access-token of the response.
     fn is_accepted(resp: &UserTokenResp) -> bool {
-        token_handling::check_token_against_database(&claims(resp), false).is_ok()
+        token_handling::check_token_against_database(&claims(resp)).is_ok()
     }
 
     fn refresh(
         resp: &UserTokenResp,
         project_id: Option<&str>,
     ) -> Result<UserTokenResp, ErrorResponse> {
-        let refresh_token = Secret::from(resp.refresh_token.clone().unwrap());
+        let refresh_token = Secret::from(resp.refresh_token.clone());
         refresh_session(&refresh_token, project_id.map(str::to_string))
     }
 
@@ -569,7 +541,7 @@ mod tests {
 
         let login = log_in(&user, &project_id, ProjectRole::Member);
         assert!(is_accepted(&login));
-        let session_expires = login.session_expires.unwrap();
+        let session_expires = login.session_expires;
         assert!(session_expires <= config::CONFIG.auth.max_session_lifetime);
         assert!(session_expires + 5 >= config::CONFIG.auth.max_session_lifetime);
         assert_eq!(claims(&login).project_id, project_id);
@@ -680,7 +652,7 @@ mod tests {
         let refreshed = refresh(&login, None).unwrap();
         assert!(refreshed.expires <= 10);
         assert!(claims(&refreshed).exp <= Utc::now().timestamp() as u64 + 10);
-        assert!(refreshed.session_expires.unwrap() <= 10);
+        assert!(refreshed.session_expires <= 10);
 
         // after the end of the session, it can't be refreshed anymore
         session_table::set_expires_at(&session_id, Utc::now().timestamp() - 1);
@@ -699,7 +671,7 @@ mod tests {
         let first = log_in(&user, &project_id, ProjectRole::Member);
         let second = log_in(&user, &project_id, ProjectRole::Member);
         assert!(end_session(&Secret::from("invalid")).is_err());
-        let refresh_token = Secret::from(first.refresh_token.clone().unwrap());
+        let refresh_token = Secret::from(first.refresh_token.clone());
         assert!(end_session(&refresh_token).is_ok());
         assert!(!is_accepted(&first));
         assert!(is_unauthorized(refresh(&first, None)));
@@ -772,7 +744,7 @@ mod tests {
         let session = session_of(&job);
         assert_eq!(session.kind, "job");
         assert_eq!(session.description, "isekai backup 1");
-        assert!(job.session_expires.unwrap() <= config::CONFIG.auth.max_job_session_lifetime);
+        assert!(job.session_expires <= config::CONFIG.auth.max_job_session_lifetime);
 
         // the project of the job follows the rules of the refresh
         let other_job =
@@ -793,7 +765,7 @@ mod tests {
         assert!(is_accepted(&job));
 
         // neither a logout nor a logout everywhere ends the job-sessions
-        let refresh_token = Secret::from(login.refresh_token.clone().unwrap());
+        let refresh_token = Secret::from(login.refresh_token.clone());
         assert!(end_session(&refresh_token).is_ok());
         let second_login = log_in(&user, &project_id, ProjectRole::Member);
         assert_eq!(
@@ -813,7 +785,7 @@ mod tests {
         )));
 
         // ending a job-session doesn't end the job-sessions, which were started with its token
-        let refresh_token = Secret::from(job.refresh_token.clone().unwrap());
+        let refresh_token = Secret::from(job.refresh_token.clone());
         assert!(end_session(&refresh_token).is_ok());
         assert!(!is_accepted(&job));
         assert!(is_accepted(&sub_job));

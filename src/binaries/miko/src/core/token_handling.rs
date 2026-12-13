@@ -85,15 +85,12 @@ pub fn init_token_keys() {
 /// # Arguments
 ///
 /// * `claims` - The content of the token, which was already validated by `validate_token`
-/// * `is_renewal` - True for the renewal of a token. It reads the project and the role again from
-///   the database, so only the session and the user are checked, but not the token version and the
-///   project. A user, whose role was changed, can get a new token this way without a new login.
 ///
 /// # Returns
 ///
 /// * `Ok(())` - If the token still matches the database
 /// * `Err(String)` - The reason, why the token is not valid anymore
-pub fn check_token_against_database(claims: &TokenClaims, is_renewal: bool) -> Result<(), String> {
+pub fn check_token_against_database(claims: &TokenClaims) -> Result<(), String> {
     let ended_session_msg = "Session of the token was ended".to_string();
     let session = session_table::get_session(&claims.sid).map_err(|_| ended_session_msg.clone())?;
     if session.revoked_at.is_some() || session.user_id != claims.user_id {
@@ -108,13 +105,9 @@ pub fn check_token_against_database(claims: &TokenClaims, is_renewal: bool) -> R
         return Err(deleted_user_msg);
     }
 
-    if is_renewal {
-        return Ok(());
-    }
-
     if claims.tv != user.token_version {
         return Err(
-            "Admin-flag, projects or roles of the user were changed, the token has to be renewed"
+            "Admin-flag, projects or roles of the user were changed, the token has to be refreshed"
                 .to_string(),
         );
     }
@@ -828,7 +821,7 @@ mod tests {
     }
 
     /// Claims of a token, which would be created now for the user and the project, like by a
-    /// login or a renewal, within a new session. The issue-time is in the next second, so the
+    /// login or a refresh, within a new session. The issue-time is in the next second, so the
     /// token is newer than all deletions of the test.
     fn new_claims(user_id: &str, project_id: &str) -> TokenClaims {
         let user = user_table::get_auth_user(&user_id.to_string())
@@ -844,13 +837,12 @@ mod tests {
         }
     }
 
-    /// Checks, that the old token is rejected after a change, that the renewal still accepts it,
-    /// and that a new token is accepted again.
+    /// Checks, that the old token is rejected after a change, and that a new token, like after a
+    /// refresh, is accepted again.
     fn assert_outdated(old: &TokenClaims, project_id: &str) {
-        assert!(check_token_against_database(old, false).is_err());
-        assert!(check_token_against_database(old, true).is_ok());
+        assert!(check_token_against_database(old).is_err());
         let new = new_claims(&old.user_id, project_id);
-        assert!(check_token_against_database(&new, false).is_ok());
+        assert!(check_token_against_database(&new).is_ok());
     }
 
     #[test]
@@ -868,7 +860,7 @@ mod tests {
 
         // adding the user to a project
         let old = new_claims(&user_id, &project_id);
-        assert!(check_token_against_database(&old, false).is_ok());
+        assert!(check_token_against_database(&old).is_ok());
         user_project_mapping_table::add_new_mapping(
             &project_id,
             &user_id,
@@ -932,12 +924,13 @@ mod tests {
         assert!(user_project_mapping_table::delete_mappings_of_project(&other_project_id).is_ok());
         quota_table::hard_delete_quota(&other_project_id, &context);
         assert_outdated(&old, &project_id);
-        assert!(
-            check_token_against_database(&new_claims(&user_id, &other_project_id), false).is_err()
-        );
+        assert!(check_token_against_database(&new_claims(&user_id, &other_project_id)).is_err());
 
         // the session in the deleted project was ended
-        assert!(check_token_against_database(&old_of_project, true).is_err());
+        let session = session_table::get_session(&old_of_project.sid)
+            .ok()
+            .expect("session not found");
+        assert!(session.revoked_at.is_some());
 
         // a new project with the same ID doesn't accept the tokens of the deleted one. The token
         // gets an active session, so only the tombstone rejects it.
@@ -946,9 +939,9 @@ mod tests {
             iat: old_of_project.iat - 1,
             ..new_claims(&user_id, &other_project_id)
         };
-        assert!(check_token_against_database(&old_of_project, false).is_err());
+        assert!(check_token_against_database(&old_of_project).is_err());
         let new = new_claims(&user_id, &other_project_id);
-        assert!(check_token_against_database(&new, false).is_ok());
+        assert!(check_token_against_database(&new).is_ok());
 
         // deleting the user
         let old = TokenClaims {
@@ -956,8 +949,7 @@ mod tests {
             ..new_claims(&user_id, &project_id)
         };
         assert!(user_table::delete_user(&user_id, &context).is_ok());
-        assert!(check_token_against_database(&old, false).is_err());
-        assert!(check_token_against_database(&old, true).is_err());
+        assert!(check_token_against_database(&old).is_err());
 
         // a new user with the same ID doesn't accept the tokens of the deleted one, also if the
         // token version is the same. The token gets an active session, so only the tombstone
@@ -968,11 +960,10 @@ mod tests {
             sid: new_session(&user_id, &project_id).id,
             ..old
         };
-        assert!(check_token_against_database(&old, false).is_err());
-        assert!(check_token_against_database(&old, true).is_err());
+        assert!(check_token_against_database(&old).is_err());
         let new = new_claims(&user_id, &project_id);
         assert_eq!(new.tv, 0);
-        assert!(check_token_against_database(&new, false).is_ok());
+        assert!(check_token_against_database(&new).is_ok());
 
         let _ = user_table::delete_user(&user_id, &context);
         let _ = user_project_mapping_table::delete_mappings_of_user(&user_id);

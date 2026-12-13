@@ -372,7 +372,7 @@ fn check_against_state(
         .unwrap_or(0);
     if claims.tv < current_version {
         return rejected(
-            "Admin-flag, projects or roles of the user were changed, the token has to be renewed",
+            "Admin-flag, projects or roles of the user were changed, the token has to be refreshed",
         );
     }
     let deleted_since = |deleted_at: Option<&i64>| {

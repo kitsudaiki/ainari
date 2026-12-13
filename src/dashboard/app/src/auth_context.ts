@@ -148,12 +148,9 @@ export function getExpireTimesamp(token: string): number | null {
  */
 function applyTokens(authContext: AuthContext, tokens: UserTokenResp) {
     authContext.token = tokens.access_token;
-    authContext.refresh_token = tokens.refresh_token ?? null;
+    authContext.refresh_token = tokens.refresh_token;
     authContext.expire_timestamp = getExpireTimesamp(tokens.access_token);
-    authContext.session_expires =
-        tokens.session_expires !== undefined
-            ? Math.floor(Date.now() / 1000) + tokens.session_expires
-            : null;
+    authContext.session_expires = Math.floor(Date.now() / 1000) + tokens.session_expires;
     authContext.is_admin = getIsAdminFromJwt(tokens.access_token);
 }
 

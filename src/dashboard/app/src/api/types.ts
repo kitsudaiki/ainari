@@ -62,9 +62,9 @@ export interface UserTokenResp {
     /** lifetime of the access-token in seconds */
     expires: number;
     /** new refresh-token of the session, which replaces the one before */
-    refresh_token?: string;
+    refresh_token: string;
     /** seconds until the end of the session, after which a new login is required */
-    session_expires?: number;
+    session_expires: number;
 }
 
 /** Mirror of `auth_structs::PassphraseChangeReq`. */

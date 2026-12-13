@@ -549,7 +549,7 @@ pub fn list_token_versions() -> Result<BTreeMap<String, i64>, enums::DbError> {
 }
 
 /// Increases the token version of users, so all of their existing tokens are rejected. The next
-/// renewal or login creates a token with the new version and the current content.
+/// refresh or login creates a token with the new version and the current content.
 ///
 /// This is called within the transaction of every change, which changes the content of the
 /// tokens of a user: the admin-flag and the projects and roles of the user.

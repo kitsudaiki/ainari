@@ -22,7 +22,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 6c: job sessions in sakura
 - [x] Step 7a: SDKs and CLI
 - [x] Step 7b: dashboard
-- [ ] Step 8: removal of the `PUT` renewals
+- [x] Step 8: removal of the `PUT` renewals
 - [ ] Step 9: defaults, e2e tests, docs
 
 ## 0. Rules for working on this plan
@@ -202,8 +202,8 @@ Both lifetimes are configurable in `miko.toml`, so e.g. 7 days are possible for 
       user. `DELETE /v1alpha/user/{id}/tokens/admin` (suffix `/admin` like the other admin
       endpoints) the same for admins, also only for the user sessions (running jobs are aborted
       separately, if needed). #1167 only adds the dashboard button.
-    - Until step 8, the `PUT` renewals create the new access token within the session of the
-      old one, so they end with the session as well.
+    - Until step 8, the `PUT` renewals created the new access token within the session of the
+      old one, so they ended with the session as well.
     - A passphrase change doesn't end any session, existing tokens stay valid (as today).
     - Removed: `PUT /v1alpha/token` and `PUT /v1alpha/token/project/admin` (replaced by the
       refresh grant with `project_id` and by job sessions).
@@ -662,6 +662,13 @@ because nothing uses them anymore.
 
 Remove `PUT /v1alpha/token`, `PUT /v1alpha/token/project/admin`, their structs and
 `ainari_clients::auth::renew_token*`. Nothing should use them anymore after steps 6a–7b.
+
+- With them, the `is_renewal`-exception of `check_token_against_database` and
+  `sessions::session_of_context` are removed.
+- `refresh_token` and `session_expires` of `UserTokenResp` are required now (Rust, `TokenSession`
+  and the dashboard), because the login and the refresh always set them.
+- `RenewToken` (Go), `renew_token` (Python) and `ainarictl token renew` stay, they use the
+  refresh-grant since step 7a.
 
 ### Step 9: defaults, e2e tests, docs
 

@@ -210,14 +210,11 @@ impl TokenSession {
     ///
     /// # Returns
     ///
-    /// Ok, if the tokens were taken over, or an error, if the response is incomplete.
+    /// Ok, if the tokens were taken over, or an error, if the access-token can't be read.
     fn apply(&mut self, tokens: UserTokenResp, requested_at: Instant) -> Result<(), AinariError> {
-        let refresh_token = tokens.refresh_token.ok_or_else(|| {
-            AinariError::internal("Miko returned no refresh-token for the job-session")
-        })?;
         self.context =
             UserContext::from_token(&tokens.access_token).map_err(AinariError::internal)?;
-        self.refresh_token = Secret::from(refresh_token);
+        self.refresh_token = Secret::from(tokens.refresh_token);
         self.refreshed_at = requested_at;
         self.lifetime = Duration::from_secs(tokens.expires);
         Ok(())
@@ -269,8 +266,8 @@ mod tests {
             access_token: token(state.issued, project_id),
             token_type: "bearer".to_string(),
             expires: state.lifetime,
-            refresh_token: Some(format!("refresh-{}", state.issued)),
-            session_expires: Some(3600),
+            refresh_token: format!("refresh-{}", state.issued),
+            session_expires: 3600,
         })
     }
 
