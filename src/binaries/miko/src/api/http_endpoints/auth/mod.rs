@@ -145,6 +145,7 @@ mod tests {
             id: id.to_string(),
             name: id.to_string(),
             is_admin: is_admin.to_string(),
+            token_version: 0,
             pw_hash: String::new(),
             salt: String::new(),
             created_at: Utc::now(),

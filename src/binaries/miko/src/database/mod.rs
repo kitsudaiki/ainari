@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+pub mod auth_tombstone_table;
 pub mod db_handle;
 pub mod project_table;
 pub mod quota_table;

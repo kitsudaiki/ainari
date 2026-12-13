@@ -11,7 +11,7 @@ Update this list at the end of every step (the human commits it with the step). 
 checks it, `git log --oneline` and `git status` first, to find out where to continue.
 
 - [x] Step 1: asymmetric signing (ES384 default) and JWKS
-- [ ] Step 2a: token version and tombstones
+- [x] Step 2a: token version and tombstones
 - [ ] Step 2b: user sessions and refresh tokens
 - [ ] Step 2c: job sessions
 - [ ] Step 3: state endpoint
@@ -144,8 +144,11 @@ The existing claims stay (so `UserContext` and the dashboard parsing stay mostly
 - `tv`: token version of the user at creation time (section 3.4).
 - `jti`: random UUID, for log correlation.
 
-`UserContext` gets `session_id` (`sid`) and `token_version` (`tv`). Validation checks `alg`,
-`kid`, signature, `exp`, `iss == "miko"`, with a leeway of 30 s.
+All claims are the struct `TokenClaims` in `ainari_api_structs::auth_structs`, which miko signs
+and the verifier of section 3.6 decodes. `UserContext` stays unchanged: the endpoints don't need
+the new claims, and a new field would have to be added to about 200 struct literals in the tests
+of all components. Validation checks `alg`, `kid`, signature, `exp`, `iss == "miko"`, with a
+leeway of 30 s.
 
 ### 3.3 Sessions, access and refresh tokens
 
@@ -216,10 +219,19 @@ Two different things invalidate access tokens:
   tokens of the user in all projects, which is fine, as the clients refresh anyway.
 - **Deleted users and projects**: all their sessions (also job sessions) are revoked, and an
   entry is written to the new table `auth_tombstones` (`kind` = user | project, `id`,
-  `deleted_at`). Tombstones older than the longer of the two max lifetimes are pruned.
+  `deleted_at` as unix-timestamp in seconds).
+    - A tombstone only rejects tokens with `iat <= deleted_at`. A user or project with the same
+      ID can be created again: its new tokens work immediately, the old ones stay rejected.
+    - Revoked sessions can't be refreshed, so a tombstone is only needed, until the access
+      tokens, which were created before the deletion, are expired. Tombstones older than the
+      access token lifetime + leeway are pruned at every login.
 
 In miko itself `check_token_against_database` is replaced by: session not revoked, user exists,
-`tv` matches, project exists.
+no user tombstone newer than `iat`, `tv` matches, project exists, no project tombstone newer than
+`iat`.
+
+Adding a user to a project also bumps the version, so practically every user has a version > 0
+(the default project is added at the creation of the user).
 
 ### 3.5 State feed for the other components
 
@@ -232,14 +244,16 @@ In miko itself `check_token_against_database` is replaced by: session not revoke
     "sync_interval": 5,
     "token_versions": { "<user_id>": 3 },
     "revoked_sessions": ["<sid>"],
-    "deleted_users": ["..."],
-    "deleted_projects": ["..."],
+    "deleted_users": { "<user_id>": 1765600000 },
+    "deleted_projects": { "<project_id>": 1765600000 },
     "locked_projects": ["..."]
   }
   ```
 
     - `token_versions` only contains users with a version > 0; unknown users count as 0, so a new
       user doesn't need a sync before the first request.
+    - `deleted_users` and `deleted_projects` are the tombstones with their `deleted_at`, so the
+      components can apply the same `iat` rule as miko.
     - `revoked_sessions` contains revoked sessions until their `expires_at` has passed (later
       their access tokens are expired anyway).
     - `revision` is a counter in miko, bumped with every change of this data. A request with
@@ -265,8 +279,9 @@ New module `src/libs/rust/ainari_api/src/token_verifier.rs`:
   miko: the `alg` of the token header has to be the one of its key. JWKs with an unknown `alg` or
   `kty` are skipped with a warning, so a newer miko can publish keys of a new algorithm, before
   all components support it.
-- `verify(token) -> Result<(UserContext, project_locked), VerifyError>`: signature, claims,
-  `sid` not revoked, `tv`, tombstones, lock.
+- `verify(token) -> Result<(UserContext, project_locked), VerifyError>`: signature, claims
+  (decoded as `TokenClaims`), `sid` not revoked, `tv`, tombstones (with the `iat` rule of section
+  3.4), lock.
 - **miko unreachable**: the last keys and state are kept, tokens are accepted until `exp` (test 2
   of the issue). When the state is older than 3 × `sync_interval`, a warning is logged and
   writes of users are rejected (section 3.7). As
@@ -415,13 +430,14 @@ Sections 3.1, 3.10 (only the key). Components still validate through miko.
 Section 3.4 without sessions.
 
 - Migrations: `users.token_version`, `auth_tombstones`; `miko_db.md`.
-- `tv` and `jti` claims, `UserContext.token_version` with `#[serde(default)]`, so the hand-made
-  test tokens of other crates still decode. Every struct literal of `UserContext` (mostly in
-  tests of all components) gets the new field. The same applies to `session_id` in step 2b.
-- Bumps at all places of section 3.4, tombstones on deletion of users and projects.
-- miko middleware: `tv` check replaces the role and admin-flag checks of
-  `check_token_against_database`. The `PUT` renewals still accept an outdated `tv`, as they
-  re-read the role.
+- `tv` and `jti` claims in `TokenClaims` (`ainari_api_structs::auth_structs`), which replaces
+  the `Claims` of miko. `UserContext` is not changed (section 3.2), also not for `sid` in step
+  2b.
+- Bumps at all places of section 3.4 and tombstones on deletion of users and projects, each in
+  one transaction with the change.
+- miko middleware: `tv` and tombstone checks replace the role and admin-flag checks of
+  `check_token_against_database`. The `PUT` renewals (`/v1alpha/token` and
+  `/v1alpha/token/project/admin`) still accept an outdated `tv`, as they re-read the role.
 - Done when: unit tests show for each trigger, that an older token is rejected by miko and a
   renewal or new login works.
 

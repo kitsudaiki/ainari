@@ -16,8 +16,10 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 
 use crate::database::db_handle;
+use crate::database::user_table;
 
 use ainari_api_structs::user_context::UserContext;
+use ainari_common::database::DbConnection;
 use ainari_common::enums;
 use ainari_common::enums::ProjectRole;
 use ainari_common::objects::*;
@@ -95,6 +97,9 @@ pub fn add_new_mapping(
 
 /// Inserts a user-project-mapping into the database.
 ///
+/// The token version of the user is increased, because an admin can have a token for the
+/// project with another role before, without being assigned to it.
+///
 /// # Arguments
 ///
 /// * `mapping` - The mapping to insert
@@ -106,9 +111,14 @@ pub fn add_mapping(mapping: UserProjectMappingEntry) -> QueryResult<usize> {
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::user_project_mapping::dsl::*;
 
-    diesel::insert_into(user_project_mapping)
-        .values(mapping)
-        .execute(&mut *conn)
+    conn.transaction(|conn| {
+        let mapping_user_id = mapping.user_id.clone();
+        let inserted = diesel::insert_into(user_project_mapping)
+            .values(mapping)
+            .execute(conn)?;
+        user_table::bump_token_versions(conn, &[mapping_user_id])?;
+        Ok(inserted)
+    })
 }
 
 /// Retrieves the mapping of a user to a project.
@@ -150,7 +160,8 @@ pub fn get_mapping(
 
 /// Sets the role of the mapping of a user to a project.
 ///
-/// Only an already existing mapping is updated, so no new mapping is created here.
+/// Only an already existing mapping is updated, so no new mapping is created here. The token
+/// version of the user is increased, so its tokens with the old role are rejected.
 ///
 /// # Arguments
 ///
@@ -176,20 +187,26 @@ pub fn set_mapping_role(
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::user_project_mapping::dsl::*;
-    match diesel::update(
-        user_project_mapping.filter(
-            project_id
-                .eq(mapping_project_id)
-                .and(user_id.eq(mapping_user_id)),
-        ),
-    )
-    .set((
-        role.eq(DbProjectRole::from(mapping_role)),
-        updated_at.eq(Utc::now().to_rfc3339()),
-        updated_by.eq(context.user_id.clone()),
-    ))
-    .execute(&mut *conn)
-    {
+    let result = conn.transaction(|conn| {
+        let updated = diesel::update(
+            user_project_mapping.filter(
+                project_id
+                    .eq(mapping_project_id)
+                    .and(user_id.eq(mapping_user_id)),
+            ),
+        )
+        .set((
+            role.eq(DbProjectRole::from(mapping_role)),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(conn)?;
+        if updated > 0 {
+            user_table::bump_token_versions(conn, std::slice::from_ref(mapping_user_id))?;
+        }
+        Ok::<_, diesel::result::Error>(updated)
+    });
+    match result {
         Ok(0) => Err(enums::DbError::NotFound),
         Ok(_) => Ok(()),
         Err(e) => {
@@ -200,6 +217,8 @@ pub fn set_mapping_role(
 }
 
 /// Deletes the mapping of a user to a project.
+///
+/// The token version of the user is increased, so its tokens for the project are rejected.
 ///
 /// # Arguments
 ///
@@ -223,15 +242,21 @@ pub fn delete_mapping(
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::user_project_mapping::dsl::*;
-    match diesel::delete(
-        user_project_mapping.filter(
-            project_id
-                .eq(mapping_project_id)
-                .and(user_id.eq(mapping_user_id)),
-        ),
-    )
-    .execute(&mut *conn)
-    {
+    let result = conn.transaction(|conn| {
+        let deleted = diesel::delete(
+            user_project_mapping.filter(
+                project_id
+                    .eq(mapping_project_id)
+                    .and(user_id.eq(mapping_user_id)),
+            ),
+        )
+        .execute(conn)?;
+        if deleted > 0 {
+            user_table::bump_token_versions(conn, std::slice::from_ref(mapping_user_id))?;
+        }
+        Ok::<_, diesel::result::Error>(deleted)
+    });
+    match result {
         Ok(0) => Err(enums::DbError::NotFound),
         Ok(_) => Ok(()),
         Err(e) => {
@@ -307,6 +332,8 @@ pub fn delete_mappings_of_user(mapping_user_id: &String) -> Result<(), enums::Db
 
 /// Deletes all mappings of a specific project.
 ///
+/// The token versions of the users are increased, so their tokens for the project are rejected.
+///
 /// # Arguments
 ///
 /// * `mapping_project_id` - The ID of the project, whose mappings should be deleted
@@ -318,15 +345,40 @@ pub fn delete_mappings_of_user(mapping_user_id: &String) -> Result<(), enums::Db
 pub fn delete_mappings_of_project(mapping_project_id: &String) -> Result<(), enums::DbError> {
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::user_project_mapping::dsl::*;
-    match diesel::delete(user_project_mapping.filter(project_id.eq(mapping_project_id)))
-        .execute(&mut *conn)
-    {
+    let result = conn.transaction(|conn| {
+        let user_ids = user_ids_of_project(conn, mapping_project_id)?;
+        diesel::delete(user_project_mapping.filter(project_id.eq(mapping_project_id)))
+            .execute(conn)?;
+        user_table::bump_token_versions(conn, &user_ids)
+    });
+    match result {
         Ok(_) => Ok(()),
         Err(e) => {
             log::error!("Database-error: {e:?}");
             Err(enums::DbError::InternalError)
         }
     }
+}
+
+/// Lists the IDs of all users, which are assigned to a project.
+///
+/// # Arguments
+///
+/// * `conn` - The connection of the transaction, within which the users are needed
+/// * `mapping_project_id` - The ID of the project
+///
+/// # Returns
+///
+/// The IDs of the users, or the error of the database.
+pub fn user_ids_of_project(
+    conn: &mut DbConnection,
+    mapping_project_id: &String,
+) -> QueryResult<Vec<String>> {
+    use self::user_project_mapping::dsl::*;
+    user_project_mapping
+        .filter(project_id.eq(mapping_project_id))
+        .select(user_id)
+        .load(conn)
 }
 
 #[cfg(test)]

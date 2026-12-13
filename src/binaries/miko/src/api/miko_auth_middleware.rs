@@ -128,19 +128,20 @@ async fn check_auth_header(req: &ServiceRequest) -> Result<(), actix_web::Error>
     };
 
     // check token
-    let context = match token_handling::validate_token(token) {
-        Ok(context) => context,
+    let claims = match token_handling::validate_token(token) {
+        Ok(claims) => claims,
         Err(e) => {
             log::debug!("{e}");
             return Err(ErrorResponse::Unauthorized(e).into());
         }
     };
 
-    // The renewal of a token reads the project and the role again from the database, so it is
+    // The renewals of a token read the project and the role again from the database, so they are
     // still allowed, after they were changed. All other requests need a token, which matches the
     // current state of the database.
-    let is_renewal = uri == "/v1alpha/token" && *req.method() == Method::PUT;
-    if let Err(e) = token_handling::check_token_against_database(&context, !is_renewal) {
+    let is_renewal = (uri == "/v1alpha/token" || uri == "/v1alpha/token/project/admin")
+        && *req.method() == Method::PUT;
+    if let Err(e) = token_handling::check_token_against_database(&claims, is_renewal) {
         log::debug!("{e}");
         return Err(ErrorResponse::Unauthorized(e).into());
     }

@@ -107,17 +107,20 @@ pub async fn create_token(body: String) -> Result<Json<UserTokenResp>, ErrorResp
     // get the role of the user within the project, which also checks the access to it
     let project_role = super::get_project_role_for_token(&user.id, &project_id)?;
 
+    // the tombstones of deleted users and projects are not needed anymore, when all tokens,
+    // which were created before the deletion, are expired
+    token_handling::prune_tombstones();
+
     // create token based for the user
     let token =
-        token_handling::create_token(&user.id, &project_id, &user.is_admin, project_role.as_str())
-            .map_err(|_| {
-                ainari_api::report_internal_error!(
-                    None,
-                    "Failed to create token for user '{}' in project '{project_id}'",
-                    user.id
-                );
-                ErrorResponse::InternalError("Internal Error".to_string())
-            })?;
+        token_handling::create_token(&user, &project_id, project_role.as_str()).map_err(|_| {
+            ainari_api::report_internal_error!(
+                None,
+                "Failed to create token for user '{}' in project '{project_id}'",
+                user.id
+            );
+            ErrorResponse::InternalError("Internal Error".to_string())
+        })?;
 
     let response = UserTokenResp {
         access_token: token,

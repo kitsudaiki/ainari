@@ -18,20 +18,17 @@ use jsonwebtoken::jwk::{self, AlgorithmParameters, EllipticCurve, ThumbprintHash
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header, errors::ErrorKind};
 use jsonwebtoken::{EncodingKey, Header, encode};
 use once_cell::sync::Lazy;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config;
+use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::project_table;
-use crate::database::user_project_mapping_table;
-use crate::database::user_table;
+use crate::database::user_table::{self, UserEntry};
 
-use ainari_api_structs::auth_structs::{Jwk, JwkSet, TokenAlgorithm};
-use ainari_api_structs::user_context::UserContext;
-use ainari_common::enums::{DbError, ProjectRole};
+use ainari_api_structs::auth_structs::{Jwk, JwkSet, TokenAlgorithm, TokenClaims};
 use ainari_common::secret::Secret;
 
 /// Issuer of all tokens
@@ -41,26 +38,7 @@ const LEEWAY: u64 = 30;
 /// Minimal size of the modulus of RSA keys in bits
 const MIN_RSA_KEY_BITS: usize = 4096;
 
-/// Represents the claims contained within a JSON Web Token (JWT).
-///
-/// This struct contains all the necessary claims for authentication and authorization
-/// in the Ainari system. The fields map directly to JWT standard claims with some
-/// additional custom claims specific to our application.
-#[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct Claims {
-    pub user_id: String,
-    pub project_id: String,
-    pub is_admin: String,
-    pub project_role: String,
-    /// Expiration time (as UTC timestamp in seconds)
-    pub exp: usize,
-    /// Issued at time (as UTC timestamp in seconds)
-    pub iat: usize,
-    /// Issuer of the token
-    pub iss: String,
-}
-
-/// Validates a JSON Web Token (JWT) and extracts the user context.
+/// Validates a JSON Web Token (JWT) and extracts its claims.
 ///
 /// The token has to be signed by one of the keys of miko (see `TokenKeys::verify`).
 ///
@@ -70,9 +48,9 @@ pub struct Claims {
 ///
 /// # Returns
 ///
-/// * `Ok(UserContext)` - If the token is valid and contains a proper user context
+/// * `Ok(TokenClaims)` - If the token is valid
 /// * `Err(String)` - If the token is invalid or expired
-pub fn validate_token(token: &str) -> Result<UserContext, String> {
+pub fn validate_token(token: &str) -> Result<TokenClaims, String> {
     TOKEN_KEYS.verify(token)
 }
 
@@ -95,71 +73,69 @@ pub fn init_token_keys() {
 ///
 /// A token is signed and valid until it expires, so without this check, a token would keep the
 /// user, the project and the role, it was created for, also when they were changed or deleted
-/// in the meantime. With this check, a token is invalidated as soon as
+/// in the meantime. A token is rejected, as soon as
 ///
-/// - the user was deleted or its admin-flag was changed,
-/// - the user was removed from the project of the token or the project was deleted,
-/// - the role of the user within the project was changed.
-///
-/// A global admin can get a token with the role `admin` for a project, to which the admin is not
-/// assigned (`PUT /v1alpha/token/project/admin`). Such a token stays valid without a mapping, as
-/// long as the user is still an admin and the project exists.
-///
-/// Every component lets miko validate the tokens of its requests, so the invalidation applies to
-/// all of them immediately.
+/// - the user was deleted, also if a user with the same ID was created again,
+/// - the token version of the user was increased (see `user_table::bump_token_versions`), because
+///   its admin-flag or its projects or roles were changed,
+/// - the project was deleted, also if a project with the same ID was created again.
 ///
 /// # Arguments
 ///
-/// * `context` - The content of the token, which was already validated by `validate_token`
-/// * `check_project` - If false, only the user is checked, but not the project and the role.
-///   This is used for the renewal of a token, which reads the project and the role again from
-///   the database, so a user, whose role was changed, can get a new token without a new login.
+/// * `claims` - The content of the token, which was already validated by `validate_token`
+/// * `is_renewal` - True for the renewal of a token. It reads the project and the role again from
+///   the database, so only the user is checked, but not the token version and the project. A user,
+///   whose role was changed, can get a new token this way without a new login.
 ///
 /// # Returns
 ///
 /// * `Ok(())` - If the token still matches the database
 /// * `Err(String)` - The reason, why the token is not valid anymore
-pub fn check_token_against_database(
-    context: &UserContext,
-    check_project: bool,
-) -> Result<(), String> {
-    let user = user_table::get_auth_user(&context.user_id)
-        .map_err(|_| "User of the token doesn't exist anymore".to_string())?;
-    if user.is_admin != context.is_admin {
-        return Err("Admin-flag of the user was changed, the token has to be renewed".to_string());
+pub fn check_token_against_database(claims: &TokenClaims, is_renewal: bool) -> Result<(), String> {
+    let deleted_user_msg = "User of the token doesn't exist anymore".to_string();
+    let user = user_table::get_auth_user(&claims.user_id).map_err(|_| deleted_user_msg.clone())?;
+    if auth_tombstone_table::is_deleted_since(TombstoneKind::User, &claims.user_id, claims.iat)
+        .unwrap_or(true)
+    {
+        return Err(deleted_user_msg);
     }
 
-    if !check_project {
+    if is_renewal {
         return Ok(());
+    }
+
+    if claims.tv != user.token_version {
+        return Err(
+            "Admin-flag, projects or roles of the user were changed, the token has to be renewed"
+                .to_string(),
+        );
     }
 
     let no_access_msg = format!(
         "User has no access to the project '{}' of the token anymore",
-        context.project_id
+        claims.project_id
     );
-    project_table::get_auth_project(&context.project_id).map_err(|_| no_access_msg.clone())?;
-    let mapping =
-        match user_project_mapping_table::get_mapping(&context.project_id, &context.user_id) {
-            Ok(mapping) => mapping,
-            // the admin-flag was already compared with the database above
-            Err(DbError::NotFound) if admin_without_mapping(context) => return Ok(()),
-            Err(_) => return Err(no_access_msg),
-        };
-    if mapping.role.as_str() != context.project_role {
-        return Err(format!(
-            "Role of the user within the project '{}' was changed to '{}', the token has to be \
-             renewed",
-            context.project_id, mapping.role
-        ));
+    project_table::get_auth_project(&claims.project_id).map_err(|_| no_access_msg.clone())?;
+    if auth_tombstone_table::is_deleted_since(
+        TombstoneKind::Project,
+        &claims.project_id,
+        claims.iat,
+    )
+    .unwrap_or(true)
+    {
+        return Err(no_access_msg);
     }
 
     Ok(())
 }
 
-/// True, if the token belongs to a global admin with the role `admin`, like the tokens, which an
-/// admin gets for a project, to which the admin is not assigned.
-fn admin_without_mapping(context: &UserContext) -> bool {
-    context.is_admin == true.to_string() && context.project_role == ProjectRole::Admin.as_str()
+/// Deletes the tombstones of deleted users and projects, which are not needed anymore, because
+/// all tokens, which were created before the deletion, are expired. Errors are only logged.
+pub fn prune_tombstones() {
+    let max_age = config::CONFIG.auth.token_expire_time + LEEWAY;
+    if auth_tombstone_table::prune_tombstones(max_age).is_err() {
+        log::warn!("Failed to delete the old tombstones of deleted users and projects");
+    }
 }
 
 /// Creates a new JSON Web Token (JWT) for a user.
@@ -167,49 +143,46 @@ fn admin_without_mapping(context: &UserContext) -> bool {
 /// This function generates a signed JWT containing the user's claims. The token
 /// will expire after the time specified in the configuration.
 ///
+/// The user has to be read from the database before the role, so a token never gets the current
+/// token version of the user together with an older role.
+///
 /// # Arguments
 ///
-/// * `user_id` - The unique identifier for the user
+/// * `user` - The user from the database
 /// * `project_id` - The unique identifier for the project
-/// * `is_admin` - Flag indicating if the user has admin privileges
 /// * `project_role` - Role of the user in the selected project
 ///
 /// # Returns
 ///
 /// * `Ok(String)` - The generated JWT string if successful
 /// * `Err(())` - If token creation fails
-pub fn create_token(
-    user_id: &String,
-    project_id: &String,
-    is_admin: &str,
-    project_role: &str,
-) -> Result<String, ()> {
+pub fn create_token(user: &UserEntry, project_id: &str, project_role: &str) -> Result<String, ()> {
     let token_expire_time = config::CONFIG.auth.token_expire_time;
 
-    // get timestamps for token
     // current time in seconds since UNIX epoch
     let current = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_secs();
-    // expiration time is current time plus the configured token expiration time
-    let expiration = current + token_expire_time;
 
-    // create token-payload with all required claims
-    let claims = Claims {
-        user_id: user_id.clone(),
-        project_id: project_id.clone(),
-        is_admin: is_admin.to_string(),
+    let claims = TokenClaims {
+        user_id: user.id.clone(),
+        project_id: project_id.to_string(),
+        is_admin: user.is_admin.clone(),
         project_role: project_role.to_string(),
-        exp: expiration as usize,
-        iat: current as usize,
+        exp: current + token_expire_time,
+        iat: current,
         iss: ISSUER.to_string(),
+        tv: user.token_version,
+        jti: uuid::Uuid::new_v4().to_string(),
     };
 
     match TOKEN_KEYS.sign(&claims) {
         Ok(token) => {
             log::debug!(
-                "Successfully created token for user-id '{user_id}' and project-id '{project_id}'"
+                "Successfully created token '{}' for user-id '{}' and project-id '{project_id}'",
+                claims.jti,
+                user.id
             );
             Ok(token)
         }
@@ -416,13 +389,13 @@ impl TokenKeys {
     ///
     /// * `Ok(String)` - The signed token
     /// * `Err(String)` - If the signing failed
-    pub fn sign(&self, claims: &Claims) -> Result<String, String> {
+    pub fn sign(&self, claims: &TokenClaims) -> Result<String, String> {
         let mut header = Header::new(self.signing_algorithm);
         header.kid = Some(self.signing_kid.clone());
         encode(&header, claims, &self.signing_key).map_err(|e| format!("{e:?}"))
     }
 
-    /// Verifies a token and extracts the user context.
+    /// Verifies a token and extracts its claims.
     ///
     /// The token has to be signed by the key, whose `kid` is in its header, with the algorithm of
     /// this key. It also has to be issued by miko and must not be expired.
@@ -433,9 +406,9 @@ impl TokenKeys {
     ///
     /// # Returns
     ///
-    /// * `Ok(UserContext)` - The content of the token, together with the token itself
+    /// * `Ok(TokenClaims)` - The content of the token
     /// * `Err(String)` - If the token is invalid or expired
-    pub fn verify(&self, token: &str) -> Result<UserContext, String> {
+    pub fn verify(&self, token: &str) -> Result<TokenClaims, String> {
         let invalid = || "Invalid token".to_string();
 
         // the algorithm is taken from the key and only compared with the header, so a token can't
@@ -455,13 +428,8 @@ impl TokenKeys {
         validation.set_issuer(&[ISSUER]);
         validation.set_required_spec_claims(&["exp", "iss"]);
 
-        match decode::<UserContext>(token, key, &validation) {
-            Ok(context) => {
-                // Attach the original token to the user context for future use
-                let mut user_context = context.claims;
-                user_context.token = token.to_owned();
-                Ok(user_context)
-            }
+        match decode::<TokenClaims>(token, key, &validation) {
+            Ok(data) => Ok(data.claims),
             Err(e) => match *e.kind() {
                 ErrorKind::ExpiredSignature => Err("Token expired".to_string()),
                 _ => Err(invalid()),
@@ -527,6 +495,14 @@ static TOKEN_KEYS: Lazy<TokenKeys> = Lazy::new(|| {
 mod tests {
     use super::*;
 
+    use chrono::Utc;
+    use serial_test::serial;
+
+    use crate::database::quota_table;
+    use crate::database::user_project_mapping_table;
+    use ainari_api_structs::user_context::UserContext;
+    use ainari_common::enums::ProjectRole;
+
     const P384_KEY: &str = include_str!("test_keys/p384.pem");
     const P384_PUBLIC_KEY: &str = include_str!("test_keys/p384.pub.pem");
     const OTHER_P384_KEY: &str = include_str!("test_keys/p384_other.pem");
@@ -559,19 +535,18 @@ mod tests {
         TokenKeys::new(signing_key.as_bytes(), algorithm, &verification_keys)
     }
 
-    fn claims(exp_offset: i64, iss: &str) -> Claims {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_secs() as i64;
-        Claims {
+    fn claims(exp_offset: i64, iss: &str) -> TokenClaims {
+        let now = auth_tombstone_table::now_timestamp();
+        TokenClaims {
             user_id: "user".to_string(),
             project_id: "project".to_string(),
             is_admin: "false".to_string(),
             project_role: "member".to_string(),
-            exp: (now + exp_offset) as usize,
-            iat: now as usize,
+            exp: (now + exp_offset) as u64,
+            iat: now as u64,
             iss: iss.to_string(),
+            tv: 3,
+            jti: "jti".to_string(),
         }
     }
 
@@ -611,11 +586,11 @@ mod tests {
             assert_eq!(header.alg, jwt_algorithm(algorithm));
             assert_eq!(header.kid.as_ref(), Some(&jwk.kid));
 
-            let context = keys.verify(&token).unwrap();
-            assert_eq!(context.user_id, "user");
-            assert_eq!(context.project_id, "project");
-            assert_eq!(context.project_role, "member");
-            assert_eq!(context.token, token);
+            let claims = keys.verify(&token).unwrap();
+            assert_eq!(claims.user_id, "user");
+            assert_eq!(claims.project_id, "project");
+            assert_eq!(claims.project_role, "member");
+            assert_eq!(claims.tv, 3);
         }
     }
 
@@ -780,22 +755,177 @@ mod tests {
         }
     }
 
-    fn context(is_admin: bool, project_role: &str) -> UserContext {
+    fn admin_context() -> UserContext {
         UserContext {
             token: String::new(),
-            user_id: "user".to_string(),
-            project_id: "project".to_string(),
-            is_admin: is_admin.to_string(),
-            project_role: project_role.to_string(),
+            user_id: "admin".to_string(),
+            project_id: "admin-project".to_string(),
+            is_admin: true.to_string(),
+            project_role: ProjectRole::Admin.to_string(),
         }
     }
 
+    fn add_test_user(user_id: &str) {
+        user_table::add_user(UserEntry {
+            id: user_id.to_string(),
+            name: user_id.to_string(),
+            is_admin: false.to_string(),
+            token_version: 0,
+            pw_hash: String::new(),
+            salt: String::new(),
+            created_at: Utc::now(),
+            created_by: "admin".to_string(),
+            updated_at: Utc::now(),
+            updated_by: "admin".to_string(),
+        })
+        .unwrap();
+    }
+
+    /// Claims of a token, which would be created now for the user and the project, like by a
+    /// login or a renewal. The issue-time is in the next second, so the token is newer than
+    /// all deletions of the test.
+    fn new_claims(user_id: &str, project_id: &str) -> TokenClaims {
+        let user = user_table::get_auth_user(&user_id.to_string())
+            .ok()
+            .expect("user not found");
+        TokenClaims {
+            user_id: user_id.to_string(),
+            project_id: project_id.to_string(),
+            iat: auth_tombstone_table::now_timestamp() as u64 + 1,
+            tv: user.token_version,
+            ..claims(60, ISSUER)
+        }
+    }
+
+    /// Checks, that the old token is rejected after a change, that the renewal still accepts it,
+    /// and that a new token is accepted again.
+    fn assert_outdated(old: &TokenClaims, project_id: &str) {
+        assert!(check_token_against_database(old, false).is_err());
+        assert!(check_token_against_database(old, true).is_ok());
+        let new = new_claims(&old.user_id, project_id);
+        assert!(check_token_against_database(&new, false).is_ok());
+    }
+
     #[test]
-    fn test_admin_without_mapping() {
-        assert!(admin_without_mapping(&context(true, "admin")));
-        // only the role, which the admin gets for a not assigned project, is accepted
-        assert!(!admin_without_mapping(&context(true, "member")));
-        assert!(!admin_without_mapping(&context(true, "observer")));
-        assert!(!admin_without_mapping(&context(false, "admin")));
+    #[serial]
+    fn test_token_invalidation() {
+        let suffix = uuid::Uuid::new_v4();
+        let user_id = format!("test-token-user-{suffix}");
+        let project_id = format!("test-token-project-{suffix}");
+        let other_project_id = format!("test-token-other-{suffix}");
+        let context = admin_context();
+
+        add_test_user(&user_id);
+        project_table::add_new_project(&project_id, "test", &context).unwrap();
+        project_table::add_new_project(&other_project_id, "test", &context).unwrap();
+
+        // adding the user to a project
+        let old = new_claims(&user_id, &project_id);
+        assert!(check_token_against_database(&old, false).is_ok());
+        user_project_mapping_table::add_new_mapping(
+            &project_id,
+            &user_id,
+            ProjectRole::Member,
+            &context,
+        )
+        .unwrap();
+        assert_outdated(&old, &project_id);
+
+        // changing the role
+        let old = new_claims(&user_id, &project_id);
+        assert!(
+            user_project_mapping_table::set_mapping_role(
+                &project_id,
+                &user_id,
+                ProjectRole::Observer,
+                &context,
+            )
+            .is_ok()
+        );
+        assert_outdated(&old, &project_id);
+
+        // removing the user from a project, which also affects the tokens of the other projects
+        user_project_mapping_table::add_new_mapping(
+            &other_project_id,
+            &user_id,
+            ProjectRole::Member,
+            &context,
+        )
+        .unwrap();
+        let old = new_claims(&user_id, &project_id);
+        assert!(
+            user_project_mapping_table::delete_mapping(&other_project_id, &user_id, &context)
+                .is_ok()
+        );
+        assert_outdated(&old, &project_id);
+
+        // removing all users from a project
+        user_project_mapping_table::add_new_mapping(
+            &other_project_id,
+            &user_id,
+            ProjectRole::Member,
+            &context,
+        )
+        .unwrap();
+        let old = new_claims(&user_id, &project_id);
+        assert!(user_project_mapping_table::delete_mappings_of_project(&other_project_id).is_ok());
+        assert_outdated(&old, &project_id);
+
+        // deleting a project of the user
+        user_project_mapping_table::add_new_mapping(
+            &other_project_id,
+            &user_id,
+            ProjectRole::Member,
+            &context,
+        )
+        .unwrap();
+        let old = new_claims(&user_id, &project_id);
+        let old_of_project = new_claims(&user_id, &other_project_id);
+        assert!(project_table::delete_project(&other_project_id, &context).is_ok());
+        assert!(user_project_mapping_table::delete_mappings_of_project(&other_project_id).is_ok());
+        quota_table::hard_delete_quota(&other_project_id, &context);
+        assert_outdated(&old, &project_id);
+        assert!(
+            check_token_against_database(&new_claims(&user_id, &other_project_id), false).is_err()
+        );
+
+        // a new project with the same ID doesn't accept the tokens of the deleted one
+        project_table::add_new_project(&other_project_id, "test", &context).unwrap();
+        let old_of_project = TokenClaims {
+            tv: new_claims(&user_id, &project_id).tv,
+            iat: old_of_project.iat - 1,
+            ..old_of_project
+        };
+        assert!(check_token_against_database(&old_of_project, false).is_err());
+        let new = new_claims(&user_id, &other_project_id);
+        assert!(check_token_against_database(&new, false).is_ok());
+
+        // deleting the user
+        let old = TokenClaims {
+            iat: auth_tombstone_table::now_timestamp() as u64,
+            ..new_claims(&user_id, &project_id)
+        };
+        assert!(user_table::delete_user(&user_id, &context).is_ok());
+        assert!(check_token_against_database(&old, false).is_err());
+        assert!(check_token_against_database(&old, true).is_err());
+
+        // a new user with the same ID doesn't accept the tokens of the deleted one, also if the
+        // token version is the same
+        add_test_user(&user_id);
+        let old = TokenClaims { tv: 0, ..old };
+        assert!(check_token_against_database(&old, false).is_err());
+        assert!(check_token_against_database(&old, true).is_err());
+        let new = new_claims(&user_id, &project_id);
+        assert_eq!(new.tv, 0);
+        assert!(check_token_against_database(&new, false).is_ok());
+
+        let _ = user_table::delete_user(&user_id, &context);
+        let _ = user_project_mapping_table::delete_mappings_of_user(&user_id);
+        for id in [&project_id, &other_project_id] {
+            let _ = project_table::delete_project(id, &context);
+            quota_table::hard_delete_quota(id, &context);
+            auth_tombstone_table::hard_delete_tombstone(id);
+        }
+        auth_tombstone_table::hard_delete_tombstone(&user_id);
     }
 }

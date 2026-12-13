@@ -52,15 +52,14 @@ pub async fn renew_token_for_project_admin(
     let project_role = super::get_admin_role_for_token(&user, &project_id)?;
 
     let token =
-        token_handling::create_token(&user.id, &project_id, &user.is_admin, project_role.as_str())
-            .map_err(|_| {
-                ainari_api::report_internal_error!(
-                    Some(&context),
-                    "Failed to create token for user '{}' in project '{project_id}'",
-                    user.id
-                );
-                ErrorResponse::InternalError("Internal Error".to_string())
-            })?;
+        token_handling::create_token(&user, &project_id, project_role.as_str()).map_err(|_| {
+            ainari_api::report_internal_error!(
+                Some(&context),
+                "Failed to create token for user '{}' in project '{project_id}'",
+                user.id
+            );
+            ErrorResponse::InternalError("Internal Error".to_string())
+        })?;
 
     Ok(CreatedJson(UserTokenResp {
         access_token: token,

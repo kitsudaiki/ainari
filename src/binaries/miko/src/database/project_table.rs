@@ -17,8 +17,11 @@ use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
 use uuid::Uuid;
 
+use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::db_handle;
 use crate::database::quota_table;
+use crate::database::user_project_mapping_table;
+use crate::database::user_table;
 
 use ainari_api_structs::exports::QuotaExport;
 use ainari_api_structs::project_structs::ProjectLock;
@@ -381,7 +384,19 @@ pub fn delete_project(project_id: &String, context: &UserContext) -> Result<(), 
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::projects::dsl::*;
-    match diesel::delete(projects.filter(id.eq(project_id))).execute(&mut *conn) {
+    // the tokens of all users of the project are rejected by the increased token version, and
+    // the tombstone rejects the tokens of the project, also if a project with the same ID is
+    // created again
+    let result = conn.transaction(|conn| {
+        let user_ids = user_project_mapping_table::user_ids_of_project(conn, project_id)?;
+        let deleted = diesel::delete(projects.filter(id.eq(project_id))).execute(conn)?;
+        if deleted > 0 {
+            user_table::bump_token_versions(conn, &user_ids)?;
+            auth_tombstone_table::add_tombstone(conn, TombstoneKind::Project, project_id)?;
+        }
+        Ok::<_, diesel::result::Error>(())
+    });
+    match result {
         Ok(_) => Ok(()),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
         Err(e) => {

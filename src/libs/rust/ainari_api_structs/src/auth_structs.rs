@@ -70,6 +70,29 @@ pub struct UserTokenValidateResp {
     pub project_locked: bool,
 }
 
+/// Content of the access-tokens of miko (JWT claims).
+///
+/// The endpoints read only the fields of `UserContext` from the token. The other claims are only
+/// needed for the validation of the token.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct TokenClaims {
+    pub user_id: String,
+    pub project_id: String,
+    pub is_admin: String,
+    pub project_role: String,
+    /// Expiration time (as UTC timestamp in seconds)
+    pub exp: u64,
+    /// Issued at time (as UTC timestamp in seconds)
+    pub iat: u64,
+    /// Issuer of the token, always `miko`
+    pub iss: String,
+    /// Token version of the user at the creation of the token. Tokens with an older version than
+    /// the current one of the user are rejected.
+    pub tv: i64,
+    /// Random ID of the token, only for the correlation of logs
+    pub jti: String,
+}
+
 /// Algorithm, with which miko signs the tokens. Only asymmetric algorithms are supported, so the
 /// components can verify the tokens without being able to create them.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema, Default)]
