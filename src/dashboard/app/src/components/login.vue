@@ -176,9 +176,9 @@ async function login() {
         // Extract token from response
         const token = login_resp.data.access_token;
 
-        // Store the authentication token in the global context
+        // Store the tokens of the new session in the global context
         // This makes the token available to other components in the application
-        await createAuthContext(token);
+        await createAuthContext(login_resp.data);
         const is_admin = getIsAdminFromJwt(token);
         const expire_timestamp = getExpireTimesamp(token);
 

@@ -82,7 +82,7 @@ import { ref, onMounted } from "vue";
 import { miko } from "@/api";
 import type { ProjectInvitedResp } from "@/api";
 import {
-    createAuthContext,
+    refreshSession,
     getAuthContext,
     getProjectIdFromJwt,
 } from "@/auth_context";
@@ -116,19 +116,16 @@ async function fetchProjects() {
 }
 
 /**
- * Requests a new token for the selected project and replaces the current token with it, so all
- * following requests are done within the selected project.
+ * Switches the session into the selected project with the refresh-grant and replaces the current
+ * token with the new one, so all following requests are done within the selected project.
  */
 async function handleAccept() {
     selectionError.value = selectedProjectId.value === null;
     if (selectedProjectId.value === null) return;
 
     try {
-        const resp = await miko.renewToken({
-            project_id: selectedProjectId.value,
-        });
-        await createAuthContext(resp.access_token);
-        emit("accept", resp.access_token);
+        const token = await refreshSession(null, selectedProjectId.value);
+        emit("accept", token);
     } catch (err) {
         errorPopupMsg.value = handleAxiosError(err, "Failed to switch project");
     }

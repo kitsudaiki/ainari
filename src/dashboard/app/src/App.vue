@@ -118,10 +118,12 @@ import WorkloadVirtualMachine from "@/components/workload/virtual_machine/virtua
 import WorkloadTask from "@/components/workload/task/task_overview.vue";
 import WorkloadNetworkFilter from "@/components/workload/network_filter/network_filter_overview.vue";
 import {
+    endSession,
     getAuthContext,
-    getExpireTimesamp,
     getIsAdminFromJwt,
     getProjectIdFromJwt,
+    refreshSession,
+    SESSION_ENDED_EVENT,
 } from "@/auth_context";
 
 // Import all CSS styles for the application
@@ -152,7 +154,11 @@ const showProjectSwitch = ref<boolean>(false);
 const showPassphraseChange = ref<boolean>(false);
 // changed with each project-switch to remount the current view
 const viewKey = ref<number>(0);
-var expiryInterval: number | undefined;
+var sessionInterval: number | undefined;
+// true, while the timer refreshes the token, so it is not refreshed twice
+var refreshing = false;
+// the access-token is refreshed and the session ended this time in seconds before they expire
+const REFRESH_MARGIN = 30;
 
 // Object containing all the available view components
 // These will be dynamically rendered based on the currentView value
@@ -206,11 +212,8 @@ function handleLoginSuccess(
     projectId.value = getProjectIdFromJwt(newToken);
     tokenExpireError.value = "";
 
-    // Start watcher to check if the token is expired. To avoid conflicts
-    // the logout will be done 30 seonds before the token really expire.
-    startTokenExpiryWatcher(expire_timestamp - 30, handleLogout);
-
-    // Update the login state to true to disable the login-modal
+    // the access-token is refreshed before it expires, as long as the session lasts
+    startSessionWatcher();
 }
 
 /**
@@ -226,12 +229,6 @@ function handleProjectSwitch(newToken: string) {
     isAdmin.value = getIsAdminFromJwt(newToken) === "true";
     projectId.value = getProjectIdFromJwt(newToken);
 
-    // the new token has its own expiration-time
-    const expire_timestamp = getExpireTimesamp(newToken);
-    if (expire_timestamp !== null) {
-        startTokenExpiryWatcher(expire_timestamp - 30, handleLogout);
-    }
-
     // a detail-view shows a resource of the old project, which is not accessible anymore
     if (currentId.value !== null) {
         currentView.value = "Overview";
@@ -243,60 +240,112 @@ function handleProjectSwitch(newToken: string) {
 }
 
 /**
- * Handles user logout by clearing the authentication state
+ * Handles user logout by ending the session at miko and clearing the authentication state
  * This removes all user-related data from localStorage and updates the reactive state
  */
-function handleLogout() {
-    // Remove the authentication token and username from localStorage
-    localStorage.removeItem("ainari_authContext");
-    localStorage.removeItem("username");
+async function handleLogout() {
+    stopSessionWatcher();
+    await endSession();
+    clearLoginState();
+}
 
-    // Update the reactive state to reflect the logged-out status
+/**
+ * Clears the authentication state after the session has ended, like after a failed refresh or
+ * at the end of the maximal lifetime of the session
+ *
+ * @param message - Reason, which is shown to the user
+ */
+function handleSessionEnded(message: string) {
+    stopSessionWatcher();
+    localStorage.removeItem("ainari_authContext");
+    tokenExpireError.value = message;
+    clearLoginState();
+}
+
+/**
+ * Removes the username from localStorage and updates the reactive state to reflect the
+ * logged-out status
+ */
+function clearLoginState() {
+    localStorage.removeItem("username");
     isLoggedIn.value = false;
     username.value = null;
 }
 
-function startTokenExpiryWatcher(
-    expireTimeUnix: number,
-    handleLogout: () => void,
-) {
-    // Clear any previous watcher (important!)
-    if (expiryInterval) {
-        clearInterval(expiryInterval);
+/** Ends the session after a failed refresh of a request, which was rejected with 401. */
+function onSessionEnded() {
+    if (isLoggedIn.value) {
+        handleSessionEnded("Session ended. Please login again.");
     }
-
-    expiryInterval = window.setInterval(() => {
-        const nowUnix = Math.floor(Date.now() / 1000);
-
-        // Handle expired token
-        if (nowUnix >= expireTimeUnix) {
-            tokenExpireError.value = "Token expired. Please login again.";
-            clearInterval(expiryInterval);
-            expiryInterval = undefined;
-            handleLogout();
-        }
-    }, 2000); // check token every 2 seconds
 }
 
-onMounted(() => {
-    if (isLoggedIn) {
-        const expire_timestamp = getAuthContext().expire_timestamp;
+function stopSessionWatcher() {
+    if (sessionInterval) {
+        clearInterval(sessionInterval);
+        sessionInterval = undefined;
+    }
+}
 
-        // In case there is no timestamp, something is wrong and you definitelly
-        // has to login again.
-        if (expire_timestamp === null) {
-            handleLogout();
+/**
+ * Starts the timer, which refreshes the access-token 30 seconds before it expires. The session
+ * ends, if the refresh fails or the session reaches its maximal lifetime, then the user has to
+ * login again.
+ */
+function startSessionWatcher() {
+    stopSessionWatcher();
+
+    sessionInterval = window.setInterval(async () => {
+        const authContext = getAuthContext();
+        if (refreshing || authContext.token === null) {
+            return;
+        }
+        const nowUnix = Math.floor(Date.now() / 1000);
+
+        // the access-tokens don't live longer than the session, so it can't be extended
+        if (
+            authContext.session_expires !== null &&
+            nowUnix >= authContext.session_expires - REFRESH_MARGIN
+        ) {
+            handleSessionEnded("Session reached its maximal lifetime. Please login again.");
             return;
         }
 
-        startTokenExpiryWatcher(expire_timestamp, handleLogout);
+        if (
+            authContext.expire_timestamp !== null &&
+            nowUnix >= authContext.expire_timestamp - REFRESH_MARGIN
+        ) {
+            refreshing = true;
+            try {
+                const token = await refreshSession(authContext.token);
+                isAdmin.value = getIsAdminFromJwt(token) === "true";
+                projectId.value = getProjectIdFromJwt(token);
+            } catch {
+                handleSessionEnded("Session ended. Please login again.");
+            } finally {
+                refreshing = false;
+            }
+        }
+    }, 2000); // check the token every 2 seconds
+}
+
+onMounted(() => {
+    window.addEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+
+    if (isLoggedIn.value) {
+        // In case there is no refresh-token, like for a login of an older version, the session
+        // can't be refreshed, so the user has to login again.
+        if (getAuthContext().refresh_token === null) {
+            handleSessionEnded("Please login again.");
+            return;
+        }
+
+        startSessionWatcher();
     }
 });
 
 onUnmounted(() => {
-    if (expiryInterval) {
-        clearInterval(expiryInterval);
-    }
+    window.removeEventListener(SESSION_ENDED_EVENT, onSessionEnded);
+    stopSessionWatcher();
 });
 </script>
 

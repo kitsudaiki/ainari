@@ -121,7 +121,7 @@
 <script lang="ts" setup>
 import { ref, reactive } from "vue";
 
-import { isekai, miko, MIN_BACKUP_PASSPHRASE_LENGTH } from "@/api";
+import { isekai, MIN_BACKUP_PASSPHRASE_LENGTH } from "@/api";
 import type { BackupJobResp } from "@/api";
 import { handleAxiosError } from "@/handleAxiosError";
 
@@ -171,17 +171,14 @@ async function handleAccept() {
                   passphrase: form.passphrase,
                   stop_vm: form.stopVms,
               })
-            : await isekai.createProjectBackup(
-                  {
-                      name: form.name,
-                      passphrase: form.passphrase,
-                      stop_vms: form.stopVms,
-                      include_images: form.includeImages,
-                  },
-                  props.projectId
-                      ? (await miko.renewTokenForProjectAdmin(props.projectId)).access_token
-                      : undefined,
-              );
+            : await isekai.createProjectBackup({
+                  name: form.name,
+                  passphrase: form.passphrase,
+                  stop_vms: form.stopVms,
+                  include_images: form.includeImages,
+                  // an admin can save another project than the one of the login
+                  project_id: props.projectId ?? undefined,
+              });
         emit("accept", result);
     } catch (err) {
         errorPopupMsg.value = handleAxiosError(err, "Failed to create backup");

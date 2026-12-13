@@ -17,6 +17,9 @@ temporary_files
 testing/go_cli_api/ainarictl
 testing/ansible_deploy/.vagrant/
 
+src/dashboard/app/node_modules
+src/dashboard/app/dist
+
 src/cli/ainarictl/ainarictl
 src/sdk/python/sdk_test_env
 src/sdk/python/ainari_sdk/dist

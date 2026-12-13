@@ -21,7 +21,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 6b: job sessions in isekai
 - [x] Step 6c: job sessions in sakura
 - [x] Step 7a: SDKs and CLI
-- [ ] Step 7b: dashboard
+- [x] Step 7b: dashboard
 - [ ] Step 8: removal of the `PUT` renewals
 - [ ] Step 9: defaults, e2e tests, docs
 
@@ -414,6 +414,15 @@ The sequence diagrams `docs/developer/sequence_diagrams/backup_create.md` and
   `DELETE /v1alpha/token`. Inactivity timeout and the "logout everywhere" button stay in #1167.
   Both tokens stay in `localStorage` for now; moving the refresh token into an `HttpOnly` cookie
   behind a same-origin proxy is #1222.
+  Implemented in `auth_context.ts` (`refreshSession`, `endSession`) and the interceptor of
+  `api/client.ts`. The refreshes of all tabs are serialized with the Web Locks API, because two
+  refreshes with the same refresh-token would end the session (reuse detection); a token, which
+  was already replaced, is not refreshed again. A failed refresh dispatches the
+  `ainari-session-ended` event, which makes `App.vue` show the login again.
+- **Backups of other projects**: the dashboard created them with a token of
+  `PUT /v1alpha/token/project/admin`. Instead, `POST /v1alpha/backup` of isekai gets an optional
+  `project_id`, only for global admins (like `target_project_id` of the restore). isekai starts
+  the job-session for this project and stores the backup and the job with its context.
 
 ### 3.10 Config and deployment
 

@@ -36,7 +36,7 @@ use crate::database::backup_table::{self, BackupEntry};
 use crate::database::id_map_table;
 use crate::database::job_table::{self, JobEntry};
 
-/// Starts a new backup of the project of the user.
+/// Starts a new backup of the project of the user, or of another project for admins.
 ///
 /// The backup-resource is created in ryokan and the project is locked, before the job is queued,
 /// so a project, which is already locked by another backup or restore, is rejected right away.
@@ -46,6 +46,7 @@ use crate::database::job_table::{self, JobEntry};
 ///
 /// * `name` - Name of the backup
 /// * `backup` - Content and options of the backup
+/// * `requested_project_id` - Project, which is saved, or None for the project of the token
 /// * `context` - User-context of the request
 ///
 /// # Returns
@@ -54,11 +55,20 @@ use crate::database::job_table::{self, JobEntry};
 async fn start_backup(
     name: &str,
     backup: BackupJob,
+    requested_project_id: Option<String>,
     context: &UserContext,
 ) -> Result<BackupJobResp, ErrorResponse> {
     // observers without admin-privileges are only allowed to read
     if context.is_read_only() {
         return Err(permission_denied_response());
+    }
+
+    let project_id = requested_project_id.unwrap_or_else(|| context.project_id.clone());
+    if project_id != context.project_id && !super::is_global_admin(context) {
+        return Err(ErrorResponse::Forbidden(format!(
+            "Only admins can create a backup of project '{project_id}', which is not the project \
+             of the token."
+        )));
     }
 
     let services = Services::connect(context)
@@ -80,7 +90,6 @@ async fn start_backup(
 
     let backup_uuid = Uuid::new_v4();
     let job_uuid = Uuid::new_v4();
-    let project_id = context.project_id.clone();
 
     // ryokan selects the backup-target, which stores the files of the backup
     backup_clients::create_backup(
@@ -107,6 +116,7 @@ async fn start_backup(
     // the job runs with its own job-session, so it doesn't depend on the token of the request,
     // while it waits in the queue or runs longer than the token
     let description = format!("isekai backup-job {job_uuid} of backup {backup_uuid}");
+    // Miko only gives admins a session for a project, to which they are not assigned.
     let credentials = match Credentials::start_session(context, &project_id, &description).await {
         Ok(credentials) => credentials,
         Err(e) => {
@@ -114,6 +124,13 @@ async fn start_backup(
             return Err(map_ainari_error_to_api_response(e, Some(context)));
         }
     };
+    // the backup and the job belong to the saved project, so they are stored with the context of
+    // the job-session, which is the one of this project
+    let job_context = credentials
+        .session_context()
+        .await
+        .unwrap_or_else(|| context.clone());
+    let context = &job_context;
 
     let stored = backup_table::add_new_backup(
         &backup_uuid,
@@ -279,4 +296,39 @@ fn to_job_resp(entry: JobEntry, context: &UserContext) -> Result<JobResp, ErrorR
         started_at: entry.started_at,
         finished_at: entry.finished_at,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use ainari_common::secret::Secret;
+
+    fn context(is_admin: bool) -> UserContext {
+        UserContext {
+            token: String::new(),
+            user_id: "user".to_string(),
+            project_id: "own-project".to_string(),
+            is_admin: is_admin.to_string(),
+            project_role: "admin".to_string(),
+        }
+    }
+
+    #[actix_rt::test]
+    async fn test_backup_of_other_project_only_for_admins() {
+        let backup = BackupJob {
+            scope: BackupScope::Project,
+            passphrase: Secret::from("passphrase"),
+            stop_vms: false,
+            include_images: false,
+        };
+        let result = start_backup(
+            "backup",
+            backup,
+            Some("other-project".to_string()),
+            &context(false),
+        )
+        .await;
+        assert!(matches!(result, Err(ErrorResponse::Forbidden(_))));
+    }
 }

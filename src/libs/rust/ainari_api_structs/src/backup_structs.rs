@@ -306,6 +306,10 @@ pub struct ProjectBackupCreateReq {
     /// Copy the images and snapshots of the project into the backup, so it is self-contained
     #[serde(default = "default_true")]
     pub include_images: bool,
+    /// Project, which is saved. If not set, the project of the token is saved. Only admins can
+    /// save another project.
+    #[validate(length(min = 4, max = 127))]
+    pub project_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]

@@ -64,6 +64,6 @@ pub async fn create_virtual_machine_backup(
         include_images: false,
     };
     Ok(CreatedJson(
-        super::start_backup(&body.name, backup, &context).await?,
+        super::start_backup(&body.name, backup, None, &context).await?,
     ))
 }

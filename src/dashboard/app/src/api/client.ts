@@ -12,27 +12,56 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import axios, { AxiosInstance } from "axios";
+import axios, { AxiosInstance, InternalAxiosRequestConfig } from "axios";
 
-import { getAuthContext } from "@/auth_context";
+import { getAuthContext, refreshSession, SESSION_ENDED_EVENT } from "@/auth_context";
+
+/** Requests, which were already repeated with a refreshed token, so they are not repeated again */
+const repeatedRequests = new WeakSet<InternalAxiosRequestConfig>();
 
 /**
  * Creates an axios-instance for the given base-address with the token of the
  * current auth-context already attached.
  *
+ * A request, which is rejected with 401, like after a change of the role of the user, is repeated
+ * once with a refreshed token. If the refresh fails, the session has ended and the
+ * `SESSION_ENDED_EVENT` is dispatched, so the user has to login again.
+ *
  * @param baseURL - Base-address of the component to talk to
- * @param token - Token to use instead of the one of the auth-context, like the token of an admin
- *                for another project
  *
  * @returns Pre-configured axios-instance
  */
-function createClient(baseURL: string | null, token?: string): AxiosInstance {
-    const authContext = getAuthContext();
-
-    return axios.create({
+function createClient(baseURL: string | null): AxiosInstance {
+    const token = getAuthContext().token;
+    const client = axios.create({
         baseURL: baseURL ?? undefined,
-        headers: { Authorization: `Bearer ${token ?? authContext.token}` },
+        headers: { Authorization: `Bearer ${token}` },
     });
+
+    client.interceptors.response.use(undefined, async (error) => {
+        const config: InternalAxiosRequestConfig | undefined = error?.config;
+        if (
+            !axios.isAxiosError(error) ||
+            error.response?.status !== 401 ||
+            config === undefined ||
+            repeatedRequests.has(config)
+        ) {
+            return Promise.reject(error);
+        }
+        repeatedRequests.add(config);
+
+        let newToken: string;
+        try {
+            newToken = await refreshSession(token);
+        } catch {
+            window.dispatchEvent(new Event(SESSION_ENDED_EVENT));
+            return Promise.reject(error);
+        }
+        config.headers.Authorization = `Bearer ${newToken}`;
+        return client.request(config);
+    });
+
+    return client;
 }
 
 /** Client for the miko, which handles authentication, users, projects and quotas. */
@@ -60,14 +89,9 @@ export function omikujiClient(): AxiosInstance {
     return createClient(getAuthContext().omikuji_address);
 }
 
-/**
- * Client for the isekai, which backs up and restores virtual-machines and projects.
- *
- * @param token - Optional token for another project, because isekai saves the project of the
- *                token
- */
-export function isekaiClient(token?: string): AxiosInstance {
-    return createClient(getAuthContext().isekai_address, token);
+/** Client for the isekai, which backs up and restores virtual-machines and projects. */
+export function isekaiClient(): AxiosInstance {
+    return createClient(getAuthContext().isekai_address);
 }
 
 /** True, if isekai is deployed, so the backups can be used. */

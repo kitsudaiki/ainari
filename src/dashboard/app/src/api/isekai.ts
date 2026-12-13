@@ -37,14 +37,11 @@ import type {
  * Creates a backup of the whole project of the token by a job in the background. The project is
  * locked, until the job is done.
  *
- * @param body - Name, passphrase and options of the backup
- * @param token - Optional token for another project than the one of the login
+ * @param body - Name, passphrase and options of the backup. With `project_id` admins save another
+ *               project than the one of the login.
  */
-export async function createProjectBackup(
-    body: ProjectBackupCreateReq,
-    token?: string,
-): Promise<BackupJobResp> {
-    const resp = await isekaiClient(token).post("/v1alpha/backup", body);
+export async function createProjectBackup(body: ProjectBackupCreateReq): Promise<BackupJobResp> {
+    const resp = await isekaiClient().post("/v1alpha/backup", body);
     return resp.data;
 }
 
