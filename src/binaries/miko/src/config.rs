@@ -67,6 +67,9 @@ pub struct Auth {
     /// anymore
     #[serde(default = "default_max_session_lifetime")]
     pub max_job_session_lifetime: u64,
+    /// Seconds between two requests of the revocation-state by the other components
+    #[serde(default = "default_revocation_sync_interval")]
+    pub revocation_sync_interval: u64,
 }
 
 fn default_access_token_expire_time() -> u64 {
@@ -75,6 +78,10 @@ fn default_access_token_expire_time() -> u64 {
 
 fn default_max_session_lifetime() -> u64 {
     6 * 3600
+}
+
+fn default_revocation_sync_interval() -> u64 {
+    5
 }
 
 /// Public key, which is accepted for the verification of tokens, but not used for signing.

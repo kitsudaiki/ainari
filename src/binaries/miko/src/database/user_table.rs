@@ -18,6 +18,7 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
 use rand::RngExt;
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use subtle::ConstantTimeEq;
@@ -518,6 +519,28 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
     match result {
         Ok(_) => Ok(()),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
+/// Lists the token versions of all users, whose version is not 0.
+///
+/// # Returns
+///
+/// The versions by the IDs of the users, or DbError::InternalError if there was an internal
+/// error.
+pub fn list_token_versions() -> Result<BTreeMap<String, i64>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::users::dsl::*;
+    match users
+        .filter(token_version.ne(0))
+        .select((id, token_version))
+        .load::<(String, i64)>(&mut *conn)
+    {
+        Ok(versions) => Ok(versions.into_iter().collect()),
         Err(e) => {
             log::error!("Database-error: {e:?}");
             Err(enums::DbError::InternalError)

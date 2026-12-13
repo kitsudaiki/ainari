@@ -54,6 +54,10 @@ pub fn v1alpha_routes() -> Scope {
                     ),
                 )
                 .service(resource("/keys").route(get().to(get_token_keys_v1_0::get_token_keys)))
+                .service(
+                    resource("/state/internal")
+                        .route(get().to(get_token_state_internal_v1_0::get_token_state_internal)),
+                )
                 .service(resource("/project/admin").route(
                     put().to(renew_token_for_project_admin_v1_0::renew_token_for_project_admin),
                 )),

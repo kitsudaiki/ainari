@@ -14,7 +14,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 2a: token version and tombstones
 - [x] Step 2b: user sessions and refresh tokens
 - [x] Step 2c: job sessions
-- [ ] Step 3: state endpoint
+- [x] Step 3: state endpoint
 - [ ] Step 4: local verification
 - [ ] Step 5: project lock delay
 - [ ] Step 6a: `TokenSession` and hanami
@@ -251,7 +251,7 @@ Adding a user to a project also bumps the version, so practically every user has
 
   ```json
   {
-    "revision": 42,
+    "revision": "<sha256 of the state>",
     "sync_interval": 5,
     "token_versions": { "<user_id>": 3 },
     "revoked_sessions": ["<sid>"],
@@ -267,9 +267,13 @@ Adding a user to a project also bumps the version, so practically every user has
       components can apply the same `iat` rule as miko.
     - `revoked_sessions` contains revoked sessions until their `expires_at` has passed (later
       their access tokens are expired anyway).
-    - `revision` is a counter in miko, bumped with every change of this data. A request with
-      `?revision=N` gets `304`, if nothing changed. The full state is sent instead of deltas,
-      because it is small.
+    - `revision` is the SHA-256 hash of the state (without the revision; sorted maps and
+      lists). A request with `?revision=<hash>` gets `304`, if nothing changed. The full state
+      is sent instead of deltas, because it is small.
+    - A hash instead of a counter: it changes exactly with the content, is the same on all
+      replicas of miko (which share the database), and needs no extra writes at the places,
+      which change the state. miko reads the state for every request, which is cheap at one
+      request per component instance and `sync_interval`.
 - `sync_interval` (`auth.revocation_sync_interval`, default 5 s) is set centrally by miko, the
   components follow it. **Revoked tokens are rejected by all components after at most
   `sync_interval` + one request timeout**, while miko is reachable. This is the "defined time"
@@ -499,7 +503,7 @@ deletion of the user or project.
 ### Step 3: state endpoint (miko)
 
 **Summary:** miko provides the revocation state (token versions, ended sessions, tombstones, locked
-projects) as an internal endpoint with a revision counter. The other components use it in step 4 to
+projects) as an internal endpoint with a revision hash. The other components use it in step 4 to
 verify tokens without asking miko.
 
 Section 3.5. `GET /v1alpha/token/state/internal`, `revision` counter, `304` handling,
@@ -507,6 +511,8 @@ Section 3.5. `GET /v1alpha/token/state/internal`, `revision` counter, `304` hand
 with the API key alone (as `authorize_internal_endpoints_by_api_key` does for the others).
 `effective_after` in the lock response (section 3.7).
 
+- `effective_after` is part of `ProjectLockResp`, so it is in the responses of all lock and
+  unlock endpoints.
 - Done when: the revision changes on each trigger of steps 2a–2c and on lock/unlock, and not
   otherwise.
 

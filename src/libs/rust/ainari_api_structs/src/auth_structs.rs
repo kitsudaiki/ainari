@@ -15,6 +15,7 @@
 use apistos::ApiComponent;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use validator::Validate;
 
 use crate::user_context::UserContext;
@@ -126,6 +127,40 @@ pub struct TokenClaims {
     /// ID of the session, to which the token belongs. The token is rejected, when the session is
     /// ended.
     pub sid: String,
+}
+
+/// Revocation-state of miko, with which the other components verify the tokens themselves.
+///
+/// All timestamps are unix-timestamps in seconds. The maps and lists are sorted, so the same state
+/// always gives the same `revision`.
+#[derive(
+    Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default, JsonSchema, ApiComponent,
+)]
+pub struct TokenStateResp {
+    /// Hash over the state, which changes with every change of the state. It is the same on all
+    /// replicas of miko.
+    pub revision: String,
+    /// Seconds between two requests of the state by the components
+    pub sync_interval: u64,
+    /// Token versions of the users, only for users with a version > 0. Tokens with an older
+    /// `tv` are rejected.
+    pub token_versions: BTreeMap<String, i64>,
+    /// IDs of the ended sessions, until their maximal lifetime has passed
+    pub revoked_sessions: Vec<String>,
+    /// Deleted users with the time of their deletion. Tokens with `iat` <= this time are rejected.
+    pub deleted_users: BTreeMap<String, i64>,
+    /// Deleted projects with the time of their deletion. Tokens with `iat` <= this time are
+    /// rejected.
+    pub deleted_projects: BTreeMap<String, i64>,
+    /// IDs of the locked projects, whose users can only read
+    pub locked_projects: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct TokenStateQuery {
+    /// Revision, which the component already has. If the state is still the same, the response
+    /// is `304` without body.
+    pub revision: Option<String>,
 }
 
 /// Algorithm, with which miko signs the tokens. Only asymmetric algorithms are supported, so the

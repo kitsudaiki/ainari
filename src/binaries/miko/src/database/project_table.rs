@@ -475,6 +475,28 @@ pub fn is_project_locked(project_id: &String) -> Result<bool, enums::DbError> {
     Ok(get_auth_project(project_id)?.locked_by_job.is_some())
 }
 
+/// Lists the IDs of all locked projects.
+///
+/// # Returns
+///
+/// The sorted IDs of the projects, or DbError::InternalError if there was an internal error.
+pub fn list_locked_projects() -> Result<Vec<String>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::projects::dsl::*;
+    match projects
+        .filter(locked_by_job.is_not_null())
+        .select(id)
+        .order(id.asc())
+        .load::<String>(&mut *conn)
+    {
+        Ok(project_ids) => Ok(project_ids),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
 /// Locks a project for a job, like a backup or a restore.
 ///
 /// The check and the lock are done by one conditional update, so of two jobs, which lock the same

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use diesel::prelude::*;
+use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::database::db_handle;
@@ -133,6 +134,34 @@ pub fn is_deleted_since(
         // a token, which was created within the same second as the deletion, is rejected too
         Ok(Some(deleted)) => Ok(issued_at as i64 <= deleted),
         Ok(None) => Ok(false),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
+/// Lists all tombstones of a kind.
+///
+/// # Arguments
+///
+/// * `tombstone_kind` - The type of the deleted objects
+///
+/// # Returns
+///
+/// The times of the deletions by the IDs of the deleted objects, or DbError::InternalError if
+/// there was an internal error.
+pub fn list_tombstones(
+    tombstone_kind: TombstoneKind,
+) -> Result<BTreeMap<String, i64>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::auth_tombstones::dsl::*;
+    match auth_tombstones
+        .filter(kind.eq(tombstone_kind.as_str()))
+        .select((id, deleted_at))
+        .load::<(String, i64)>(&mut *conn)
+    {
+        Ok(tombstones) => Ok(tombstones.into_iter().collect()),
         Err(e) => {
             log::error!("Database-error: {e:?}");
             Err(enums::DbError::InternalError)

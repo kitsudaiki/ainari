@@ -61,11 +61,18 @@ pub async fn authorization_middleware(
     skip_check |= uri == "/v1alpha/endpoints" && *req.method() == Method::GET;
     skip_check |= *req.method() == Method::OPTIONS;
 
+    // the other components request the token-state without a user, so it is only protected by
+    // the internal api-key
+    let api_key_only =
+        req.path() == "/v1alpha/token/state/internal" && *req.method() == Method::GET;
+
     if !skip_check {
         // Verify internal requests using the configured validation rules
         check_internal_request(&req, api_validation_config)?;
         // Check the authorization header for valid token
-        check_auth_header(&req).await?;
+        if !api_key_only {
+            check_auth_header(&req).await?;
+        }
     }
     //else {
     //    log::debug!("skip token-check");

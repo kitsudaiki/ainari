@@ -142,4 +142,8 @@ pub struct ProjectLockResp {
     pub project_id: String,
     /// lock of the project, None if the project is not locked
     pub lock: Option<ProjectLock>,
+    /// Seconds, after which all components know the change of the lock. A job has to wait this
+    /// time after locking, before it reads the project.
+    #[serde(default)]
+    pub effective_after: u64,
 }

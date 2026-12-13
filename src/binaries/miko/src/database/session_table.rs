@@ -270,6 +270,27 @@ pub fn revoke_sessions_of_project(
         .execute(conn)
 }
 
+/// Lists the IDs of all ended sessions, whose maximal lifetime has not passed yet. The access
+/// tokens of older sessions are expired anyway.
+///
+/// # Returns
+///
+/// The sorted IDs of the sessions, or DbError::InternalError if there was an internal error.
+pub fn list_revoked_sessions() -> Result<Vec<String>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::sessions::dsl::*;
+    sessions
+        .filter(
+            revoked_at
+                .is_not_null()
+                .and(expires_at.gt(Utc::now().timestamp())),
+        )
+        .select(id)
+        .order(id.asc())
+        .load::<String>(&mut *conn)
+        .map_err(map_error)
+}
+
 /// Deletes all sessions, whose maximal lifetime has passed. Their access-tokens are expired, so
 /// they are not needed anymore, also when they were revoked.
 ///
