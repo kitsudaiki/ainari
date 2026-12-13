@@ -15,6 +15,7 @@
 pub mod change_passphrase_admin_v1_0;
 pub mod change_passphrase_v1_0;
 pub mod create_token_v1_0;
+pub mod get_token_keys_v1_0;
 pub mod renew_token_for_project_admin_v1_0;
 pub mod renew_token_v1_0;
 pub mod validate_token_v1_0;

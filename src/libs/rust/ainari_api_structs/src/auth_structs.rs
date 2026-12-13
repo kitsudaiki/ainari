@@ -70,6 +70,58 @@ pub struct UserTokenValidateResp {
     pub project_locked: bool,
 }
 
+/// Algorithm, with which miko signs the tokens. Only asymmetric algorithms are supported, so the
+/// components can verify the tokens without being able to create them.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Hash, JsonSchema, Default)]
+pub enum TokenAlgorithm {
+    /// ECDSA with P-384 and SHA-384
+    #[default]
+    ES384,
+    /// EdDSA with Ed25519
+    EdDSA,
+    /// RSASSA-PKCS1-v1_5 with SHA-512, only with keys of at least 4096 bits
+    RS512,
+}
+
+/// Public key, with which the tokens of miko can be verified, as JSON Web Key (RFC 7517). The
+/// key-specific fields depend on `kty`: `crv`, `x` and `y` for `EC` and `n` and `e` for `RSA`
+/// (RFC 7518), `crv` and `x` for `OKP` (RFC 8037).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema, ApiComponent)]
+pub struct Jwk {
+    /// Key type, `EC`, `OKP` or `RSA`
+    pub kty: String,
+    /// Curve of an `EC` or `OKP` key, `P-384` or `Ed25519`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crv: Option<String>,
+    /// x-coordinate (`EC`) or public key (`OKP`), base64url-encoded without padding
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<String>,
+    /// y-coordinate of an `EC` key, base64url-encoded without padding
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<String>,
+    /// Modulus of an `RSA` key, base64url-encoded without padding
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n: Option<String>,
+    /// Exponent of an `RSA` key, base64url-encoded without padding
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e: Option<String>,
+    /// ID of the key, which is the RFC 7638 thumbprint of the public key. It is also in the header
+    /// of every token, which was signed with the key.
+    pub kid: String,
+    /// Algorithm of the tokens, which are signed with this key. A token with another algorithm in
+    /// its header is never accepted with this key.
+    pub alg: TokenAlgorithm,
+    /// Usage of the key, always `sig`
+    #[serde(rename = "use")]
+    pub key_use: String,
+}
+
+/// All public keys, with which the tokens of miko can be verified (JWKS).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, JsonSchema, ApiComponent)]
+pub struct JwkSet {
+    pub keys: Vec<Jwk>,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct PassphraseChangeReq {
     #[validate(length(min = 8, max = 4096))]

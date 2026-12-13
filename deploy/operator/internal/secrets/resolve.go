@@ -65,7 +65,7 @@ func requiredSecrets(spec *ainariv1alpha1.AinariSpec) []generatedSecret {
 		singleKey(InternalAPIKey, generatePassword, nil),
 		singleKey(OnsenRegistrationKey, generatePassword, nil),
 		singleKey(SakuraRegistrationKey, generatePassword, nil),
-		singleKey(MikoTokenKey, generatePassword, nil),
+		singleKey(MikoTokenSigningKey, generateES384PEM, validateES384PEM),
 		singleKey(MikoAdminPassphrase, generatePassword, nil),
 	}
 

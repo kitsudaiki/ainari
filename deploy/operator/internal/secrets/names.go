@@ -36,8 +36,8 @@ var (
 	// Ed25519 private key as base64-encoded 32 byte seed, with which hanami signs the
 	// membership-grants of the MLS-groups
 	MLSGrantSigningKey = Ref{Secret: "mls-grant-signing-key", Key: "mls_grant_signing_key"}
-	// key, with which miko signs its tokens
-	MikoTokenKey = Ref{Secret: "token-key", Key: "token-key"}
+	// ECDSA P-384 private key as PKCS#8 PEM, with which miko signs its tokens (ES384)
+	MikoTokenSigningKey = Ref{Secret: "token-signing-key", Key: "token_signing_key.pem"}
 	// passphrase of the admin, which miko creates at its first start
 	MikoAdminPassphrase = Ref{Secret: "miko-admin", Key: "passphrase"}
 	// base64-encoded 32 byte key, with which omamori encrypts the stored secrets

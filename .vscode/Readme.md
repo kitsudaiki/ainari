@@ -33,7 +33,7 @@ in `example_configs/ainari`:
 ```bash
 sudo mkdir -p /etc/ainari && sudo chown $USER: /etc/ainari
 cp example_configs/ainari/{miko,omikuji,omamori,izakaya,hanami,ryokan,sakura,onsen}.toml \
-   example_configs/ainari/token_key /etc/ainari/
+   example_configs/ainari/token_signing_key.pem /etc/ainari/
 ```
 
 Torii reads `example_configs/ainari/torii_single_node.toml` directly from the repository. The

@@ -44,7 +44,9 @@ func (r *renderer) miko() ([]client.Object, error) {
 			envValue("AINARI_ADMIN_NAME", spec.Admin.Name),
 			envSecret("AINARI_ADMIN_PASSPHRASE", secrets.MikoAdminPassphrase),
 		},
-		volumes:      []corev1.Volume{secretVolume("token-key", secrets.MikoTokenKey.Secret)},
-		volumeMounts: []corev1.VolumeMount{fileMount("token-key", "/etc/ainari/token_key", secrets.MikoTokenKey.Key)},
+		volumes: []corev1.Volume{secretVolume("token-signing-key", secrets.MikoTokenSigningKey.Secret)},
+		volumeMounts: []corev1.VolumeMount{
+			fileMount("token-signing-key", "/etc/ainari/token_signing_key.pem", secrets.MikoTokenSigningKey.Key),
+		},
 	})
 }

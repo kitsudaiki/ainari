@@ -4,7 +4,7 @@ database_type = "mysql"
 skip_tls_verification = true
 
 [auth]
-token_key_path = "/etc/ainari/token_key"
+signing_key_path = "/etc/ainari/token_signing_key.pem"
 token_expire_time = {{ .Spec.Miko.Token.ExpireTime }}
 
 {{ api "miko" }}

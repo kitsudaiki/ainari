@@ -1,19 +1,40 @@
-# Token-Key
+# Token-Signing-Key
 
-The token-key is a plain file, whose whole content is used by [Miko](miko_config.md) as secret key
-to sign and verify the tokens of the users. Its path is configured with `auth.token_key_path` in
-the config of Miko, by default `/etc/ainari/token_key`. If the file can not be read, Miko exits.
+[Miko](miko_config.md) signs the tokens of the users with a private key in PKCS#8 PEM format.
 
-All tokens become invalid, when the content of the file is changed.
+- Path: `auth.signing_key_path` in the config of Miko, e.g. `/etc/ainari/token_signing_key.pem`.
+  If the file can not be read, Miko exits.
+- Algorithm: `auth.signing_algorithm`, the key has to match it:
+
+    | Algorithm         | Key                          |
+    | ----------------- | ---------------------------- |
+    | `ES384` (default) | ECDSA with curve P-384       |
+    | `EdDSA`           | Ed25519                      |
+    | `RS512`           | RSA with at least 4096 bits  |
+
+- Every token has the `kid` of the key in its header (RFC 7638 thumbprint of the public key).
+- The public keys are published without authentication at `GET /v1alpha/token/keys` (JWKS).
+- Additional public keys (PEM) in `auth.verification_keys` are published and accepted, but not
+  used for signing, e.g. the old key while switching the key or the algorithm.
+- All tokens become invalid, when the key is replaced and the old public key is not in
+  `auth.verification_keys`.
 
 !!! warning
 
-    The key of the example is public and only meant for local testing. Always use a long random
-    key for a deployment, for example created with
+    The key of the example is public and only meant for local testing. Always create a new key for
+    a deployment, for example with
 
     ```bash
-    openssl rand -base64 64 | tr -d '\n' > /etc/ainari/token_key
+    # ES384
+    openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-384 -out /etc/ainari/token_signing_key.pem
+    # EdDSA
+    openssl genpkey -algorithm ed25519 -out /etc/ainari/token_signing_key.pem
+    # RS512
+    openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out /etc/ainari/token_signing_key.pem
     ```
+
+    The public key for `auth.verification_keys` is created with
+    `openssl pkey -in token_signing_key.pem -pubout -out token_verification_key.pem`.
 
 ## Example
 
@@ -22,5 +43,5 @@ All tokens become invalid, when the content of the file is changed.
     example file can be found in the repository under `example_configs/ainari/`
 
 ```text
---8<-- "example_configs/ainari/token_key"
+--8<-- "example_configs/ainari/token_signing_key.pem"
 ```

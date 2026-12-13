@@ -135,7 +135,7 @@ func TestRenderDefaultStack(t *testing.T) {
 	// rendered, otherwise they would be overwritten with every reconciliation
 	for _, ref := range []secrets.Ref{
 		secrets.InternalAPIKey, secrets.OnsenRegistrationKey, secrets.SakuraRegistrationKey,
-		secrets.MLSGrantSigningKey, secrets.MikoTokenKey, secrets.MikoAdminPassphrase,
+		secrets.MLSGrantSigningKey, secrets.MikoTokenSigningKey, secrets.MikoAdminPassphrase,
 		secrets.OmamoriEncryptionKey, secrets.MySQLRootPassword,
 	} {
 		if _, ok := objects["Secret/"+ref.Secret]; ok {

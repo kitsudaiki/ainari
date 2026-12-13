@@ -44,6 +44,7 @@ pub fn v1alpha_routes() -> Scope {
                         .route(post().to(create_token_v1_0::create_token))
                         .route(get().to(validate_token_v1_0::validate_token)),
                 )
+                .service(resource("/keys").route(get().to(get_token_keys_v1_0::get_token_keys)))
                 .service(resource("/project/admin").route(
                     put().to(renew_token_for_project_admin_v1_0::renew_token_for_project_admin),
                 )),

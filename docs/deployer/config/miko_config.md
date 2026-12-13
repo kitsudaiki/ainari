@@ -45,10 +45,25 @@ read from the env-variable `AINARI_MYSQL_PASSWORD`.
 
 ### `auth` Configuration
 
-| Parameter           | Type    | Default    | Description                                                                                      |
-| ------------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------ |
-| `token_key_path`    | string  | _required_ | Path to the file containing the key, which signs the tokens. See [Token-Key](token_key.md).      |
-| `token_expire_time` | integer | _required_ | Token expiration time in seconds.                                                                |
+| Parameter            | Type            | Default    | Description                                                                                                  |
+| -------------------- | --------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `signing_key_path`   | string          | _required_ | Path to the private key (PKCS#8 PEM), which signs the tokens. See [Token-Signing-Key](token_signing_key.md). |
+| `signing_algorithm`  | string          | `ES384`    | Algorithm of the tokens: `ES384`, `EdDSA` or `RS512`. Has to match the signing-key.                          |
+| `verification_keys`  | list of tables  | `[]`       | Additional public keys, which are only used to verify tokens. See below.                                     |
+| `token_expire_time`  | integer         | _required_ | Token expiration time in seconds.                                                                            |
+
+Each entry of `verification_keys` has the parameters:
+
+| Parameter   | Type   | Default    | Description                                                 |
+| ----------- | ------ | ---------- | ----------------------------------------------------------- |
+| `path`      | string | _required_ | Path to the public key (PEM).                               |
+| `algorithm` | string | _required_ | Algorithm of the tokens of this key: `ES384`, `EdDSA` or `RS512`. |
+
+```toml
+[[auth.verification_keys]]
+path = "/etc/ainari/old_token_key.pub.pem"
+algorithm = "EdDSA"
+```
 
 ### `endpoints` Configuration
 

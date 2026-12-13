@@ -23,7 +23,7 @@ file_path = "/etc/ainari/miko_db"
 #database = "miko"
 
 [auth]
-token_key_path = "/etc/ainari/token_key"
+signing_key_path = "/etc/ainari/token_signing_key.pem"
 token_expire_time = 3600
 
 [endpoints.hanami]

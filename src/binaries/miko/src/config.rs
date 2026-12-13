@@ -18,6 +18,7 @@ use std::env;
 use std::fs;
 use std::process;
 
+use ainari_api_structs::auth_structs::TokenAlgorithm;
 use ainari_common::config as ainari_config;
 use ainari_common::secret::Secret;
 
@@ -48,8 +49,24 @@ pub struct Config {
 
 #[derive(Debug, Deserialize)]
 pub struct Auth {
-    pub token_key_path: String,
+    /// Path to the private key (PKCS#8 PEM), with which the tokens are signed
+    pub signing_key_path: String,
+    /// Algorithm of the tokens, which has to match the type of the signing-key
+    #[serde(default)]
+    pub signing_algorithm: TokenAlgorithm,
+    /// Additional public keys, which are only used to verify tokens
+    #[serde(default)]
+    pub verification_keys: Vec<VerificationKey>,
     pub token_expire_time: u64,
+}
+
+/// Public key, which is accepted for the verification of tokens, but not used for signing.
+#[derive(Debug, Deserialize)]
+pub struct VerificationKey {
+    /// Path to the public key (PEM)
+    pub path: String,
+    /// Algorithm of the tokens, which are verified with this key
+    pub algorithm: TokenAlgorithm,
 }
 
 // Global singleton config
