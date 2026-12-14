@@ -15,9 +15,13 @@
 package secrets
 
 import (
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
+	"encoding/pem"
 	"fmt"
 )
 
@@ -64,4 +68,28 @@ func ed25519PublicKey(seed string) (string, error) {
 	}
 	public := ed25519.NewKeyFromSeed(decoded).Public().(ed25519.PublicKey)
 	return base64.StdEncoding.EncodeToString(public), nil
+}
+
+// generateES384PEM returns a new ECDSA P-384 private key as PKCS#8 PEM.
+func generateES384PEM() string {
+	// never fails with crypto/rand as source
+	private, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(private)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+}
+
+// validateES384PEM checks, if a value is an ECDSA P-384 private key as PKCS#8 PEM.
+func validateES384PEM(value string) error {
+	block, _ := pem.Decode([]byte(value))
+	if block == nil || block.Type != "PRIVATE KEY" {
+		return fmt.Errorf("not a PEM-encoded private key")
+	}
+	key, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return fmt.Errorf("not a valid PKCS#8 private key")
+	}
+	if ecKey, ok := key.(*ecdsa.PrivateKey); !ok || ecKey.Curve != elliptic.P384() {
+		return fmt.Errorf("not an ECDSA P-384 private key")
+	}
+	return nil
 }

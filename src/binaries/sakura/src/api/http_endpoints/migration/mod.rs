@@ -52,7 +52,7 @@ use ainari_api_structs::user_context::UserContext;
 /// # Returns
 /// * `Ok(TaskResp)` with the new task on success
 /// * `Err(ErrorResponse)` if the task could not be created
-fn add_migration_task(
+async fn add_migration_task(
     virtual_machine_uuid: &Uuid,
     task_type: TaskType,
     description: String,
@@ -66,9 +66,11 @@ fn add_migration_task(
         resource_type: TaskResourceType::VirtualMachine,
         description,
         info: variant,
+        session: crate::core::processing::task_session::TaskSession::default(),
         meta: TaskMeta::new(),
     };
     super::task::add_task(task, &task_type, context)
+        .await
         .inspect_err(|e| log::error!("Creating a {task_type} failed with error: {e}"))?;
 
     let task_data = task_table::get_task(&task_uuid, context)

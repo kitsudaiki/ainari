@@ -34,6 +34,7 @@ use ainari_files::file_info::{FileInfo, get_disk_image_info};
 
 use super::{snapshot_temp_directory, vm_socket_path};
 use crate::config;
+use crate::core::processing::task_session::TaskSession;
 use crate::database::virtual_machine_table;
 
 /// Saves the root-disk of a cloud-hypervisor virtual_machine as encrypted file.
@@ -56,6 +57,7 @@ use crate::database::virtual_machine_table;
 /// * `temp_name` - Unique name of the temp-directory, like the UUID of the new snapshot
 /// * `secret_uuid` - Unique identifier of the secret, which is used to encrypt the root-disk
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 /// * `upload` - Stores the encrypted file, gets its local path and the type and size of the
 ///   unencrypted file
 ///
@@ -67,6 +69,7 @@ pub async fn save_ch_virtual_machine<F>(
     temp_name: &Uuid,
     secret_uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
     upload: F,
 ) -> Result<(), AinariError>
 where
@@ -82,7 +85,7 @@ where
         get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
     let secret = get_secret_payload(
         &endpoints.omamori,
-        &context.token,
+        &session.token(context).await?,
         secret_uuid,
         config::CONFIG.skip_tls_verification,
     )
@@ -125,6 +128,7 @@ where
 /// * `image_uuid` - Unique identifier of the image, which was registered in ryokan as snapshot
 /// * `secret_uuid` - Unique identifier of the secret, which is used to encrypt the snapshot
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the snapshot was uploaded
@@ -134,6 +138,7 @@ pub async fn save_snapshot_image(
     image_uuid: &Uuid,
     secret_uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let endpoints =
         get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
@@ -141,7 +146,7 @@ pub async fn save_snapshot_image(
     // get storage-location of the image, which was prepared by ryokan
     let image_resp = get_image(
         &endpoints.ryokan,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         image_uuid,
         config::CONFIG.skip_tls_verification,
@@ -154,10 +159,11 @@ pub async fn save_snapshot_image(
         image_uuid,
         secret_uuid,
         context,
+        session,
         async |local_path: &str, file_info: &FileInfo| {
             update_image_status(
                 &endpoints.ryokan,
-                &context.token,
+                &session.token(context).await?,
                 &config::INTERNAL_API_KEY,
                 image_uuid,
                 ImageStatus::Uploading,
@@ -168,7 +174,7 @@ pub async fn save_snapshot_image(
 
             storage::upload_file(
                 &image_resp.onsen_address,
-                &context.token,
+                &session.token(context).await?,
                 &config::INTERNAL_API_KEY,
                 &image_resp.file_path,
                 local_path,
@@ -182,7 +188,7 @@ pub async fn save_snapshot_image(
             // only now the snapshot is complete and can be restored
             update_image_status(
                 &endpoints.ryokan,
-                &context.token,
+                &session.token(context).await?,
                 &config::INTERNAL_API_KEY,
                 image_uuid,
                 ImageStatus::Ready,
@@ -210,6 +216,7 @@ pub async fn save_snapshot_image(
 /// * `backup_uuid` - Unique identifier of the backup, which gets the disk
 /// * `secret_uuid` - Unique identifier of the secret, which is used to encrypt the disk
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the disk was uploaded into the backup
@@ -219,13 +226,14 @@ pub async fn save_backup_disk(
     backup_uuid: &Uuid,
     secret_uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let endpoints =
         get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
 
     let target = prepare_backup_disk(
         &endpoints.ryokan,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         backup_uuid,
         uuid,
@@ -242,10 +250,11 @@ pub async fn save_backup_disk(
         &Uuid::new_v4(),
         secret_uuid,
         context,
+        session,
         async |local_path: &str, _: &FileInfo| {
             storage::upload_file(
                 &target.onsen_address,
-                &context.token,
+                &session.token(context).await?,
                 &config::INTERNAL_API_KEY,
                 &target.file_path,
                 local_path,

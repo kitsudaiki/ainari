@@ -55,7 +55,7 @@ pub async fn load_metadata(
     {
         let content = backup_clients::read_backup_file(
             &services.endpoints.ryokan,
-            &services.token,
+            &services.token().await?,
             services.key(),
             backup_uuid,
             &file.path,
@@ -125,7 +125,7 @@ pub async fn verify_files(
     {
         let info = backup_clients::get_backup_file_info(
             &services.endpoints.ryokan,
-            &services.token,
+            &services.token().await?,
             services.key(),
             backup_uuid,
             &file.path,

@@ -60,7 +60,7 @@ nav = [
       "deployer/config/omikuji_config.md",
       "deployer/config/onsen_config.md",
       "deployer/config/dashboard_config.md",
-      "deployer/config/token_key.md",
+      "deployer/config/token_signing_key.md",
     ] },
     { "Database" = [
       "deployer/database/sakura_db.md",

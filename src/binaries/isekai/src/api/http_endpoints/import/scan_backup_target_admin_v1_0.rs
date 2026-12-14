@@ -50,7 +50,7 @@ pub async fn scan_backup_target_admin(
         .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
     let scan = scan_backup_target(
         &services.endpoints.ryokan,
-        &services.token,
+        &context.token,
         services.key(),
         &query.onsen_host_uuid,
         services.insecure(),

@@ -16,7 +16,7 @@ internal_port = 10419
 file_path = "/etc/ainari/torii_db"
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [proxy]
 # Every proxy is reachable as https://<vm-uuid>.<domain>:<port>. All proxies share this port,

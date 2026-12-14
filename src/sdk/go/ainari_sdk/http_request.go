@@ -75,27 +75,35 @@ func (r *RequestError) Error() string {
 // SendPost sends a POST request to the specified path with the given JSON body.
 // It uses the provided AccessContext for authentication and TLS configuration.
 func SendPost(context AccessContext, address, path string, jsonBody map[string]interface{}) (map[string]interface{}, error) {
-	return sendGenericRequest(address, context.token, "POST", path, &jsonBody, context.skipTlsVerification)
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return sendGenericRequest(address, token, "POST", path, &jsonBody, context.skipTlsVerification)
+	})
 }
 
 // SendPut sends a PUT request to the specified path with the given JSON body.
 // It uses the provided AccessContext for authentication and TLS configuration.
 func SendPut(context AccessContext, address, path string, jsonBody map[string]interface{}) (map[string]interface{}, error) {
-	return sendGenericRequest(address, context.token, "PUT", path, &jsonBody, context.skipTlsVerification)
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return sendGenericRequest(address, token, "PUT", path, &jsonBody, context.skipTlsVerification)
+	})
 }
 
 // SendGet sends a GET request to the specified path with the given variables.
 // It uses the provided AccessContext for authentication and TLS configuration.
 func SendGet(context AccessContext, address, path string, vars map[string]interface{}) (map[string]interface{}, error) {
 	completePath := path + prepareVars(vars)
-	return sendGenericRequest(address, context.token, "GET", completePath, nil, context.skipTlsVerification)
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return sendGenericRequest(address, token, "GET", completePath, nil, context.skipTlsVerification)
+	})
 }
 
 // SendDelete sends a DELETE request to the specified path with the given variables.
 // It uses the provided AccessContext for authentication and TLS configuration.
 func SendDelete(context AccessContext, address, path string, vars map[string]interface{}) (map[string]interface{}, error) {
 	completePath := path + prepareVars(vars)
-	return sendGenericRequest(address, context.token, "DELETE", completePath, nil, context.skipTlsVerification)
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return sendGenericRequest(address, token, "DELETE", completePath, nil, context.skipTlsVerification)
+	})
 }
 
 // SendDeleteWithBody sends a DELETE request to the specified path with the given JSON body.
@@ -103,7 +111,9 @@ func SendDelete(context AccessContext, address, path string, vars map[string]int
 // addressing it completely by the path.
 // It uses the provided AccessContext for authentication and TLS configuration.
 func SendDeleteWithBody(context AccessContext, address, path string, jsonBody map[string]interface{}) (map[string]interface{}, error) {
-	return sendGenericRequest(address, context.token, "DELETE", path, &jsonBody, context.skipTlsVerification)
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return sendGenericRequest(address, token, "DELETE", path, &jsonBody, context.skipTlsVerification)
+	})
 }
 
 // prepareVars constructs a query string from the given map of variables.
@@ -137,6 +147,8 @@ func sendAuthRequest(address, path string, body string, skipTlsVerification bool
 	if err != nil {
 		return outputMap, err
 	}
+	// the body is form-encoded, like for OAuth2
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	// run request
 	resp, err := httpClient(skipTlsVerification).Do(req)
@@ -249,6 +261,14 @@ func (r *progressReader) Read(p []byte) (int, error) {
 // The file is streamed from disk, instead of loading it into memory. If progress is not nil, it
 // is called while the request-body is sent.
 func UploadFile(context AccessContext, path string, fields map[string]string, filePath string, progress UploadProgressFunc) (map[string]interface{}, error) {
+	// the file is opened again for a repeated request, so it is sent completely again
+	return withToken(context, func(token string) (map[string]interface{}, error) {
+		return uploadFileWithToken(context, token, path, fields, filePath, progress)
+	})
+}
+
+// uploadFileWithToken sends the request of UploadFile with the given access-token.
+func uploadFileWithToken(context AccessContext, token, path string, fields map[string]string, filePath string, progress UploadProgressFunc) (map[string]interface{}, error) {
 	outputMap := map[string]interface{}{}
 
 	file, err := os.Open(filePath)
@@ -307,7 +327,7 @@ func UploadFile(context AccessContext, path string, fields map[string]string, fi
 	}
 	req.ContentLength = totalSize
 
-	var bearer_token = fmt.Sprintf("Bearer %s", context.token)
+	var bearer_token = fmt.Sprintf("Bearer %s", token)
 	req.Header.Set("Authorization", bearer_token)
 	req.Header.Set("Content-Type", writer.FormDataContentType())
 

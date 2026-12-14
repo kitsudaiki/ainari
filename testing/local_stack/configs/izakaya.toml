@@ -11,7 +11,7 @@ internal_ip = "0.0.0.0"
 internal_port = 10423
 
 [miko]
-address = "http://miko:11417"
+address = "http://miko:10417"
 
 [sqlite]
 file_path = "/etc/ainari/izakaya_db"

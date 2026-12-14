@@ -45,7 +45,8 @@ pub async fn reboot_virtual_machine(
         "Reboot",
         TaskVariant::CloudHypervisorVirtualMachineReboot,
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

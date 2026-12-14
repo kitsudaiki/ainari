@@ -22,6 +22,7 @@ use ainari_clients::image::delete_image;
 use ainari_common::error::AinariError;
 
 use crate::config;
+use crate::core::processing::task_session::TaskSession;
 use crate::core::virtual_machine::cloud_hypervisor::create_ch_virtual_machine::create_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::delete_ch_virtual_machine::delete_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::migration::ensure_not_migrating;
@@ -180,6 +181,22 @@ impl TaskVariant {
         }
     }
 
+    /// Checks, if the task calls other components with the token of its user, so it needs its
+    /// own job-session, which keeps the token valid, while the task waits in the queue or runs.
+    ///
+    /// # Returns
+    ///
+    /// True, if the task needs a job-session.
+    pub fn needs_session(&self) -> bool {
+        matches!(
+            self,
+            TaskVariant::CloudHypervisorVirtualMachineCreate(_)
+                | TaskVariant::CloudHypervisorVirtualMachineSnapshot(_)
+                | TaskVariant::CloudHypervisorVirtualMachineRestore(_)
+                | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
+        )
+    }
+
     /// Returns the context of a task, which must not run, while its virtual_machine is migrated,
     /// because it would start or change the frozen virtual_machine.
     ///
@@ -240,6 +257,8 @@ pub struct Task {
 
     /// The concrete work of the task together with everything it needs for it.
     pub info: TaskVariant,
+    /// Job-session of the task, whose token is used for the calls to the other components
+    pub session: TaskSession,
     /// State of the task while it is processed.
     pub meta: TaskMeta,
 }
@@ -290,6 +309,8 @@ pub async fn process_task(task: &mut Task) -> Result<(), AinariError> {
             let _ = task_table::update_task_state(&task.uuid, &TaskState::Error);
         }
     }
+    // also after a failure, so the session doesn't stay open until its maximal lifetime
+    task.session.end().await;
 
     Ok(())
 }
@@ -316,18 +337,19 @@ impl Task {
             ensure_not_migrating(&self.resouce_uuid, context)?;
         }
 
+        let session = &self.session;
         match &mut self.info {
             TaskVariant::CloudHypervisorVirtualMachineCreate(task_info) => {
-                handle_vm_creation(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_creation(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineDelete(task_info) => {
                 handle_vm_deletion(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
             }
             TaskVariant::CloudHypervisorVirtualMachineSnapshot(task_info) => {
-                handle_vm_snapshot(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_snapshot(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineRestore(task_info) => {
-                handle_vm_restore(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_restore(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineStart(task_info) => {
                 handle_vm_start(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
@@ -350,6 +372,7 @@ impl Task {
                     &task_info.source_address,
                     task_info.boot,
                     &task_info.context,
+                    session,
                 )
                 .await
             }
@@ -376,17 +399,15 @@ impl Task {
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to create
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to create the virtual machine
+/// * `session` - Job-session of the task, which provides a valid token
 async fn handle_vm_creation(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
-    task_info: &mut CloudHypervisorVirtualMachineCreateInfo,
+    task_info: &CloudHypervisorVirtualMachineCreateInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    create_ch_virtual_machine(virtual_machine_uuid, &task_info.context)
+    create_ch_virtual_machine(virtual_machine_uuid, &task_info.context, session)
         .await
         .map(|_| ())
 }
@@ -417,18 +438,16 @@ async fn handle_vm_deletion(
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to save
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to save the root-disk
+/// * `session` - Job-session of the task, which provides a valid token
 async fn handle_vm_snapshot(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
-    task_info: &mut CloudHypervisorVirtualMachineSnapshotInfo,
+    task_info: &CloudHypervisorVirtualMachineSnapshotInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let result = match ensure_not_migrating(virtual_machine_uuid, &task_info.context) {
-        Ok(()) => save_root_disk(virtual_machine_uuid, task_info).await,
+        Ok(()) => save_root_disk(virtual_machine_uuid, task_info, session).await,
         Err(e) => Err(e),
     };
 
@@ -438,7 +457,7 @@ async fn handle_vm_snapshot(
     if result.is_err()
         && let SnapshotKind::Image { image_uuid } = task_info.kind
     {
-        remove_failed_snapshot_image(&image_uuid, &task_info.context).await;
+        remove_failed_snapshot_image(&image_uuid, &task_info.context, session).await;
     }
 
     result
@@ -453,6 +472,7 @@ async fn handle_vm_snapshot(
 ///
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to save
 /// * `task_info` - Information, which is needed to save the root-disk
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 ///
@@ -461,6 +481,7 @@ async fn handle_vm_snapshot(
 async fn save_root_disk(
     virtual_machine_uuid: &Uuid,
     task_info: &CloudHypervisorVirtualMachineSnapshotInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let context = &task_info.context;
     let restart = task_info.stop_vm && is_running(virtual_machine_uuid, context)?;
@@ -475,6 +496,7 @@ async fn save_root_disk(
                 &image_uuid,
                 &task_info.secret_uuid,
                 context,
+                session,
             )
             .await
         }
@@ -484,6 +506,7 @@ async fn save_root_disk(
                 &backup_uuid,
                 &task_info.secret_uuid,
                 context,
+                session,
             )
             .await
         }
@@ -517,13 +540,18 @@ fn is_running(virtual_machine_uuid: &Uuid, context: &UserContext) -> Result<bool
 ///
 /// * `image_uuid` - Unique identifier of the image, which was registered for the snapshot
 /// * `context` - User context containing authentication information
-async fn remove_failed_snapshot_image(image_uuid: &Uuid, context: &UserContext) {
+/// * `session` - Job-session of the task, which provides a valid token
+async fn remove_failed_snapshot_image(
+    image_uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) {
     let result = async {
         let endpoints =
             get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
         delete_image(
             &endpoints.ryokan,
-            &context.token,
+            &session.token(context).await?,
             &config::INTERNAL_API_KEY,
             image_uuid,
             config::CONFIG.skip_tls_verification,
@@ -543,20 +571,19 @@ async fn remove_failed_snapshot_image(image_uuid: &Uuid, context: &UserContext) 
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to reset
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to restore the snapshot
+/// * `session` - Job-session of the task, which provides a valid token
 async fn handle_vm_restore(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
-    task_info: &mut CloudHypervisorVirtualMachineRestoreInfo,
+    task_info: &CloudHypervisorVirtualMachineRestoreInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     restore_ch_virtual_machine(
         virtual_machine_uuid,
         &task_info.image_uuid,
         &task_info.context,
+        session,
     )
     .await
 }
@@ -632,4 +659,76 @@ fn remove_dir_all(target_dir_path: &String) {
     let _ = std::fs::remove_dir_all(target_dir_path).map_err(|e| {
         log::error!("Failed to delete temp-dir {target_dir_path} from disk with error {e}.");
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn context() -> UserContext {
+        UserContext {
+            token: String::new(),
+            user_id: "user".to_string(),
+            project_id: "project".to_string(),
+            is_admin: false.to_string(),
+            project_role: "member".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_needs_session() {
+        let vm_uuid = Uuid::new_v4();
+        let description = String::new();
+
+        // tasks, which call other components with the token, get a job-session
+        let create = TaskVariant::CloudHypervisorVirtualMachineCreate(
+            CloudHypervisorVirtualMachineCreateInfo {
+                vm_uuid,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        let snapshot = TaskVariant::CloudHypervisorVirtualMachineSnapshot(
+            CloudHypervisorVirtualMachineSnapshotInfo {
+                vm_uuid,
+                kind: SnapshotKind::BackupDisk {
+                    backup_uuid: Uuid::new_v4(),
+                },
+                secret_uuid: Uuid::new_v4(),
+                stop_vm: false,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        let import = TaskVariant::CloudHypervisorVirtualMachineMigrationImport(
+            CloudHypervisorVirtualMachineMigrationImportInfo {
+                vm_uuid,
+                source_address: String::new(),
+                boot: false,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        assert!(create.needs_session());
+        assert!(snapshot.needs_session());
+        assert!(import.needs_session());
+
+        // tasks, which only act locally, don't
+        let start = TaskVariant::CloudHypervisorVirtualMachineStart(
+            CloudHypervisorVirtualMachinePowerInfo {
+                vm_uuid,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        let delete = TaskVariant::CloudHypervisorVirtualMachineDelete(
+            CloudHypervisorVirtualMachineDeleteInfo {
+                vm_uuid,
+                description,
+                context: context(),
+            },
+        );
+        assert!(!start.needs_session());
+        assert!(!delete.needs_session());
+    }
 }

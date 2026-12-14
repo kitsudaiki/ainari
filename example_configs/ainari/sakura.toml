@@ -19,7 +19,7 @@ internal_port = 10420
 file_path = "/etc/ainari/sakura_db"
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [processing]
 # 0 means there is no limitation

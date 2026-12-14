@@ -18,6 +18,7 @@ use std::env;
 use std::fs;
 use std::process;
 
+use ainari_api_structs::auth_structs::TokenAlgorithm;
 use ainari_common::config as ainari_config;
 use ainari_common::secret::Secret;
 
@@ -48,8 +49,48 @@ pub struct Config {
 
 #[derive(Debug, Deserialize)]
 pub struct Auth {
-    pub token_key_path: String,
-    pub token_expire_time: u64,
+    /// Path to the private key (PKCS#8 PEM), with which the tokens are signed
+    pub signing_key_path: String,
+    /// Algorithm of the tokens, which has to match the type of the signing-key
+    #[serde(default)]
+    pub signing_algorithm: TokenAlgorithm,
+    /// Additional public keys, which are only used to verify tokens
+    #[serde(default)]
+    pub verification_keys: Vec<VerificationKey>,
+    /// Lifetime of the access-tokens in seconds
+    #[serde(default = "default_access_token_expire_time")]
+    pub access_token_expire_time: u64,
+    /// Maximal lifetime of a user-session in seconds, after which a new login is required
+    #[serde(default = "default_max_session_lifetime")]
+    pub max_session_lifetime: u64,
+    /// Maximal lifetime of a job-session in seconds, after which the job can't refresh its tokens
+    /// anymore
+    #[serde(default = "default_max_session_lifetime")]
+    pub max_job_session_lifetime: u64,
+    /// Seconds between two requests of the revocation-state by the other components
+    #[serde(default = "default_revocation_sync_interval")]
+    pub revocation_sync_interval: u64,
+}
+
+fn default_access_token_expire_time() -> u64 {
+    300
+}
+
+fn default_max_session_lifetime() -> u64 {
+    6 * 3600
+}
+
+fn default_revocation_sync_interval() -> u64 {
+    5
+}
+
+/// Public key, which is accepted for the verification of tokens, but not used for signing.
+#[derive(Debug, Deserialize)]
+pub struct VerificationKey {
+    /// Path to the public key (PEM)
+    pub path: String,
+    /// Algorithm of the tokens, which are verified with this key
+    pub algorithm: TokenAlgorithm,
 }
 
 // Global singleton config

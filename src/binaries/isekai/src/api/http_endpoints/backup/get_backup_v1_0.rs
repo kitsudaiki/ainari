@@ -48,7 +48,7 @@ pub async fn get_backup(
     let package = match Services::connect(&context).await {
         Ok(services) => backup_clients::get_backup(
             &services.endpoints.ryokan,
-            &services.token,
+            &context.token,
             services.key(),
             &backup_uuid,
             services.insecure(),

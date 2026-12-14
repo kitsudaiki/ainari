@@ -20,30 +20,28 @@ use actix_web::{
     web,
 };
 
+use std::sync::Arc;
+
 use crate::errors::ErrorResponse;
 use crate::omikuji_logging::{RequestInfo, send_audit_log};
+use crate::token_verifier::{TokenVerifier, VerifiedToken, VerifyError};
 
-use ainari_api_structs::auth_structs::UserTokenValidateResp;
-use ainari_clients::auth::check_token;
 use ainari_common::config::{Api, MikoEndpoint};
-use ainari_common::error::AinariError;
 use ainari_common::functions::split_bearer_token;
 use ainari_common::secret::*;
 
 /// Configuration structure for API validation middleware
 ///
 /// This struct contains all necessary configuration parameters for validating API requests,
-/// including Miko service address, internal IP, API key, and TLS verification settings.
+/// including the verifier of the tokens, internal IP and API key.
 #[derive(Debug, Clone)]
 pub struct ApiValidationConfig {
-    /// Address of the Miko service for token validation
-    pub miko_address: String,
+    /// Verifier of the tokens of Miko
+    pub token_verifier: Arc<TokenVerifier>,
     /// Internal IP address used for request validation
     pub internal_ip: String,
     /// Secret API key for internal requests
     pub internal_api_key: Secret,
-    /// Flag to skip TLS verification when communicating with Miko
-    pub skip_tls_verification: bool,
     /// Port of the internal connection. If set, the internal endpoints are only reachable over
     /// the connection with this port and requests over any other connection are rejected.
     pub internal_endpoints_port: Option<u16>,
@@ -61,14 +59,16 @@ impl ApiValidationConfig {
     ///
     /// # Arguments
     ///
-    /// * `conn` - MikoEndpoint configuration containing the address
+    /// * `conn` - MikoEndpoint configuration containing the address, which has to reach the
+    ///   internal endpoints of Miko
     /// * `api` - Api configuration containing the internal IP
     /// * `internal_api_key` - Secret API key for internal requests
     /// * `skip_tls_verification` - Flag to skip TLS verification
     ///
     /// # Returns
     ///
-    /// Newly created ApiValidationConfig instance
+    /// Newly created ApiValidationConfig instance. The verification of the tokens has to be
+    /// started with `start_token_verifier`.
     pub fn new(
         conn: &MikoEndpoint,
         api: &Api,
@@ -76,14 +76,24 @@ impl ApiValidationConfig {
         skip_tls_verification: bool,
     ) -> Self {
         ApiValidationConfig {
-            miko_address: conn.address.clone(),
+            token_verifier: Arc::new(TokenVerifier::new(
+                &conn.address,
+                internal_api_key,
+                skip_tls_verification,
+            )),
             internal_ip: api.internal_ip.clone(),
             internal_api_key: internal_api_key.clone(),
-            skip_tls_verification,
             internal_endpoints_port: None,
             internal_endpoints_without_token: false,
             ignore_project_lock: false,
         }
+    }
+
+    /// Starts the background-task, which requests the keys and the revocation-state from Miko,
+    /// so the tokens can be verified locally. It has to be called within the runtime of the
+    /// http-server.
+    pub fn start_token_verifier(&self) {
+        self.token_verifier.start();
     }
 
     /// Allows the internal endpoints only over the internal connection.
@@ -229,9 +239,9 @@ pub async fn authorization_middleware(
         check_internal_request(&req, api_validation_config)?;
     }
     if !skip_token_check {
-        let project_locked = check_auth_header(&req, api_validation_config).await?;
+        let verified = check_auth_header(&req, api_validation_config)?;
         if !api_validation_config.ignore_project_lock {
-            check_project_lock(&req, api_validation_config, project_locked)?;
+            check_project_lock(&req, api_validation_config, &verified)?;
         }
     }
     //else {
@@ -286,24 +296,41 @@ fn has_valid_internal_api_key(
 /// every endpoint. Requests with the internal API-key come from the backup or restore itself or
 /// from other components, which act on its behalf, so they are not blocked.
 ///
+/// The lock is part of the revocation-state of Miko. If the state couldn't be synced for a while,
+/// a new lock may be unknown, so all writes of users are rejected with `503` then.
+///
 /// # Arguments
 ///
 /// * `req` - The incoming service request
 /// * `api_validation_config` - Configuration containing the valid internal API key
-/// * `project_locked` - True, if the project of the token of the request is locked
+/// * `verified` - The verified token of the request with the lock of its project
 ///
 /// # Returns
 ///
-/// Ok(()) if the request is allowed, or the error `423 Locked`
+/// Ok(()) if the request is allowed, or the error `423 Locked` or `503 Service Unavailable`
 pub fn check_project_lock(
     req: &ServiceRequest,
     api_validation_config: &ApiValidationConfig,
-    project_locked: bool,
+    verified: &VerifiedToken,
 ) -> Result<(), actix_web::Error> {
-    if project_locked
-        && !is_read_request(req.method())
-        && !has_valid_internal_api_key(req, api_validation_config)
-    {
+    if is_read_request(req.method()) || has_valid_internal_api_key(req, api_validation_config) {
+        return Ok(());
+    }
+
+    if verified.state_outdated {
+        log::warn!(
+            "Rejected '{}'-request against '{}', because the token-state of Miko is outdated",
+            req.method(),
+            req.path()
+        );
+        return Err(ErrorResponse::ServiceUnavailable(
+            "The service can't reach Miko at the moment, so only reading requests are allowed."
+                .to_string(),
+        )
+        .into());
+    }
+
+    if verified.project_locked {
         log::debug!(
             "Rejected '{}'-request against '{}', because the project is locked",
             req.method(),
@@ -387,22 +414,21 @@ pub fn check_internal_request(
 
 /// Validates the authentication token in the Authorization header
 ///
-/// This function extracts the token from the Authorization header, sends it to Miko for validation,
-/// and handles the response. It's used to verify requests to non-internal endpoints.
+/// This function extracts the token from the Authorization header and verifies it locally with
+/// the keys and the revocation-state of Miko.
 ///
 /// # Arguments
 ///
 /// * `req` - The incoming service request to validate
-/// * `api_validation_config` - Configuration containing Miko address and other settings
+/// * `api_validation_config` - Configuration containing the verifier of the tokens
 ///
 /// # Returns
 ///
-/// Ok(true) if the token is valid and its project is locked, Ok(false) if the token is valid and
-/// its project is not locked, or an error if authorization fails
-async fn check_auth_header(
+/// The verified token with the lock of its project, or an error if authorization fails
+fn check_auth_header(
     req: &ServiceRequest,
     api_validation_config: &ApiValidationConfig,
-) -> Result<bool, actix_web::Error> {
+) -> Result<VerifiedToken, actix_web::Error> {
     let uri = req.uri();
 
     log::debug!("Check token for request against {uri}");
@@ -434,49 +460,32 @@ async fn check_auth_header(
         }
     };
 
-    let miko_address = api_validation_config.miko_address.clone();
-    let response = check_token(
-        miko_address,
-        token.to_string(),
-        api_validation_config.skip_tls_verification,
-    )
-    .await;
-
-    match response {
-        Ok(body) => match serde_json::from_str::<UserTokenValidateResp>(&body) {
-            Ok(validation) => Ok(validation.project_locked),
-            Err(e) => {
-                // without the lock-state, the request can't be checked against the lock
-                crate::report_internal_error!(
-                    None,
-                    "Failed to read token-validation of Miko with error: '{e}'"
-                );
-                Err(ErrorResponse::InternalError("Internal Error".to_string()).into())
+    api_validation_config
+        .token_verifier
+        .verify(token)
+        .map_err(|e| match e {
+            VerifyError::Unauthorized(msg) => {
+                log::debug!("{msg}");
+                ErrorResponse::Unauthorized(msg).into()
             }
-        },
-        Err(AinariError::Unauthorized(msg)) => Err(ErrorResponse::Unauthorized(msg).into()),
-        Err(AinariError::InvalidInput(msg)) => Err(ErrorResponse::Unauthorized(msg).into()),
-        // miko doesn't know the user of the token anymore
-        Err(AinariError::NotFound(msg)) => Err(ErrorResponse::Unauthorized(msg).into()),
-        Err(AinariError::Forbidden(msg)) => Err(ErrorResponse::Unauthorized(msg).into()),
-        Err(e @ (AinariError::Conflict(_) | AinariError::InternalError(_))) => {
-            // the token is not validated yet, so the error can not be assigned to its user
-            crate::report_internal_error!(
-                None,
-                "Failed check token against Miko with error: '{e}'"
-            );
-            Err(ErrorResponse::InternalError("Internal Error".to_string()).into())
-        }
-    }
+            VerifyError::Unavailable(msg) => {
+                log::warn!("{msg}");
+                ErrorResponse::ServiceUnavailable(msg).into()
+            }
+        })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{self, FakeMiko};
+    use actix_web::dev::ServerHandle;
     use actix_web::middleware::from_fn;
     use actix_web::{App, HttpResponse, HttpServer};
+    use ainari_api_structs::auth_structs::TokenClaims;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
+    use std::time::Duration;
 
     #[test]
     fn test_is_internal_endpoint() {
@@ -536,16 +545,7 @@ mod tests {
         let public_port = public.local_addr().unwrap().port();
         let internal_port = internal.local_addr().unwrap().port();
 
-        let config = ApiValidationConfig {
-            miko_address: String::new(),
-            internal_ip: "127.0.0.1".to_string(),
-            internal_api_key: Secret::from("key"),
-            skip_tls_verification: false,
-            internal_endpoints_port: None,
-            internal_endpoints_without_token: false,
-            ignore_project_lock: false,
-        }
-        .restrict_internal_endpoints(internal_port);
+        let config = test_config("http://127.0.0.1:1").restrict_internal_endpoints(internal_port);
 
         let server = HttpServer::new(move || {
             App::new()
@@ -590,17 +590,9 @@ mod tests {
         let internal = TcpListener::bind("127.0.0.1:0").unwrap();
         let internal_port = internal.local_addr().unwrap().port();
 
-        let config = ApiValidationConfig {
-            miko_address: String::new(),
-            internal_ip: "127.0.0.1".to_string(),
-            internal_api_key: Secret::from("key"),
-            skip_tls_verification: false,
-            internal_endpoints_port: None,
-            internal_endpoints_without_token: false,
-            ignore_project_lock: false,
-        }
-        .restrict_internal_endpoints(internal_port)
-        .authorize_internal_endpoints_by_api_key();
+        let config = test_config("http://127.0.0.1:1")
+            .restrict_internal_endpoints(internal_port)
+            .authorize_internal_endpoints_by_api_key();
 
         let server = HttpServer::new(move || {
             App::new()
@@ -659,54 +651,39 @@ mod tests {
         assert!(!is_read_request(&Method::PATCH));
     }
 
-    /// Token-validation of a fake miko, which reports the project of the token "locked" as locked.
-    async fn fake_validate_token(req: actix_web::HttpRequest) -> HttpResponse {
-        let token = req
-            .headers()
-            .get("Authorization")
-            .and_then(|value| value.to_str().ok())
-            .and_then(split_bearer_token)
-            .unwrap_or_default();
-        if token != "locked" && token != "unlocked" {
-            return HttpResponse::Unauthorized().finish();
-        }
-        HttpResponse::Ok().json(serde_json::json!({
-            "context": {
-                "user_id": "user",
-                "project_id": "project",
-                "is_admin": "false",
-                "project_role": "member",
-            },
-            "project_locked": token == "locked",
-        }))
+    /// Config of a service, which verifies the tokens with the keys of the given miko.
+    fn test_config(miko_address: &str) -> ApiValidationConfig {
+        let api = Api {
+            public_ip: "127.0.0.1".to_string(),
+            public_port: 0,
+            internal_ip: "127.0.0.1".to_string(),
+            internal_port: 0,
+        };
+        let miko = MikoEndpoint {
+            address: miko_address.to_string(),
+        };
+        ApiValidationConfig::new(&miko, &api, &Secret::from("key"), false)
     }
 
-    #[actix_web::test]
-    async fn test_writes_to_locked_project_are_rejected() {
-        let miko = TcpListener::bind("127.0.0.1:0").unwrap();
-        let miko_port = miko.local_addr().unwrap().port();
-        let miko_server = HttpServer::new(|| {
-            App::new().route("/v1alpha/token", web::get().to(fake_validate_token))
-        })
-        .workers(1)
-        .listen(miko)
-        .unwrap()
-        .run();
-        let miko_handle = miko_server.handle();
-        actix_rt::spawn(miko_server);
+    /// Starts a fake miko and a config, whose verifier has synced the keys and the state of it.
+    async fn start_verified_config() -> (FakeMiko, ApiValidationConfig) {
+        let miko = FakeMiko::start("key");
+        let config = test_config(&miko.address);
+        config.start_token_verifier();
+        let token = miko.token("user", "project");
+        for _ in 0..50 {
+            if config.token_verifier.verify(&token).is_ok() {
+                return (miko, config);
+            }
+            actix_rt::time::sleep(Duration::from_millis(100)).await;
+        }
+        panic!("the verifier didn't sync with the fake miko");
+    }
 
+    /// Starts a service with the middleware on a free port, which accepts reads and writes.
+    fn start_service(config: ApiValidationConfig) -> (u16, ServerHandle) {
         let service = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = service.local_addr().unwrap().port();
-        let config = ApiValidationConfig {
-            miko_address: format!("http://127.0.0.1:{miko_port}"),
-            internal_ip: "127.0.0.1".to_string(),
-            internal_api_key: Secret::from("key"),
-            skip_tls_verification: false,
-            internal_endpoints_port: None,
-            internal_endpoints_without_token: false,
-            ignore_project_lock: false,
-        };
-        let ignoring_config = config.clone().ignore_project_lock();
         let server = HttpServer::new(move || {
             App::new()
                 .app_data(web::Data::new(config.clone()))
@@ -721,65 +698,197 @@ mod tests {
         .run();
         let handle = server.handle();
         actix_rt::spawn(server);
+        (port, handle)
+    }
 
-        let ignoring_service = TcpListener::bind("127.0.0.1:0").unwrap();
-        let ignoring_port = ignoring_service.local_addr().unwrap().port();
-        let ignoring_server = HttpServer::new(move || {
-            App::new()
-                .app_data(web::Data::new(ignoring_config.clone()))
-                .wrap(from_fn(authorization_middleware))
-                .route("/v1alpha/vm", web::post().to(HttpResponse::Ok))
-        })
-        .workers(1)
-        .listen(ignoring_service)
-        .unwrap()
-        .run();
-        let ignoring_handle = ignoring_server.handle();
-        actix_rt::spawn(ignoring_server);
-
-        let results = actix_web::rt::task::spawn_blocking(move || {
-            let locked = "Authorization: Bearer locked\r\n";
-            let unlocked = "Authorization: Bearer unlocked\r\n";
-            let with_key = "Authorization: Bearer locked\r\nX-Internal-API-Key: key\r\n";
-            let wrong_key = "Authorization: Bearer locked\r\nX-Internal-API-Key: wrong\r\n";
-            (
-                request_status(port, "GET", "/v1alpha/vm", locked),
-                request_status(port, "POST", "/v1alpha/vm", locked),
-                request_status(port, "DELETE", "/v1alpha/vm", locked),
-                request_status(port, "POST", "/v1alpha/vm", with_key),
-                request_status(port, "POST", "/v1alpha/vm", wrong_key),
-                request_status(port, "POST", "/v1alpha/vm", unlocked),
-                request_status(port, "POST", "/v1alpha/vm", "Authorization: Bearer x\r\n"),
-                request_status(ignoring_port, "POST", "/v1alpha/vm", locked),
-                request_status(
-                    ignoring_port,
-                    "POST",
-                    "/v1alpha/vm",
-                    "Authorization: Bearer x\r\n",
-                ),
-            )
+    /// Sends requests with the given method and token to a service and returns the status-codes.
+    async fn statuses(port: u16, requests: Vec<(&'static str, String)>) -> Vec<u16> {
+        actix_web::rt::task::spawn_blocking(move || {
+            requests
+                .into_iter()
+                .map(|(method, headers)| request_status(port, method, "/v1alpha/vm", &headers))
+                .collect()
         })
         .await
-        .unwrap();
+        .unwrap()
+    }
+
+    fn bearer(token: &str) -> String {
+        format!("Authorization: Bearer {token}\r\n")
+    }
+
+    #[actix_web::test]
+    async fn test_writes_to_locked_project_are_rejected() {
+        let (miko, config) = start_verified_config().await;
+        miko.change_state(|state| state.locked_projects = vec!["locked".to_string()]);
+        // wait for the next sync
+        actix_rt::time::sleep(Duration::from_millis(2500)).await;
+
+        let ignoring_config = config.clone().ignore_project_lock();
+        let (port, handle) = start_service(config);
+        let (ignoring_port, ignoring_handle) = start_service(ignoring_config);
+
+        let locked = bearer(&miko.token("user", "locked"));
+        let unlocked = bearer(&miko.token("user", "unlocked"));
+        let with_key = format!("{locked}X-Internal-API-Key: key\r\n");
+        let wrong_key = format!("{locked}X-Internal-API-Key: wrong\r\n");
+        let invalid = bearer("x");
+        let results = statuses(
+            port,
+            vec![
+                ("GET", locked.clone()),
+                ("POST", locked.clone()),
+                ("DELETE", locked.clone()),
+                ("POST", with_key),
+                ("POST", wrong_key),
+                ("POST", unlocked),
+                ("POST", invalid.clone()),
+            ],
+        )
+        .await;
+        let ignoring_results =
+            statuses(ignoring_port, vec![("POST", locked), ("POST", invalid)]).await;
         handle.stop(true).await;
         ignoring_handle.stop(true).await;
-        miko_handle.stop(true).await;
+        miko.stop().await;
 
         // a locked project can still be read
-        assert_eq!(results.0, 200);
+        assert_eq!(results[0], 200);
         // all other requests of the user are rejected
-        assert_eq!(results.1, 423);
-        assert_eq!(results.2, 423);
+        assert_eq!(results[1], 423);
+        assert_eq!(results[2], 423);
         // requests of other components with the internal API-key are not blocked
-        assert_eq!(results.3, 200);
-        assert_eq!(results.4, 423);
+        assert_eq!(results[3], 200);
+        assert_eq!(results[4], 423);
         // a project, which is not locked, can be changed
-        assert_eq!(results.5, 200);
+        assert_eq!(results[5], 200);
         // an invalid token is still rejected first
-        assert_eq!(results.6, 401);
+        assert_eq!(results[6], 401);
         // a service, which handles the lock itself, gets the writes to a locked project, but
         // still checks the token
-        assert_eq!(results.7, 200);
-        assert_eq!(results.8, 401);
+        assert_eq!(ignoring_results[0], 200);
+        assert_eq!(ignoring_results[1], 401);
+    }
+
+    #[actix_web::test]
+    async fn test_token_verification() {
+        let (miko, config) = start_verified_config().await;
+        let (port, handle) = start_service(config);
+        let claims = miko.claims("user", "project");
+
+        // tokens, which are rejected by their signature or claims
+        let expired = TokenClaims {
+            exp: testing::now() - 120,
+            ..claims.clone()
+        };
+        let other_issuer = TokenClaims {
+            iss: "other".to_string(),
+            ..claims.clone()
+        };
+        let results = statuses(
+            port,
+            vec![
+                ("GET", bearer(&miko.sign(&claims))),
+                ("GET", bearer(&miko.sign_with_other_key(&claims))),
+                ("GET", bearer(&miko.sign(&expired))),
+                ("GET", bearer(&miko.sign(&other_issuer))),
+                ("GET", String::new()),
+            ],
+        )
+        .await;
+        assert_eq!(results, [200, 401, 401, 401, 401]);
+
+        // revocations are applied with the next sync
+        let deleted_at = testing::now() as i64;
+        let before_deletion = (deleted_at - 10) as u64;
+        let revoked = TokenClaims {
+            sid: "revoked-session".to_string(),
+            ..claims.clone()
+        };
+        let accepted_before = statuses(port, vec![("GET", bearer(&miko.sign(&revoked)))]).await;
+        assert_eq!(accepted_before, [200]);
+        miko.change_state(|state| {
+            state.revoked_sessions = vec!["revoked-session".to_string()];
+            state.token_versions.insert("user".to_string(), 2);
+            state
+                .deleted_users
+                .insert("deleted-user".to_string(), deleted_at);
+            state
+                .deleted_projects
+                .insert("deleted-project".to_string(), deleted_at);
+        });
+        actix_rt::time::sleep(Duration::from_millis(2500)).await;
+
+        let version = |tv| TokenClaims {
+            tv,
+            ..claims.clone()
+        };
+        let created = |user: &str, project: &str, iat| TokenClaims {
+            iat,
+            tv: 2,
+            ..miko.claims(user, project)
+        };
+        let results = statuses(
+            port,
+            vec![
+                // ended session
+                ("GET", bearer(&miko.sign(&TokenClaims { tv: 2, ..revoked }))),
+                // older, current and newer token version
+                ("GET", bearer(&miko.sign(&version(1)))),
+                ("GET", bearer(&miko.sign(&version(2)))),
+                ("GET", bearer(&miko.sign(&version(3)))),
+                // deleted user and project, which are only rejected for older tokens
+                (
+                    "GET",
+                    bearer(&miko.sign(&created("deleted-user", "project", before_deletion))),
+                ),
+                (
+                    "GET",
+                    bearer(&miko.sign(&created("deleted-user", "project", testing::now() + 1))),
+                ),
+                (
+                    "GET",
+                    bearer(&miko.sign(&created("user", "deleted-project", before_deletion))),
+                ),
+                (
+                    "GET",
+                    bearer(&miko.sign(&created("user", "deleted-project", testing::now() + 1))),
+                ),
+            ],
+        )
+        .await;
+        assert_eq!(results, [401, 401, 200, 200, 401, 200, 401, 200]);
+
+        // without miko, the tokens are still accepted for reads, and for writes, until the state
+        // is outdated after 3 sync-intervals
+        miko.stop().await;
+        let valid = bearer(&miko.sign(&version(2)));
+        let with_key = format!("{valid}X-Internal-API-Key: key\r\n");
+        let results = statuses(port, vec![("GET", valid.clone()), ("POST", valid.clone())]).await;
+        assert_eq!(results, [200, 200]);
+        actix_rt::time::sleep(Duration::from_millis(4000)).await;
+        let results = statuses(
+            port,
+            vec![("GET", valid.clone()), ("POST", valid), ("POST", with_key)],
+        )
+        .await;
+        assert_eq!(results, [200, 503, 200]);
+
+        handle.stop(true).await;
+    }
+
+    #[actix_web::test]
+    async fn test_no_keys_without_miko() {
+        // the verifier can't reach miko, so it has no keys and can't verify any token
+        let miko = FakeMiko::start("key");
+        let token = miko.token("user", "project");
+        let config = test_config("http://127.0.0.1:1");
+        config.start_token_verifier();
+        let (port, handle) = start_service(config);
+
+        let results = statuses(port, vec![("GET", bearer(&token))]).await;
+        handle.stop(true).await;
+        miko.stop().await;
+        assert_eq!(results, [503]);
     }
 }

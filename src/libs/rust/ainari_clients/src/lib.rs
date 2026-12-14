@@ -35,6 +35,7 @@ pub mod route;
 pub mod secret;
 pub mod storage;
 pub mod task;
+pub mod token_session;
 pub mod virtual_machine;
 pub mod virtual_machine_migration;
 
@@ -58,6 +59,21 @@ use ainari_common::error::AinariError;
 ///
 /// A configured `awc::Client` virtual_machine.
 pub fn prepare_client(address: &str, insecure: bool) -> Client {
+    prepare_client_with_timeout(address, insecure, Duration::from_secs(60))
+}
+
+/// Prepares an HTTP client like `prepare_client`, but with another timeout for the requests.
+///
+/// # Arguments
+///
+/// * `address` - The address, which is requested with the client.
+/// * `insecure` - A boolean indicating whether to skip the verification of the certificate.
+/// * `timeout` - The timeout of each request.
+///
+/// # Returns
+///
+/// The prepared client.
+pub fn prepare_client_with_timeout(address: &str, insecure: bool, timeout: Duration) -> Client {
     let use_ssl = address.starts_with("https://");
 
     if use_ssl {
@@ -71,10 +87,10 @@ pub fn prepare_client(address: &str, insecure: bool) -> Client {
         let connector = Connector::new().openssl(ssl_builder.build());
         Client::builder()
             .connector(connector) // pass connector directly
-            .timeout(Duration::from_secs(60))
+            .timeout(timeout)
             .finish()
     } else {
-        Client::builder().timeout(Duration::from_secs(60)).finish()
+        Client::builder().timeout(timeout).finish()
     }
 }
 

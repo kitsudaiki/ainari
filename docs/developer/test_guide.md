@@ -98,7 +98,7 @@ run was aborted.
 
 | Suite              | Checks                                                                                        |
 | ------------------ | --------------------------------------------------------------------------------------------- |
-| `auth`             | validate/renew token, wrong passphrase, invalid token, endpoints, component-versions, quota   |
+| `auth`             | validate/renew token, refresh with rotation and reuse-detection, project switch, logout, logout everywhere rejected by hanami within `sync_interval` + 2 s, wrong passphrase, invalid token, endpoints, component-versions, quota |
 | `hosts`            | sakura-hosts registered, get/list, reported resources, unknown host → 404, onsen-hosts        |
 | `resources`        | public key upload/get/list plus an invalid key, image upload/get/list/count incl. file type, size and status, network, secrets |
 | `host_isolation`   | isolate an unused sakura-host, normal virtual machine avoids it, isolated virtual machine binds it to the project, change of a host in use rejected, deleting the last virtual machine releases it, unknown host → 404 |
@@ -112,7 +112,7 @@ run was aborted.
 | `power`            | reboot (new boot-id), stop (unreachable), stop twice, other virtual machines unaffected, start, start while running |
 | `snapshots`        | write a marker-file → save snapshot → listed as qcow2 snapshot-image → change the disk → restore → marker is back and the later file is gone; invalid restores rejected |
 | `tasks`            | every task created during the run is `Finished`, has consistent timestamps and shows up in the list |
-| `backups`          | backup-target marked, invalid backups rejected, backup of a virtual machine → `READY`, get/list of backups and jobs, dry-run changes nothing, wrong passphrase and `prune` without `force` rejected, locked project rejects writes with `423` and backups/restores with `409`, restore with `force` → marker is back and the later file is gone, restore into another project → new UUIDs, project-backup locks the project, dry-run with `prune` lists newer resources, scan/import, delete |
+| `backups`          | backup-target marked, invalid backups rejected, backup of a virtual machine → `READY`, get/list of backups and jobs, dry-run changes nothing, wrong passphrase and `prune` without `force` rejected, locked project rejects writes with `423` and backups/restores with `409`, restore with `force` → marker is back and the later file is gone, restore into another project → new UUIDs, project-backup locks the project, dry-run with `prune` lists newer resources, backup continues after a logout everywhere, scan/import, delete |
 | `cleanup`          | deletes everything and checks, that it is gone, including the release of the host-resources  |
 
 Tests, which require two virtual machines, are skipped, if the test runs with only one.
@@ -179,6 +179,8 @@ because the isolation can only be changed on a host without them.
     | `AINARI_SSH_TIMEOUT`               | seconds to wait for the ssh-access (default 300)                     |
     | `AINARI_TASK_TIMEOUT`              | seconds to wait for a task, like a snapshot (default 600)            |
     | `AINARI_DELETE_TIMEOUT`            | seconds to wait for a deletion (default 180)                         |
+    | `AINARI_SYNC_INTERVAL`             | `revocation_sync_interval` of miko (default 5)                       |
+    | `AINARI_PROPAGATION_TIME`          | seconds until all components know a lock or revocation (default 10)  |
 
 - The ubuntu-cloud-image is only downloaded with the first run. A new ssh-key is generated with
     every run.
@@ -372,3 +374,19 @@ example to look closer at a failed one.
     `172.31.0.10` for `torii-public`, `172.31.0.20` for `sakura-0` and `172.31.0.21` for
     `sakura-1`. The captures of step 9 run within the network-namespace of the node:
     `sudo nsenter -t $(docker inspect -f '{{.State.Pid}}' ainari-control-plane) -n tcpdump -ni br-underlay …`.
+
+## Test without miko
+
+The components verify the tokens themselves, so they keep working without miko.
+`testing/local_stack/miko_down_test.py` checks this in the docker-compose setup (`make up local`):
+
+- it stops the container of miko and checks, that hanami still accepts reads with an existing token,
+- that writes are rejected with `503`, as soon as the revocation-state of hanami is outdated
+  (3 times `AINARI_SYNC_INTERVAL`), while reads still work,
+- and that everything works again, after miko was started again.
+
+```bash
+.venv/bin/python testing/local_stack/miko_down_test.py
+```
+
+It never creates anything, because its write is an invalid request.

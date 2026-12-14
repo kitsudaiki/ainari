@@ -15,10 +15,129 @@
 import requests
 import json
 import os
+import time
+from typing import Callable, Optional
 from requests_toolbelt import MultipartEncoder
 
 from . import ainari_exceptions
-from .access_context import AccessContext
+from .access_context import AccessContext, TokenSession
+
+# time in seconds before the expiration of the access-token, in which it is refreshed before the
+# next request
+REFRESH_MARGIN = 30
+
+
+def apply_tokens(context: AccessContext, response: dict):
+    """
+    Takes over the tokens of a response of a login or a refresh into the context.
+
+    Args:
+        context: The AccessContext, whose tokens are replaced.
+        response: The response of the backend with the new tokens.
+    """
+    now = time.time()
+    context.token = response["access_token"]
+    if context.session is not None and response.get("refresh_token"):
+        context.session.refresh_token = response["refresh_token"]
+        context.session.expires_at = now + response.get("expires", 0)
+        context.session.session_expires_at = now + response.get("session_expires", 0)
+
+
+def new_session(response: dict) -> TokenSession:
+    """
+    Creates the session of a login from its response.
+
+    Args:
+        response: The response of the login.
+
+    Returns:
+        TokenSession: The session with the refresh-token and the expiration-times.
+    """
+    now = time.time()
+    return TokenSession(refresh_token=response.get("refresh_token", ""),
+                        expires_at=now + response.get("expires", 0),
+                        session_expires_at=now + response.get("session_expires", 0))
+
+
+def refresh_session(context: AccessContext, project_id: Optional[str] = None) -> dict:
+    """
+    Requests a new access-token and a new refresh-token for the session of the context with the
+    refresh-grant. The lock of the session has to be held by the caller.
+
+    Args:
+        context: The AccessContext, whose tokens are replaced.
+        project_id: Project, to which the session switches. If not set, the session stays in its
+            current project.
+
+    Returns:
+        dict: The response of the backend with the new tokens.
+
+    Raises:
+        ainari_exceptions.UnauthorizedException: If the context has no session or the backend
+            refused the refresh, like at the end of the maximal lifetime of the session.
+    """
+    if context.session is None or not context.session.refresh_token:
+        raise ainari_exceptions.UnauthorizedException(
+            b"The context has no session, a new login is required")
+
+    body = {
+        "token_format": "jwt",
+        "grant_type": "refresh_token",
+        "refresh_token": context.session.refresh_token,
+    }
+    if project_id is not None:
+        body["project_id"] = project_id
+    response = requests.post(f'{context.miko_address}/v1alpha/token', data=body,
+                             verify=context.verify_connection)
+    tokens = json.loads(_handle_response(response))
+    apply_tokens(context, tokens)
+    return tokens
+
+
+def _send(context: AccessContext, send: Callable[[str], requests.Response]) -> requests.Response:
+    """
+    Sends a request with a valid access-token of the context. The token is refreshed before, if
+    it expires within the next 30 seconds. If the request is rejected with 401, like after a change
+    of the role of the user, the token is refreshed and the request is repeated once. If the
+    refresh fails, the response of the request is returned.
+
+    Args:
+        context: The AccessContext with the token and the session.
+        send: Function, which sends the request with the given token.
+
+    Returns:
+        requests.Response: The response of the request.
+    """
+    session = context.session
+    if session is not None and session.refresh_token:
+        with session.lock:
+            if session.expires_at - time.time() < REFRESH_MARGIN:
+                refresh_session(context)
+
+    used_token = context.token
+    response = send(used_token)
+    if response.status_code != 401 or session is None or not session.refresh_token:
+        return response
+
+    try:
+        with session.lock:
+            # another request of the same session can have refreshed the token in the meantime
+            if context.token == used_token:
+                refresh_session(context)
+    except Exception:
+        # without a refreshed token, the request is not repeated, so there is no endless loop
+        return response
+    return send(context.token)
+
+
+def _headers(token: str, content_type: Optional[str] = None) -> dict:
+    """
+    Returns the headers of a request with the given token.
+    """
+    headers = {'Authorization': "Bearer " + token}
+    if content_type is not None:
+        headers['content-type'] = content_type
+    return headers
 
 
 def _handle_response(response) -> str:
@@ -79,10 +198,9 @@ def send_post_request(context: AccessContext,
     """
     body_str = json.dumps(body)
     url = f'{address}{path}'
-    bearer_token = "Bearer " + context.token
-    headers = {'Authorization': bearer_token,
-               'content-type': 'application/json'}
-    response = requests.post(url, data=body_str, headers=headers, verify=context.verify_connection)
+    response = _send(context, lambda token: requests.post(
+        url, data=body_str, headers=_headers(token, 'application/json'),
+        verify=context.verify_connection))
     return json.loads(_handle_response(response))
 
 
@@ -107,9 +225,8 @@ def send_get_request(context: AccessContext,
     else:
         url = f'{address}{path}'
 
-    bearer_token = "Bearer " + context.token
-    headers = {'Authorization': bearer_token}
-    response = requests.get(url, headers=headers, verify=context.verify_connection)
+    response = _send(context, lambda token: requests.get(
+        url, headers=_headers(token), verify=context.verify_connection))
     return json.loads(_handle_response(response))
 
 
@@ -161,10 +278,9 @@ def send_put_request(context: AccessContext,
     """
     body_str = json.dumps(body)
     url = f'{address}{path}'
-    bearer_token = "Bearer " + context.token
-    headers = {'Authorization': bearer_token,
-               'content-type': 'application/json'}
-    response = requests.put(url, data=body_str, headers=headers, verify=context.verify_connection)
+    response = _send(context, lambda token: requests.put(
+        url, data=body_str, headers=_headers(token, 'application/json'),
+        verify=context.verify_connection))
     return json.loads(_handle_response(response))
 
 
@@ -182,9 +298,8 @@ def send_delete_request(context: AccessContext,
         values: The query parameters to append to the URL.
     """
     url = f'{address}{path}?{values}'
-    bearer_token = "Bearer " + context.token
-    headers = {'Authorization': bearer_token}
-    response = requests.delete(url, headers=headers, verify=context.verify_connection)
+    response = _send(context, lambda token: requests.delete(
+        url, headers=_headers(token), verify=context.verify_connection))
     _handle_response(response)
 
 
@@ -207,11 +322,9 @@ def send_delete_request_with_body(context: AccessContext,
     """
     body_str = json.dumps(body)
     url = f'{address}{path}'
-    bearer_token = "Bearer " + context.token
-    headers = {'Authorization': bearer_token,
-               'content-type': 'application/json'}
-    response = requests.delete(url, data=body_str, headers=headers,
-                               verify=context.verify_connection)
+    response = _send(context, lambda token: requests.delete(
+        url, data=body_str, headers=_headers(token, 'application/json'),
+        verify=context.verify_connection))
     return json.loads(_handle_response(response))
 
 
@@ -237,19 +350,17 @@ def upload_file(context: AccessContext,
         requests.exceptions.RequestException: If there is an error during the upload.
     """
     url = f'{address}{path}'
-    bearer_token = "Bearer " + context.token
-
     fields = {key: str(value) for key, value in form_fields.items() if value is not None}
 
-    with open(file_path, 'rb') as f:
-        fields['file'] = (os.path.basename(file_path), f, 'application/octet-stream')
-        encoder = MultipartEncoder(fields=fields)
-        headers = {
-            'Authorization': bearer_token,
-            'Content-Type': encoder.content_type
-        }
-
-        # the file is streamed by the encoder, so it has to stay open until the upload is done
-        response = requests.post(url, data=encoder, headers=headers,
+    def send(token: str) -> requests.Response:
+        # the file is opened again for a repeated request, so it is sent completely again
+        with open(file_path, 'rb') as f:
+            encoder = MultipartEncoder(
+                fields={**fields, 'file': (os.path.basename(file_path), f,
+                                           'application/octet-stream')})
+            # the file is streamed by the encoder, so it has to stay open until the upload is done
+            return requests.post(url, data=encoder,
+                                 headers=_headers(token, encoder.content_type),
                                  verify=context.verify_connection)
-        return json.loads(_handle_response(response))
+
+    return json.loads(_handle_response(_send(context, send)))

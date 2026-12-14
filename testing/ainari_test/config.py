@@ -86,6 +86,14 @@ class Config:
     # a backup copies the root-disks of the virtual machines into the backup-target and a restore
     # copies them back and boots the virtual machines again
     backup_timeout: int = field(default_factory=lambda: _env_int("AINARI_BACKUP_TIMEOUT", 1200))
+    # `revocation_sync_interval` of miko in seconds. A revoked token has to be rejected by all
+    # components within this time and the time of one request.
+    sync_interval: int = field(default_factory=lambda: _env_int("AINARI_SYNC_INTERVAL", 5))
+    # time, after which all components know a change of the revocation-state of miko, like a
+    # new lock, an unlock or a deleted user. It is `effective_after` of miko, 2 x the default
+    # `revocation_sync_interval` of 5 seconds.
+    propagation_time: int = field(
+        default_factory=lambda: _env_int("AINARI_PROPAGATION_TIME", 10))
 
     # passphrase of the backups, which are created by the test
     backup_passphrase: str = field(default_factory=lambda: os.getenv(

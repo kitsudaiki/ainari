@@ -60,7 +60,8 @@ pub async fn remove_migrated_virtual_machine_internal(
         description,
         TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(info),
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

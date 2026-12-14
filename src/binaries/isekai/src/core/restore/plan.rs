@@ -616,7 +616,7 @@ pub async fn load_target_state(
 ) -> Result<TargetState, AinariError> {
     let project = match export_project(
         &services.miko,
-        &services.token,
+        &services.token().await?,
         services.key(),
         project_id,
         services.insecure(),
@@ -633,7 +633,7 @@ pub async fn load_target_state(
 
     let hanami = export_project_networks(
         &services.endpoints.hanami,
-        &services.token,
+        &services.token().await?,
         services.key(),
         project_id,
         services.insecure(),
@@ -641,7 +641,7 @@ pub async fn load_target_state(
     .await?;
     let ryokan = export_project_images(
         &services.endpoints.ryokan,
-        &services.token,
+        &services.token().await?,
         services.key(),
         project_id,
         services.insecure(),
@@ -650,7 +650,7 @@ pub async fn load_target_state(
     // the payloads of the secrets are not required, but are only exported wrapped
     let omamori = export_project_secrets(
         &services.endpoints.omamori,
-        &services.token,
+        &services.token().await?,
         services.key(),
         project_id,
         &keys.wrap_key_base64(),

@@ -18,8 +18,8 @@ internal_port = 10417
 file_path = "/etc/ainari/miko_db"
 
 [auth]
-token_key_path = "/etc/ainari/token_key"
-token_expire_time = 3600
+signing_key_path = "/etc/ainari/token_signing_key.pem"
+access_token_expire_time = 300
 
 [endpoints.hanami]
 public_address = "http://127.0.0.1:11418"

@@ -28,6 +28,7 @@ from ainari_sdk import vm_type
 
 from ainari_test.checks import check_equal, check_in, check_not_in, exists, expect_error
 from ainari_test.framework import Suite
+from ainari_test.waiting import wait_for_rejection
 
 suite = Suite("users", "second user, isolation between users and passphrase-changes")
 
@@ -210,9 +211,11 @@ def delete_user(ctx):
     user.delete_user(ctx.api, user_id)
     ctx.cleanup.discard(user_id)
     expect_error(ainari_exceptions.NotFoundException, user.get_user, ctx.api, user_id)
-    # an already issued token is invalidated immediately and a new login has to fail as well
-    expect_error(ainari_exceptions.UnauthorizedException, network.list_networks,
-                 ctx.state["second_user"])
+    # an already issued token is rejected by the other components with their next sync of the
+    # revocation-state of miko, and a new login has to fail as well
+    wait_for_rejection(ainari_exceptions.UnauthorizedException, ctx.config.propagation_time + 5,
+                       "token of the deleted user", network.list_networks,
+                       ctx.state["second_user"])
     rejected = (ainari_exceptions.UnauthorizedException, ainari_exceptions.NotFoundException)
     expect_error(rejected, login.request_context, ctx.config.miko_address, user_id,
                  ctx.state["second_passphrase"], verify_connection=False)

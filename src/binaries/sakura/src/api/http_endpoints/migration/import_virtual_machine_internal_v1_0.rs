@@ -105,7 +105,8 @@ pub async fn import_virtual_machine_internal(
         task_description,
         TaskVariant::CloudHypervisorVirtualMachineMigrationImport(info),
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

@@ -18,15 +18,19 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
 use rand::RngExt;
+use std::collections::BTreeMap;
 use std::env;
 use std::error::Error;
 use subtle::ConstantTimeEq;
 
+use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::db_handle;
 use crate::database::project_table;
+use crate::database::session_table;
 use crate::database::user_project_mapping_table;
 
 use ainari_api_structs::user_context::UserContext;
+use ainari_common::database::DbConnection;
 use ainari_common::enums;
 use ainari_common::enums::ProjectRole;
 use ainari_common::functions::sha256_hash;
@@ -39,6 +43,7 @@ table! {
         id -> Varchar,
         name -> Varchar,
         is_admin -> Varchar,
+        token_version -> BigInt,
         pw_hash -> Varchar,
         salt -> Varchar,
         created_at -> Varchar,
@@ -59,6 +64,8 @@ pub struct UserEntry {
     pub id: String,
     pub name: String,
     pub is_admin: String,
+    /// Version of the content of the tokens of the user, see `bump_token_versions`
+    pub token_version: i64,
     pub pw_hash: String,
     pub salt: String,
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
@@ -185,6 +192,7 @@ pub fn add_new_user(
         id: user_id.clone(),
         name: user_name.to_owned(),
         is_admin: is_admin.to_string(),
+        token_version: 0,
         pw_hash,
         salt,
         created_at: Utc::now(),
@@ -498,7 +506,17 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::users::dsl::*;
-    match diesel::delete(users.filter(id.eq(user_id))).execute(&mut *conn) {
+    // all sessions of the user, also the ones of its jobs, are ended, and the tombstone rejects
+    // the tokens of the user, also if a user with the same ID is created again
+    let result = conn.transaction(|conn| {
+        let deleted = diesel::delete(users.filter(id.eq(user_id))).execute(conn)?;
+        if deleted > 0 {
+            session_table::revoke_sessions_of_user(conn, user_id, None)?;
+            auth_tombstone_table::add_tombstone(conn, TombstoneKind::User, user_id)?;
+        }
+        Ok::<_, diesel::result::Error>(())
+    });
+    match result {
         Ok(_) => Ok(()),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
         Err(e) => {
@@ -506,6 +524,53 @@ pub fn delete_user(user_id: &String, context: &UserContext) -> Result<(), enums:
             Err(enums::DbError::InternalError)
         }
     }
+}
+
+/// Lists the token versions of all users, whose version is not 0.
+///
+/// # Returns
+///
+/// The versions by the IDs of the users, or DbError::InternalError if there was an internal
+/// error.
+pub fn list_token_versions() -> Result<BTreeMap<String, i64>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::users::dsl::*;
+    match users
+        .filter(token_version.ne(0))
+        .select((id, token_version))
+        .load::<(String, i64)>(&mut *conn)
+    {
+        Ok(versions) => Ok(versions.into_iter().collect()),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
+/// Increases the token version of users, so all of their existing tokens are rejected. The next
+/// refresh or login creates a token with the new version and the current content.
+///
+/// This is called within the transaction of every change, which changes the content of the
+/// tokens of a user: the admin-flag and the projects and roles of the user.
+///
+/// # Arguments
+///
+/// * `conn` - The connection of the transaction of the change
+/// * `user_ids` - The IDs of the affected users
+///
+/// # Returns
+///
+/// Ok(()) if the versions were increased, or the error of the database.
+pub fn bump_token_versions(conn: &mut DbConnection, user_ids: &[String]) -> QueryResult<()> {
+    use self::users::dsl::*;
+    if user_ids.is_empty() {
+        return Ok(());
+    }
+    diesel::update(users.filter(id.eq_any(user_ids)))
+        .set(token_version.eq(token_version + 1))
+        .execute(conn)?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -537,6 +602,7 @@ mod tests {
             id: owner_id.clone(),
             name: "Alice".to_string(),
             is_admin: true.to_string(),
+            token_version: 0,
             pw_hash: "hash123".to_string(),
             salt: "salt123".to_string(),
             created_at: Utc::now(),
@@ -579,6 +645,7 @@ mod tests {
             id: owner_id1.clone(),
             name: "Alice".to_string(),
             is_admin: true.to_string(),
+            token_version: 0,
             pw_hash: "hash123".to_string(),
             salt: "salt123".to_string(),
             created_at: Utc::now(),
@@ -591,6 +658,7 @@ mod tests {
             id: owner_id2.clone(),
             name: "Bob".to_string(),
             is_admin: false.to_string(),
+            token_version: 0,
             pw_hash: "hash456".to_string(),
             salt: "salt456".to_string(),
             created_at: Utc::now(),
@@ -630,6 +698,7 @@ mod tests {
             id: owner_id.clone(),
             name: "Alice".to_string(),
             is_admin: true.to_string(),
+            token_version: 0,
             pw_hash: "hash123".to_string(),
             salt: "salt123".to_string(),
             created_at: Utc::now(),
@@ -719,6 +788,7 @@ mod tests {
             id: user_id.clone(),
             name: "Dave".to_string(),
             is_admin: false.to_string(),
+            token_version: 0,
             pw_hash: old_pw_hash,
             salt: old_salt,
             created_at: Utc::now(),
@@ -778,6 +848,7 @@ mod tests {
             id: user_id.clone(),
             name: "Erin".to_string(),
             is_admin: false.to_string(),
+            token_version: 0,
             pw_hash: sha256_hash(&format!("{}{legacy_salt}", passphrase.reveal())),
             salt: legacy_salt,
             created_at: Utc::now(),

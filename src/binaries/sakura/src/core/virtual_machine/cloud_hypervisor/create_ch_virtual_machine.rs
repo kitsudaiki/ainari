@@ -40,6 +40,7 @@ use ainari_common::functions::create_directory;
 use ainari_files::file_encryption::decrypt_file;
 
 use crate::config;
+use crate::core::processing::task_session::TaskSession;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::{VirtualMachineEntry, VirtualMachineState};
 
@@ -64,6 +65,7 @@ pub struct VmHandle {
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to create
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(VmHandle)` with the handle of the running virtual_machine on success
@@ -71,8 +73,9 @@ pub struct VmHandle {
 pub async fn create_ch_virtual_machine(
     uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<VmHandle, AinariError> {
-    let result = create_and_boot_vm(uuid, context).await;
+    let result = create_and_boot_vm(uuid, context, session).await;
     super::mark_error_on_failure(uuid, context, result)
 }
 
@@ -81,11 +84,16 @@ pub async fn create_ch_virtual_machine(
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to create
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(VmHandle)` with the handle of the running virtual_machine on success
 /// * `Err(AinariError)` with an appropriate error on failure
-async fn create_and_boot_vm(uuid: &Uuid, context: &UserContext) -> Result<VmHandle, AinariError> {
+async fn create_and_boot_vm(
+    uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<VmHandle, AinariError> {
     let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
         .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
     let endpoints =
@@ -94,7 +102,7 @@ async fn create_and_boot_vm(uuid: &Uuid, context: &UserContext) -> Result<VmHand
     // get public-key, which is injected into the virtual_machine
     let public_key_resp = get_public_key(
         &endpoints.omamori,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         &virtual_machine_data.public_key_uuid,
         config::CONFIG.skip_tls_verification,
@@ -110,6 +118,7 @@ async fn create_and_boot_vm(uuid: &Uuid, context: &UserContext) -> Result<VmHand
         &vm_dir,
         virtual_machine_data.disk_size,
         context,
+        session,
     )
     .await?;
     let seed_path = create_seed_file(
@@ -517,6 +526,7 @@ ssh_authorized_keys:
 /// * `target_dir` - Directory where the converted boot-disk is written to
 /// * `disk_size` - Size in GiB, by which the boot-disk is increased
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(String)` with the path of the converted boot-disk on success
@@ -528,11 +538,12 @@ async fn download_and_convert_image(
     target_dir: &str,
     disk_size: i64,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<String, AinariError> {
     // get image information
     let image_resp = get_image(
         &endpoints.ryokan,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         image_uuid,
         config::CONFIG.skip_tls_verification,
@@ -547,7 +558,7 @@ async fn download_and_convert_image(
     // download encrypted image
     storage::download_file(
         &image_resp.onsen_address,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         &image_resp.file_path,
         &local_encrypted_file_path,
@@ -562,7 +573,7 @@ async fn download_and_convert_image(
     // decrypt image
     let decrypt_result = match get_secret_payload(
         &endpoints.omamori,
-        &context.token,
+        &session.token(context).await?,
         &image_resp.secret_uuid,
         config::CONFIG.skip_tls_verification,
     )

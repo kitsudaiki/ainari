@@ -84,7 +84,7 @@ stay, when the `Ainari`-resource is deleted, and are taken over by the next one.
 | `internal-api-key`        |                                | key of the internal api between the components |
 | `onsen-registration-key`  |                                | registration of the onsen-hosts at ryokan      |
 | `sakura-registration-key` |                                | registration of the sakura-hosts at hanami     |
-| `token-key`               |                                | key, with which miko signs the tokens          |
+| `token-signing-key`       |                                | private key, with which miko signs the tokens  |
 | `miko-admin`              |                                | passphrase of the admin-user                   |
 | `omamori-encryption-key`  |                                | key, with which omamori encrypts the secrets   |
 | `mls-grant-signing-key`   |                                | key, with which hanami signs the MLS-grants    |

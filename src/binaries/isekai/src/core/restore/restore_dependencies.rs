@@ -41,7 +41,7 @@ impl Restorer<'_> {
     ) -> Result<Uuid, AinariError> {
         match get_public_key(
             &self.services.endpoints.omamori,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             old_uuid,
             self.services.insecure(),
@@ -105,7 +105,7 @@ impl Restorer<'_> {
         };
         import_project_secrets(
             &self.services.endpoints.omamori,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             &request,
@@ -180,7 +180,7 @@ impl Restorer<'_> {
     ) -> Result<(), AinariError> {
         import_project_networks(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             request,

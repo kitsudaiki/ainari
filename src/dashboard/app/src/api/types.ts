@@ -59,13 +59,12 @@ export interface EndpointsResp {
 export interface UserTokenResp {
     access_token: string;
     token_type: string;
+    /** lifetime of the access-token in seconds */
     expires: number;
-}
-
-/** Mirror of `auth_structs::TokenRenewReq`. */
-export interface TokenRenewReq {
-    /** if not set, the new token is created for the project of the current token */
-    project_id?: string;
+    /** new refresh-token of the session, which replaces the one before */
+    refresh_token: string;
+    /** seconds until the end of the session, after which a new login is required */
+    session_expires: number;
 }
 
 /** Mirror of `auth_structs::PassphraseChangeReq`. */
@@ -707,6 +706,8 @@ export interface ProjectBackupCreateReq {
     stop_vms: boolean;
     /** copy the images and snapshots of the project into the backup */
     include_images: boolean;
+    /** project, which is saved, if not the one of the login. Only for admins. */
+    project_id?: string;
 }
 
 /** Mirror of `backup_structs::VirtualMachineBackupCreateReq`. */

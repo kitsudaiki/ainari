@@ -21,7 +21,7 @@ virtual machines of the project of the test-user, also the ones, which were crea
 the test, like by prepare_resources.py.
 """
 
-import dataclasses
+import time
 import uuid
 
 from ainari_sdk import ainari_exceptions
@@ -36,6 +36,7 @@ from ainari_sdk import project
 from ainari_sdk import public_key
 from ainari_sdk import secret
 from ainari_sdk import task
+from ainari_sdk import user
 from ainari_sdk import virtual_machine
 
 from ainari_test.checks import (CheckFailed, SkipTest, check, check_equal, check_in, check_not_in,
@@ -74,9 +75,12 @@ def own_project(ctx) -> str:
 def project_context(ctx, project_id: str):
     """
     Access-context of the admin for another project, so its resources can be listed and deleted.
+    It has its own session, so the session of the main context stays in its project.
     """
-    token = login.renew_token_for_project_admin(ctx.api, project_id)["access_token"]
-    return dataclasses.replace(ctx.api, token=token)
+    context = login.request_context(ctx.config.miko_address, ctx.config.user_id,
+                                    ctx.config.passphrase, verify_connection=False)
+    login.switch_project(context, project_id)
+    return context
 
 
 def list_resources(context) -> dict:
@@ -168,6 +172,8 @@ def check_backup_task(ctx, entry: dict, task_type: str, backup_uuid: str):
 def check_unlocked(ctx, project_id: str, what: str):
     check_equal(project.get_project(ctx.api, project_id).get("lock"), None,
                 f"lock of the project {what}")
+    # the other components still reject writes, until they know the unlock
+    time.sleep(ctx.config.propagation_time)
 
 
 def planned(plan: dict, key: str, resource_type: str) -> list:
@@ -357,9 +363,11 @@ def prune_without_force(ctx):
 def locked_project(ctx):
     project_id = ctx.state["backup_project"]
     reason = f"maintenance of {ctx.name()}"
-    project.lock_project(ctx.api, project_id, reason)
+    lock_resp = project.lock_project(ctx.api, project_id, reason)
     lock_key = register_unlock(ctx, project_id)
     try:
+        # the other components know the lock only after their next sync of the revocation-state
+        time.sleep(lock_resp.get("effective_after", ctx.config.propagation_time))
         lock = project.get_project(ctx.api, project_id)["lock"]
         check(lock is not None, "project is not locked")
         check_equal(lock["lock_reason"], reason, "reason of the lock")
@@ -567,6 +575,12 @@ def create_project_backup(ctx):
         raise SkipTest("backup was finished, before the lock was seen")
     check_equal(locked["locked_by_job"], job_uuid, "job of the lock")
 
+    # the other components know the lock only after their next sync of the revocation-state. The
+    # job waits the same time, before it reads the project, so it should still be running.
+    time.sleep(ctx.config.propagation_time)
+    if project.get_project(ctx.api, project_id).get("lock") is None:
+        raise SkipTest("backup was finished, before the lock reached all components")
+
     expect_error(ainari_exceptions.LockedException, secret.generate_secret, ctx.api,
                  ctx.name("backup-secret"))
     virtual_machine.list_virtual_machines(ctx.api)
@@ -638,6 +652,31 @@ def unmark_with_backups(ctx):
     finally:
         if not host.get_onsen_host(ctx.api, target)["is_backup_target"]:
             host.set_onsen_host_backup_target(ctx.api, target, True)
+
+
+@suite.test("backup continues after a logout everywhere", requires=("backup_target",))
+def backup_after_logout_everywhere(ctx):
+    # with an own user, because the logout everywhere ends all sessions of the user, also the
+    # one of the main context
+    user_id = f"lst-bkp-{ctx.test_id}"
+    passphrase = str(uuid.uuid4())
+    user.create_user(ctx.api, user_id, f"local-stack-test {ctx.test_id}", passphrase, False)
+    ctx.cleanup.add("user", user_id, user_id,
+                    lambda: user.delete_user(ctx.api, user_id),
+                    lambda: exists(user.get_user, ctx.api, user_id))
+    context = login.request_context(ctx.config.miko_address, user_id, passphrase,
+                                    verify_connection=False)
+
+    # the job waits for the lock and runs with its own job-session, which is not ended by the
+    # logout everywhere of its user
+    result = backup.create_project_backup(context, ctx.name("logout-backup"),
+                                          ctx.config.backup_passphrase, include_images=False)
+    backup_uuid = register_backup(ctx, result)
+    login.logout_everywhere(context)
+    expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, context)
+
+    wait_for_job(ctx, result["job"]["uuid"])
+    check_equal(backup.get_backup(ctx.api, backup_uuid)["state"], "READY", "state of the backup")
 
 
 @suite.test("delete backups", requires=("vm_backup",))

@@ -69,7 +69,7 @@ pub async fn import_backup_admin(
     // the passphrase is checked, before the backup is registered
     let content = read_unregistered_manifest(
         &services.endpoints.ryokan,
-        &services.token,
+        &context.token,
         services.key(),
         &body.onsen_host_uuid,
         &body.backup_uuid,
@@ -96,7 +96,7 @@ pub async fn import_backup_admin(
     // the files of the backup are checked against the manifest by every restore
     let package = register_backup(
         &services.endpoints.ryokan,
-        &services.token,
+        &context.token,
         services.key(),
         &body.backup_uuid,
         &manifest.project_id,

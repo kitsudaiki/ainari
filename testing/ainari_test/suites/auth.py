@@ -17,14 +17,21 @@ Login, tokens, endpoints and the versions of the components of the control-plane
 """
 
 import dataclasses
+import time
+import uuid
 
 from ainari_sdk import ainari_exceptions
 from ainari_sdk import common
 from ainari_sdk import login
+from ainari_sdk import network
+from ainari_sdk import project
 from ainari_sdk import quota
+from ainari_sdk import user
+from ainari_sdk.access_context import TokenSession
 
-from ainari_test.checks import check, check_equal, check_keys, expect_error
+from ainari_test.checks import check, check_equal, check_keys, exists, expect_error
 from ainari_test.framework import Suite
+from ainari_test.waiting import wait_for_rejection
 
 suite = Suite("auth", "login, tokens, endpoints and versions")
 
@@ -48,6 +55,93 @@ def renew_token(ctx):
                 "user of the renewed token")
 
 
+def new_login(ctx, user_id: str = None, passphrase: str = None):
+    """
+    Logs in with a new session, so the session of the main context is not changed by the test.
+    """
+    return login.request_context(ctx.config.miko_address, user_id or ctx.config.user_id,
+                                 passphrase or ctx.config.passphrase, verify_connection=False)
+
+
+@suite.test("refresh of the session")
+def refresh_session(ctx):
+    context = new_login(ctx)
+    old_token = context.token
+    old_refresh_token = context.session.refresh_token
+
+    result = login.renew_token(context)
+    check_keys(result, ["access_token", "refresh_token", "session_expires"], "refresh-response")
+    check(context.token != old_token, "access-token was not replaced")
+    check(context.session.refresh_token != old_refresh_token, "refresh-token was not replaced")
+    check_equal(login.validate_token(context)["context"]["user_id"], ctx.config.user_id,
+                "user of the refreshed token")
+
+    # the refresh-token, which was replaced, is rejected again and ends the whole session,
+    # because someone else could have a copy of it
+    reused = dataclasses.replace(context, session=TokenSession(refresh_token=old_refresh_token))
+    expect_error(ainari_exceptions.UnauthorizedException, login.renew_token, reused)
+    expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, context)
+
+
+@suite.test("project switch of the session")
+def switch_project(ctx):
+    context = new_login(ctx)
+    own_project_id = login.validate_token(context)["context"]["project_id"]
+    project_id = f"lst-auth-{ctx.test_id}"
+    project.create_project(ctx.api, project_id, f"local-stack-test {ctx.test_id}")
+    ctx.cleanup.add("project", project_id, project_id,
+                    lambda: project.delete_project(ctx.api, project_id),
+                    lambda: exists(project.get_project, ctx.api, project_id))
+
+    # an admin can switch into a project, to which the admin is not assigned
+    login.switch_project(context, project_id)
+    token_context = login.validate_token(context)["context"]
+    check_equal(token_context["project_id"], project_id, "project after the switch")
+    check_equal(token_context["project_role"], "admin", "role in the other project")
+
+    # the session stays in the project with every refresh, until it is switched back
+    login.renew_token(context)
+    check_equal(login.validate_token(context)["context"]["project_id"], project_id,
+                "project after a refresh")
+    login.switch_project(context, own_project_id)
+    check_equal(login.validate_token(context)["context"]["project_id"], own_project_id,
+                "project after the switch back")
+    login.logout(context)
+
+
+@suite.test("logout ends the session")
+def logout(ctx):
+    context = new_login(ctx)
+    login.validate_token(context)
+    login.logout(context)
+    expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, context)
+    expect_error(ainari_exceptions.UnauthorizedException, login.renew_token, context)
+
+
+@suite.test("logout everywhere is applied by all components in time")
+def logout_everywhere(ctx):
+    # with an own user, because the logout everywhere ends all sessions of the user, also the
+    # one of the main context
+    user_id = f"lst-auth-{ctx.test_id}"
+    passphrase = str(uuid.uuid4())
+    user.create_user(ctx.api, user_id, f"local-stack-test {ctx.test_id}", passphrase, False)
+    ctx.cleanup.add("user", user_id, user_id,
+                    lambda: user.delete_user(ctx.api, user_id),
+                    lambda: exists(user.get_user, ctx.api, user_id))
+    first = new_login(ctx, user_id, passphrase)
+    second = new_login(ctx, user_id, passphrase)
+    network.list_networks(second)
+
+    login.logout_everywhere(first)
+    start = time.time()
+    # miko rejects the tokens immediately, the other components with their next sync
+    expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, second)
+    limit = ctx.config.sync_interval + 2
+    wait_for_rejection(ainari_exceptions.UnauthorizedException, limit,
+                       "token of the ended session at hanami", network.list_networks, second)
+    ctx.log(f"rejected by hanami after {time.time() - start:.1f}s (limit {limit}s)")
+
+
 @suite.test("login with wrong passphrase is rejected")
 def wrong_passphrase(ctx):
     expect_error(ainari_exceptions.UnauthorizedException,
@@ -60,7 +154,8 @@ def wrong_passphrase(ctx):
 
 @suite.test("invalid token is rejected")
 def invalid_token(ctx):
-    broken = dataclasses.replace(ctx.api, token="invalid-token")
+    # without its session, the SDK can't refresh the token after the rejection
+    broken = dataclasses.replace(ctx.api, token="invalid-token", session=None)
     expect_error(ainari_exceptions.UnauthorizedException, login.validate_token, broken)
 
 

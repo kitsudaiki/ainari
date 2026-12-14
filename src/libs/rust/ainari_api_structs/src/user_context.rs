@@ -36,6 +36,22 @@ pub struct UserContext {
 }
 
 impl UserContext {
+    /// Reads the payload of a token of miko into a context, like the endpoints get it.
+    ///
+    /// The signature is not checked, so this must only be used for tokens, which come directly
+    /// from miko, like the tokens of a job-session.
+    ///
+    /// # Arguments
+    ///
+    /// * `token` - The token
+    ///
+    /// # Returns
+    ///
+    /// The context together with the token, or an error, if the token can't be read.
+    pub fn from_token(token: &str) -> Result<UserContext, String> {
+        decode_jwt_payload(token).map_err(|e| format!("Invalid token: {e}"))
+    }
+
     /// Checks if the context is only allowed to read entries.
     ///
     /// Observers of a project can only read, as long as they are not admins of the whole system.

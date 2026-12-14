@@ -31,9 +31,9 @@ environment-variable `CONFIG_FILE`.
 
 ### `miko` Configuration
 
-| Parameter | Type   | Default    | Description                  |
-| --------- | ------ | ---------- | ---------------------------- |
-| `address` | string | _required_ | Address of the Miko service. |
+| Parameter | Type   | Default    | Description                                                                                                                                                                |
+| --------- | ------ | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `address` | string | _required_ | Internal address of the [Miko](miko_config.md) service (its internal port). The tokens are verified with its keys and its revocation-state, which is only reachable there. |
 
 ### `proxy` Configuration
 

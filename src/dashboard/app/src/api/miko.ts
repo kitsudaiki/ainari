@@ -31,37 +31,12 @@ import type {
     QuotaBasicResp,
     QuotaResp,
     QuotaSetReq,
-    TokenRenewReq,
     UserBasicResp,
     UserCreateReq,
     UserResp,
     UserSetProjectRoleReq,
     UserSetProjectRoleResp,
-    UserTokenResp,
 } from "./types";
-
-//=============================================================================
-// token
-//=============================================================================
-
-/**
- * `PUT /v1alpha/token` - new token for the user of the current token. With a project-id, the
- * new token is created for this project, which switches the project without a new login.
- */
-export async function renewToken(body: TokenRenewReq): Promise<UserTokenResp> {
-    const resp = await mikoClient().put("/v1alpha/token", body);
-    return resp.data;
-}
-
-/**
- * `PUT /v1alpha/token/project/admin` - new token of an admin for any existing project, also if
- * the admin is not assigned to it. It is only used for single requests, like a backup of the
- * project, the token of the login is not replaced.
- */
-export async function renewTokenForProjectAdmin(projectId: string): Promise<UserTokenResp> {
-    const resp = await mikoClient().put("/v1alpha/token/project/admin", { project_id: projectId });
-    return resp.data;
-}
 
 //=============================================================================
 // passphrase

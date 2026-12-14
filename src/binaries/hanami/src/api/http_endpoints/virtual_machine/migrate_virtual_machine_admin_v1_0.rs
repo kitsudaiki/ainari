@@ -18,8 +18,8 @@ use apistos::api_operation;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::config;
 use crate::core::migration::job::{Migration, MigrationGuard, spawn_migration};
-use crate::core::migration::session::Session;
 use crate::database::address_table;
 use crate::database::host_table::{self, HostResources};
 use crate::database::meta_virtual_machine_table;
@@ -29,6 +29,7 @@ use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::migration_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_clients::token_session::TokenSession;
 use ainari_common::enums::DbError;
 
 #[api_operation(
@@ -112,9 +113,18 @@ pub async fn migrate_virtual_machine_admin(
             ))
         })?;
 
-    // fails before anything was changed, if the token of the admin can't be renewed during the
-    // migration
-    let session = Session::start(context.clone()).await?;
+    // the migration runs with its own job-session, because it can take longer than the lifetime
+    // of the token of the request. This fails before anything was changed, if miko refuses it.
+    let mut session = TokenSession::start(
+        &config::CONFIG.miko.address,
+        &config::INTERNAL_API_KEY,
+        &context,
+        None,
+        &format!("hanami migration of virtual_machine {virtual_machine_uuid}"),
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
 
     // the virtual_machine stays in the kind of host, which it was placed on
     let resources = HostResources {
@@ -125,13 +135,19 @@ pub async fn migrate_virtual_machine_admin(
             .is_host_isolated
             .then(|| virtual_machine_data.project_id.clone()),
     };
-    host_table::allocate_resources_on_host(&target_uuid, &resources).map_err(|e| match e {
-        DbError::NotFound => ErrorResponse::Conflict(format!(
-            "Host '{target_uuid}' has not enough free resources for virtual_machine \
-             '{virtual_machine_uuid}' or doesn't match the isolation of its current host."
-        )),
-        e => map_db_uuid_get_delete_error("sakura-host", &target_uuid, e, Some(&context)),
-    })?;
+    let allocated =
+        host_table::allocate_resources_on_host(&target_uuid, &resources).map_err(|e| match e {
+            DbError::NotFound => ErrorResponse::Conflict(format!(
+                "Host '{target_uuid}' has not enough free resources for virtual_machine \
+                 '{virtual_machine_uuid}' or doesn't match the isolation of its current host."
+            )),
+            e => map_db_uuid_get_delete_error("sakura-host", &target_uuid, e, Some(&context)),
+        });
+    if let Err(e) = allocated {
+        // the migration doesn't start, so its session isn't needed anymore
+        let _ = session.end().await;
+        return Err(e);
+    }
 
     spawn_migration(
         Migration {

@@ -17,7 +17,6 @@ use actix_web::web::Json;
 use apistos::api_operation;
 use validator::Validate;
 
-use crate::config;
 use crate::core::token_handling;
 use crate::database::project_table;
 use crate::database::user_table;
@@ -29,9 +28,15 @@ use ainari_common::secret::Secret;
 #[api_operation(
     tag = "auth",
     summary = "Create Token",
-    description = r###"Create a new access-token for the given user-credentials. The token is scoped to the project given by the optional `project_id`, or to the default-project of the user, if not set. The user must be assigned to the project."###,
+    description = r###"Create a new access-token, either by a login or by the refresh of a session. The body is form-encoded, like for OAuth2.
+
+- `grant_type=client_credentials` with `client_id` and `client_secret`: login of a user, which starts a new session. The token is scoped to the project given by the optional `project_id`, or to the default-project of the user, if not set. The user must be assigned to the project.
+- `grant_type=refresh_token` with `refresh_token`: refresh of a session. The role is read again, so changes are applied. With `project_id` the session switches to this project, which must be assigned to the user, or can be any project for global admins. Without `project_id` the session stays in its current project.
+
+Both return a new refresh-token, which replaces the one before. A refresh-token, which was already used, ends the whole session. A session can only be refreshed until its maximal lifetime, then a new login is required."###,
     error_code = 400,
     error_code = 401,
+    error_code = 404,
     error_code = 500
 )]
 pub async fn create_token(body: String) -> Result<Json<UserTokenResp>, ErrorResponse> {
@@ -51,22 +56,50 @@ pub async fn create_token(body: String) -> Result<Json<UserTokenResp>, ErrorResp
         return Err(ErrorResponse::BadRequest(msg));
     }
 
-    // get and check grant-type
-    if parsed.grant_type != "client_credentials" {
-        let grant_type = parsed.grant_type;
-        let msg = format!(
-            "Grant-type '{grant_type}' is not supported. Supported types: [ client_credentials ]"
-        );
-        return Err(ErrorResponse::BadRequest(msg));
-    }
+    // the expired sessions and the old tombstones are deleted with each login, so their number
+    // stays small without a separate background-task
+    let response = match parsed.grant_type.as_str() {
+        "client_credentials" => {
+            token_handling::cleanup_expired_entries();
+            login(parsed).await?
+        }
+        "refresh_token" => refresh(parsed)?,
+        grant_type => {
+            let msg = format!(
+                "Grant-type '{grant_type}' is not supported. Supported types: [ \
+                 client_credentials, refresh_token ]"
+            );
+            return Err(ErrorResponse::BadRequest(msg));
+        }
+    };
+
+    Ok(Json(response))
+}
+
+/// Logs in a user with its passphrase and starts a new session.
+///
+/// # Arguments
+///
+/// * `parsed` - The parsed request with `client_id` and `client_secret`
+///
+/// # Returns
+///
+/// The response with the tokens of the new session, or `Unauthorized`, if the credentials are
+/// wrong or the user has no access to the project.
+async fn login(parsed: OAuth2Request) -> Result<UserTokenResp, ErrorResponse> {
+    let (Some(client_id), Some(client_secret)) = (parsed.client_id, parsed.client_secret) else {
+        return Err(ErrorResponse::BadRequest(
+            "'client_id' and 'client_secret' are required for a login".to_string(),
+        ));
+    };
 
     // get user from database
-    let user = user_table::get_auth_user(&parsed.client_id)
+    let user = user_table::get_auth_user(&client_id)
         .map_err(|_| ErrorResponse::Unauthorized("Invalid user-id or passphrase".to_string()))?;
 
     // check passphrase. Argon2 is expensive by design, so it runs on the blocking thread-pool
     // instead of blocking the worker-thread of the web-server.
-    let passphrase = Secret::from(parsed.client_secret);
+    let passphrase = Secret::from(client_secret);
     let (user, passphrase, is_valid) = web::block(move || {
         let is_valid = user_table::verify_passphrase(&user, &passphrase);
         (user, passphrase, is_valid)
@@ -107,25 +140,25 @@ pub async fn create_token(body: String) -> Result<Json<UserTokenResp>, ErrorResp
     // get the role of the user within the project, which also checks the access to it
     let project_role = super::get_project_role_for_token(&user.id, &project_id)?;
 
-    // create token based for the user
-    let token =
-        token_handling::create_token(&user.id, &project_id, &user.is_admin, project_role.as_str())
-            .map_err(|_| {
-                ainari_api::report_internal_error!(
-                    None,
-                    "Failed to create token for user '{}' in project '{project_id}'",
-                    user.id
-                );
-                ErrorResponse::InternalError("Internal Error".to_string())
-            })?;
+    super::sessions::start_user_session(&user, &project_id, project_role)
+}
 
-    let response = UserTokenResp {
-        access_token: token,
-        token_type: "bearer".to_string(),
-        expires: config::CONFIG.auth.token_expire_time,
+/// Refreshes a session with its refresh-token.
+///
+/// # Arguments
+///
+/// * `parsed` - The parsed request with `refresh_token` and the optional `project_id`
+///
+/// # Returns
+///
+/// The response with the new tokens of the session.
+fn refresh(parsed: OAuth2Request) -> Result<UserTokenResp, ErrorResponse> {
+    let Some(refresh_token) = parsed.refresh_token else {
+        return Err(ErrorResponse::BadRequest(
+            "'refresh_token' is required for a refresh".to_string(),
+        ));
     };
-
-    Ok(Json(response))
+    super::sessions::refresh_session(&Secret::from(refresh_token), parsed.project_id)
 }
 
 /// Parses the form-encoded body of a token-request.

@@ -340,13 +340,26 @@ type MikoAdminSpec struct {
 	Name string `json:"name"`
 }
 
-// MikoTokenSpec configures the tokens, which miko hands out.
+// MikoTokenSpec configures the tokens and sessions, which miko hands out.
 type MikoTokenSpec struct {
-	// seconds, until a token expires
-	// +kubebuilder:default=3600
+	// seconds, until an access-token expires. The clients refresh it with the refresh-token of
+	// their session.
+	// +kubebuilder:default=300
 	// +optional
 	// +kubebuilder:validation:Minimum=1
-	ExpireTime int64 `json:"expireTime"`
+	AccessTokenExpireTime int64 `json:"accessTokenExpireTime"`
+
+	// seconds, after which the session of a login ends and a new login is required
+	// +kubebuilder:default=21600
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxSessionLifetime int64 `json:"maxSessionLifetime"`
+
+	// seconds, after which the session of a job, like a backup, ends. Longer jobs fail.
+	// +kubebuilder:default=21600
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	MaxJobSessionLifetime int64 `json:"maxJobSessionLifetime"`
 }
 
 // HanamiSpec configures hanami, which handles the virtual machines and their networks.

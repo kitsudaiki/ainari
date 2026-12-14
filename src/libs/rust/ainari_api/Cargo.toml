@@ -37,6 +37,13 @@ sys-info = "0.9"
 openssl = "0.10"
 # database
 diesel = { version = "2.3", features = ["sqlite", "uuid"] }
+# verification of the tokens of miko. The crypto-backend has to be the same as the one of miko,
+# see the comment in the Cargo.toml of miko.
+jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+
+[features]
+# fake miko for the tests of other crates, which need valid tokens
+testing = []
 
 [build-dependencies]
 chrono = "0.4.43"

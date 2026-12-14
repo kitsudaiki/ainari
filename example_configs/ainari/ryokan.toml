@@ -23,7 +23,7 @@ file_path = "/etc/ainari/ryokan_db"
 #database = "ryokan"
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [storage]
 tempfile_location = "/tmp/ryokan"

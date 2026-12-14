@@ -14,9 +14,13 @@
 
 pub mod change_passphrase_admin_v1_0;
 pub mod change_passphrase_v1_0;
+pub mod create_job_token_internal_v1_0;
 pub mod create_token_v1_0;
-pub mod renew_token_for_project_admin_v1_0;
-pub mod renew_token_v1_0;
+pub mod get_token_keys_v1_0;
+pub mod get_token_state_internal_v1_0;
+pub mod revoke_all_tokens_v1_0;
+pub mod revoke_token_v1_0;
+pub(crate) mod sessions;
 pub mod validate_token_v1_0;
 
 use crate::database::project_table;
@@ -69,12 +73,12 @@ pub(crate) fn get_project_role_for_token(
     Ok(mapping.role)
 }
 
-/// Gets the role of a global admin within a project, for which a new token is created over the
-/// admin-endpoint.
+/// Gets the role of a global admin within a project, for which a new token is created by a refresh
+/// or a job-session.
 ///
 /// Unlike `get_project_role_for_token`, the admin doesn't have to be assigned to the project. This
-/// is only used by the separate admin-endpoint, so the normal creation and renewal of tokens never
-/// gives a user access to a project, to which the user is not assigned. The admin-flag is checked
+/// is only used for global admins, so the creation and the refresh of the tokens of other users
+/// never gives them access to a project, to which they are not assigned. The admin-flag is checked
 /// in the database, not only in the token, so an admin, who was degraded, gets no new token.
 ///
 /// # Arguments
@@ -144,6 +148,7 @@ mod tests {
             id: id.to_string(),
             name: id.to_string(),
             is_admin: is_admin.to_string(),
+            token_version: 0,
             pw_hash: String::new(),
             salt: String::new(),
             created_at: Utc::now(),

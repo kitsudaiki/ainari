@@ -53,15 +53,26 @@ pub async fn authorization_middleware(
     // skip check for specific endpoints
     skip_check |= uri == "/v1alpha/is_ready" && *req.method() == Method::GET;
     skip_check |= uri == "/v1alpha/token" && *req.method() == Method::POST;
+    // the logout is authenticated by the refresh-token in the body, so it also works with an
+    // expired access-token
+    skip_check |= uri == "/v1alpha/token" && *req.method() == Method::DELETE;
+    skip_check |= uri == "/v1alpha/token/keys" && *req.method() == Method::GET;
     skip_check |= uri == "/openapi.json" && *req.method() == Method::GET;
     skip_check |= uri == "/v1alpha/endpoints" && *req.method() == Method::GET;
     skip_check |= *req.method() == Method::OPTIONS;
+
+    // the other components request the token-state without a user, so it is only protected by
+    // the internal api-key
+    let api_key_only =
+        req.path() == "/v1alpha/token/state/internal" && *req.method() == Method::GET;
 
     if !skip_check {
         // Verify internal requests using the configured validation rules
         check_internal_request(&req, api_validation_config)?;
         // Check the authorization header for valid token
-        check_auth_header(&req).await?;
+        if !api_key_only {
+            check_auth_header(&req).await?;
+        }
     }
     //else {
     //    log::debug!("skip token-check");
@@ -127,19 +138,16 @@ async fn check_auth_header(req: &ServiceRequest) -> Result<(), actix_web::Error>
     };
 
     // check token
-    let context = match token_handling::validate_token(token) {
-        Ok(context) => context,
+    let claims = match token_handling::validate_token(token) {
+        Ok(claims) => claims,
         Err(e) => {
             log::debug!("{e}");
             return Err(ErrorResponse::Unauthorized(e).into());
         }
     };
 
-    // The renewal of a token reads the project and the role again from the database, so it is
-    // still allowed, after they were changed. All other requests need a token, which matches the
-    // current state of the database.
-    let is_renewal = uri == "/v1alpha/token" && *req.method() == Method::PUT;
-    if let Err(e) = token_handling::check_token_against_database(&context, !is_renewal) {
+    // the token has to match the current state of the database
+    if let Err(e) = token_handling::check_token_against_database(&claims) {
         log::debug!("{e}");
         return Err(ErrorResponse::Unauthorized(e).into());
     }

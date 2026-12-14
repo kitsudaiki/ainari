@@ -47,6 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     .init();
 
     database::init_database()?;
+    core::token_handling::init_token_keys();
 
     api::http_server::run_server()?;
 

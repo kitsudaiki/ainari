@@ -52,7 +52,7 @@ example-configs into it:
 sudo mkdir -p /etc/ainari
 sudo chown $USER: /etc/ainari
 cp example_configs/ainari/{miko,omamori,hanami,ryokan,sakura,onsen}.toml \
-   example_configs/ainari/token_key \
+   example_configs/ainari/token_signing_key.pem \
    /etc/ainari/
 ```
 

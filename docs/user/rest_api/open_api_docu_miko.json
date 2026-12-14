@@ -77,75 +77,12 @@
       }
     },
     "/v1alpha/token": {
-      "put": {
-        "tags": [
-          "auth"
-        ],
-        "summary": "Renew Token",
-        "description": "Create a new access-token for the user of the current token, in order to extend the session.\\\n\\\nWith `project_id` in the body, the new token is created for this project instead of the project of the current token, which switches the project without a new login. The user must be assigned to the project. The role within the project is read again in both cases, so changes of the role are applied with the renewal.",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TokenRenewReq"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "UserTokenResp",
-                  "type": "object",
-                  "required": [
-                    "access_token",
-                    "expires",
-                    "token_type"
-                  ],
-                  "properties": {
-                    "access_token": {
-                      "type": "string"
-                    },
-                    "expires": {
-                      "type": "integer",
-                      "format": "uint64",
-                      "minimum": 0.0
-                    },
-                    "token_type": {
-                      "type": "string"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "500": {
-            "description": "Internal error"
-          }
-        },
-        "deprecated": false,
-        "security": [
-          {
-            "user_context": []
-          }
-        ]
-      },
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Create Token",
-        "description": "Create a new access-token for the given user-credentials. The token is scoped to the project given by the optional `project_id`, or to the default-project of the user, if not set. The user must be assigned to the project.",
+        "description": "Create a new access-token, either by a login or by the refresh of a session. The body is form-encoded, like for OAuth2.\\\n\\\n- `grant_type=client_credentials` with `client_id` and `client_secret`: login of a user, which starts a new session. The token is scoped to the project given by the optional `project_id`, or to the default-project of the user, if not set. The user must be assigned to the project.\\\n- `grant_type=refresh_token` with `refresh_token`: refresh of a session. The role is read again, so changes are applied. With `project_id` the session switches to this project, which must be assigned to the user, or can be any project for global admins. Without `project_id` the session stays in its current project.\\\n\\\nBoth return a new refresh-token, which replaces the one before. A refresh-token, which was already used, ends the whole session. A session can only be refreshed until its maximal lifetime, then a new login is required.",
         "responses": {
           "200": {
             "description": "",
@@ -162,6 +99,9 @@
           },
           "401": {
             "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
           },
           "500": {
             "description": "Internal error"
@@ -199,51 +139,90 @@
             "user_context": []
           }
         ]
-      }
-    },
-    "/v1alpha/token/project/admin": {
-      "put": {
+      },
+      "delete": {
         "tags": [
           "auth"
         ],
-        "summary": "Renew Token for project (admin)",
-        "description": "Create a new access-token of an admin for any existing project, also if the admin is not assigned to the project.\\\n\\\nSome components act on the project of the token, like isekai, when it restores a backup into another or a new project. The admin keeps the role within the project, if the admin is assigned to it, otherwise the token gets the role `admin`. The admin-flag of the user is read again from the database. This can only be done by an admin, the normal renewal of a token over `PUT /v1alpha/token` only allows projects, to which the user is assigned.",
+        "summary": "Revoke Token",
+        "description": "End the session of the given refresh-token, like at a logout. The refresh-token can't be used anymore and all access-tokens of the session are rejected. This endpoint requires no access-token, the refresh-token is the proof of the session.",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TokenProjectAdminReq"
+                "$ref": "#/components/schemas/TokenRevokeReq"
               }
             }
           },
           "required": true
         },
         "responses": {
-          "201": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false
+      }
+    },
+    "/v1alpha/token/all": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Revoke all Tokens",
+        "description": "End all sessions of the logins of the own user, like a logout on all devices. All their access-tokens are rejected and their refresh-tokens can't be used anymore. The sessions of jobs, like running backups, are not ended.",
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/token/job/internal": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create job-token",
+        "description": "Start a new job-session for the user of the token, like for a backup, which runs longer than the access-tokens. Returns the same response as the login, with an access-token and a refresh-token, which is renewed with the refresh-grant of `POST /v1alpha/token`. The job-session is not ended by a logout or a logout everywhere of the user, but only with `DELETE /v1alpha/token` at the end of the job, at its maximal lifetime, or when its user or project is deleted. The token of the request can also belong to another job-session.\\\n\\\n`project_id` is the project of the job, which must be assigned to the user, or can be any project for global admins. Without `project_id` the project of the token is used.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JobSessionReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
             "description": "",
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "UserTokenResp",
-                  "type": "object",
-                  "required": [
-                    "access_token",
-                    "expires",
-                    "token_type"
-                  ],
-                  "properties": {
-                    "access_token": {
-                      "type": "string"
-                    },
-                    "expires": {
-                      "type": "integer",
-                      "format": "uint64",
-                      "minimum": 0.0
-                    },
-                    "token_type": {
-                      "type": "string"
-                    }
-                  }
+                  "$ref": "#/components/schemas/UserTokenResp"
                 }
               }
             }
@@ -267,6 +246,65 @@
             "user_context": []
           }
         ]
+      }
+    },
+    "/v1alpha/token/keys": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get token keys",
+        "description": "Get the public keys, with which the access-tokens can be verified, as JWKS.\\\n\\\nThe `kid` in the header of a token is the `kid` of the key, which signed it. This endpoint\\\nrequires no token.",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JwkSet"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false
+      }
+    },
+    "/v1alpha/token/state/internal": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Get token-state",
+        "description": "Get the revocation-state, with which the other components verify the access-tokens themselves: the token versions of the users, the ended sessions, the deleted users and projects and the locked projects. The response has the type `TokenStateResp`.\\\n\\\n`revision` is a hash over the state. If the query-parameter `revision` is still the current one, the response is `304` without body. The components request the state every `sync_interval` seconds.\\\n\\\nThis is an internal call, which is protected by the internal api-key alone, without an access-token.",
+        "parameters": [
+          {
+            "name": "revision",
+            "in": "query",
+            "description": "Revision, which the component already has. If the state is still the same, the response is `304` without body.",
+            "required": false,
+            "schema": {
+              "description": "Revision, which the component already has. If the state is still the same, the response is `304` without body.",
+              "type": "string",
+              "nullable": true
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false
       }
     },
     "/v1alpha/passphrase": {
@@ -1380,6 +1418,46 @@
         ]
       }
     },
+    "/v1alpha/user/{user_id}/tokens/admin": {
+      "delete": {
+        "tags": [
+          "user"
+        ],
+        "summary": "Revoke tokens of user",
+        "description": "End all sessions of the logins of a user, so the user has to log in again on all devices. All their access-tokens are rejected and their refresh-tokens can't be used anymore. The sessions of jobs, like running backups, are not ended. This can only be done by an admin.",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "String",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
     "/v1alpha/user/{user_id}/set_project_role/admin": {
       "put": {
         "tags": [
@@ -1729,6 +1807,101 @@
           }
         }
       },
+      "JobSessionReq": {
+        "title": "JobSessionReq",
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "description": "Description of the job, like the component and the ID of the job",
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1
+          },
+          "project_id": {
+            "description": "Project of the job. If not set, the project of the token of the request is used.",
+            "type": "string",
+            "maxLength": 127,
+            "minLength": 4,
+            "nullable": true
+          }
+        }
+      },
+      "Jwk": {
+        "description": "Public key, with which the tokens of miko can be verified, as JSON Web Key (RFC 7517). The key-specific fields depend on `kty`: `crv`, `x` and `y` for `EC` and `n` and `e` for `RSA` (RFC 7518), `crv` and `x` for `OKP` (RFC 8037).",
+        "type": "object",
+        "required": [
+          "alg",
+          "kid",
+          "kty",
+          "use"
+        ],
+        "properties": {
+          "alg": {
+            "description": "Algorithm of the tokens, which are signed with this key. A token with another algorithm in its header is never accepted with this key.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TokenAlgorithm"
+              }
+            ]
+          },
+          "crv": {
+            "description": "Curve of an `EC` or `OKP` key, `P-384` or `Ed25519`",
+            "type": "string",
+            "nullable": true
+          },
+          "e": {
+            "description": "Exponent of an `RSA` key, base64url-encoded without padding",
+            "type": "string",
+            "nullable": true
+          },
+          "kid": {
+            "description": "ID of the key, which is the RFC 7638 thumbprint of the public key. It is also in the header of every token, which was signed with the key.",
+            "type": "string"
+          },
+          "kty": {
+            "description": "Key type, `EC`, `OKP` or `RSA`",
+            "type": "string"
+          },
+          "n": {
+            "description": "Modulus of an `RSA` key, base64url-encoded without padding",
+            "type": "string",
+            "nullable": true
+          },
+          "use": {
+            "description": "Usage of the key, always `sig`",
+            "type": "string"
+          },
+          "x": {
+            "description": "x-coordinate (`EC`) or public key (`OKP`), base64url-encoded without padding",
+            "type": "string",
+            "nullable": true
+          },
+          "y": {
+            "description": "y-coordinate of an `EC` key, base64url-encoded without padding",
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "JwkSet": {
+        "title": "JwkSet",
+        "description": "All public keys, with which the tokens of miko can be verified (JWKS).",
+        "type": "object",
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Jwk"
+            }
+          }
+        }
+      },
       "MikoProjectExport": {
         "description": "Project with its quota, like it is exported from miko into a backup. Users and their assignments to the project are not part of it.",
         "type": "object",
@@ -2048,6 +2221,13 @@
           "project_id"
         ],
         "properties": {
+          "effective_after": {
+            "description": "Seconds, after which all components know the change of the lock. A job has to wait this time after locking, before it reads the project.",
+            "default": 0,
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
           "lock": {
             "description": "lock of the project, None if the project is not locked",
             "allOf": [
@@ -2366,31 +2546,47 @@
         "description": "Wrapper around a string, which must not be leaked into logs or error-messages.\n\n`Debug` and `Display` both print `***` instead of the content, so a secret stays hidden even when it is part of a bigger struct, which is logged as a whole. The content is only reachable through `reveal`, which makes every intended access visible at the call-site.",
         "type": "string"
       },
-      "TokenProjectAdminReq": {
-        "title": "TokenProjectAdminReq",
+      "TokenAlgorithm": {
+        "description": "Algorithm, with which miko signs the tokens. Only asymmetric algorithms are supported, so the components can verify the tokens without being able to create them.",
+        "oneOf": [
+          {
+            "title": "ES384",
+            "description": "ECDSA with P-384 and SHA-384",
+            "type": "string",
+            "enum": [
+              "ES384"
+            ]
+          },
+          {
+            "title": "EdDSA",
+            "description": "EdDSA with Ed25519",
+            "type": "string",
+            "enum": [
+              "EdDSA"
+            ]
+          },
+          {
+            "title": "RS512",
+            "description": "RSASSA-PKCS1-v1_5 with SHA-512, only with keys of at least 4096 bits",
+            "type": "string",
+            "enum": [
+              "RS512"
+            ]
+          }
+        ]
+      },
+      "TokenRevokeReq": {
+        "title": "TokenRevokeReq",
         "type": "object",
         "required": [
-          "project_id"
+          "refresh_token"
         ],
         "properties": {
-          "project_id": {
-            "description": "Project, for which the new token is created. The admin doesn't have to be assigned to it.",
+          "refresh_token": {
+            "description": "Refresh-token of the session, which should be ended",
             "type": "string",
-            "maxLength": 127,
-            "minLength": 4
-          }
-        }
-      },
-      "TokenRenewReq": {
-        "title": "TokenRenewReq",
-        "type": "object",
-        "properties": {
-          "project_id": {
-            "description": "Project, for which the new token is created. If not set, the project of the current token is used.",
-            "type": "string",
-            "maxLength": 127,
-            "minLength": 4,
-            "nullable": true
+            "maxLength": 512,
+            "minLength": 1
           }
         }
       },
@@ -2573,6 +2769,8 @@
         "required": [
           "access_token",
           "expires",
+          "refresh_token",
+          "session_expires",
           "token_type"
         ],
         "properties": {
@@ -2580,6 +2778,17 @@
             "type": "string"
           },
           "expires": {
+            "description": "Lifetime of the access-token in seconds",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "refresh_token": {
+            "description": "New refresh-token of the session, which replaces the one before",
+            "type": "string"
+          },
+          "session_expires": {
+            "description": "Seconds until the end of the session, after which a new login is required",
             "type": "integer",
             "format": "uint64",
             "minimum": 0.0

@@ -9,41 +9,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### BREAKING-CHANGES
 
-- removed the field `global.wireguard` from the `Ainari`-CRD, so it has to be removed from
-  existing resources
-- onsen requires the new config-group `[api]` and registers the address of its internal api
-  (default port `10426`, in kubernetes `https://<pod>.<service>.<namespace>.svc.cluster.local:8443`)
-  instead of the grpc-address with port `50051`. Ryokan knows the onsen-hosts and the location of
-  the images and snapshots by these addresses, so an existing deployment registers its onsen-hosts
-  as new hosts, their backup-target marks have to be set again and the existing images and
-  snapshots can't be read anymore without updating their `onsen_address` in the database of ryokan.
-- new messages between torii and izakaya for the key-exchange of the network-encryption, so all
-  torii and izakaya have to be updated together. The torii drop their persisted MLS-state in the
-  old format and join their groups again with new keys.
+- REST-API of onsen instead of grpc and wireguard (#1185):
+    - removed the field `global.wireguard` from the `Ainari`-CRD, so it has to be removed from
+      existing resources
+    - onsen requires the new config-group `[api]` and registers the address of its internal api
+      (default port `10426`, in kubernetes
+      `https://<pod>.<service>.<namespace>.svc.cluster.local:8443`) instead of the grpc-address
+      with port `50051`. Ryokan knows the onsen-hosts and the location of the images and snapshots
+      by these addresses, so an existing deployment registers its onsen-hosts as new hosts, their
+      backup-target marks have to be set again and the existing images and snapshots can't be
+      read anymore without updating their `onsen_address` in the database of ryokan.
+- improved MLS key-exchange of the network-encryption (#1195):
+    - new messages between torii and izakaya for the key-exchange, so all torii and izakaya have
+      to be updated together. The torii drop their persisted MLS-state in the old format and join
+      their groups again with new keys.
+- new token-handling with asymmetric signing and local verification (#1086), all components,
+  SDKs, the cli and the dashboard have to be updated together and all users have to log in again:
+    - miko signs the tokens asymmetrically (ES384 by default) instead of HS256 with a shared
+      secret, so old tokens are invalid
+    - config of miko: `auth.token_key_path` is replaced by `auth.signing_key_path` (PKCS#8 PEM)
+      and `auth.token_expire_time` by `auth.access_token_expire_time` (default `300`)
+    - secret `token-key` of the operator is replaced by `token-signing-key`, the field
+      `miko.token.expireTime` of the `Ainari`-CRD by `accessTokenExpireTime`,
+      `maxSessionLifetime` and `maxJobSessionLifetime`
+    - the `[miko] address` of all components has to reach the internal port of miko
+    - removed `PUT /v1alpha/token` and `PUT /v1alpha/token/project/admin`, replaced by the
+      refresh-grant of `POST /v1alpha/token`
+    - access-tokens expire after 5 minutes instead of 1 hour, so clients have to refresh them with
+      the refresh-token of their session. A session ends after 6 hours, then a new login is
+      required.
 
 ### Added
 
-- Added SBOM-creation for npm packages of the dashboard and go packages of the
-  kubernetes operator too
-- SBOM is now create in the CI and pushed to the file-share
-- REST-API of onsen with internal endpoints for the files and directories, which replaces the
-  grpc-connection from ryokan and sakura to onsen. Like the APIs of all other components, it
-  checks the token of the user against miko and is secured by TLS in kubernetes.
-- new internal endpoint `GET /v1alpha/network_crypto/mls/status/internal` of torii, which shows
-  the state of the key-exchange with every other torii of each network
-- new config-value `mls.commit_delay` of izakaya (default `1000` milliseconds), within which
-  queued additions and removals of a group are made with one commit
+- improved SBOM (#1072):
+    - Added SBOM-creation for npm packages of the dashboard and go packages of the
+      kubernetes operator too
+    - SBOM is now created in the CI and pushed to the file-share
+- REST-API of onsen (#1185):
+    - internal endpoints for the files and directories, which replace the grpc-connection from
+      ryokan and sakura to onsen. Like the APIs of all other components, it verifies the token of
+      the user and is secured by TLS in kubernetes.
+- improved MLS key-exchange of the network-encryption (#1195):
+    - new internal endpoint `GET /v1alpha/network_crypto/mls/status/internal` of torii, which
+      shows the state of the key-exchange with every other torii of each network
+    - new config-value `mls.commit_delay` of izakaya (default `1000` milliseconds), within which
+      queued additions and removals of a group are made with one commit
+- new token-handling with asymmetric signing and local verification (#1086):
+    - sessions with refresh-tokens (rotation and reuse-detection) and a maximal lifetime, logout
+      (`DELETE /v1alpha/token`), logout everywhere (`DELETE /v1alpha/token/all`) and the
+      revocation of the sessions of a user by an admin
+      (`DELETE /v1alpha/user/{user_id}/tokens/admin`)
+    - job-sessions for long-running jobs of isekai, hanami and sakura, which are not ended by a
+      logout of the user
+    - public keys of miko at `GET /v1alpha/token/keys` and the revocation-state for the other
+      components at `GET /v1alpha/token/state/internal`
+    - optional `project_id` of `POST /v1alpha/backup` of isekai, so admins can back up other
+      projects
+    - `ainarictl token revoke-all` and `switch_project`, `logout` and `logout_everywhere` in the
+      SDKs
+    - new config-values of miko in `[auth]`: `signing_algorithm` (`ES384`, `EdDSA` or `RS512` with
+      at least 4096 bits), `verification_keys` (additional public keys, e.g. for a key-change),
+      `max_session_lifetime` and `max_job_session_lifetime` (default 6 hours) and
+      `revocation_sync_interval` (default 5 seconds)
+    - new tables `sessions` and `auth_tombstones` and the column `users.token_version` in the
+      database of miko, which are created by the migrations at the start
+    - `effective_after` in the responses of the lock-endpoints of miko, after which all components
+      know the change of the lock
+    - `503`, if a component can't verify tokens, because it has no keys of miko yet, or if its
+      revocation-state is outdated for a write
+    - e2e-tests for the refresh, the project-switch, the logout and the logout everywhere, and
+      `testing/local_stack/miko_down_test.py` for the components without miko
 
 ### Changed
 
-- the keys of the network-encryption are switched per pair of torii, coordinated by signed and
-  encrypted MLS-messages between the two torii instead of the rounds of izakaya. A slow or silent
-  torii only holds back its own connections, and izakaya can't drop traffic by switching or
-  removing keys too early.
-- a torii, which joins a network, only gets new keys for its own connections, so it can't derive
-  the keys of the traffic between the other torii and the existing connections are not changed
-- old incoming keys are removed, when no packet arrives with them anymore, instead of after a
-  fixed time
+- new token-handling with asymmetric signing and local verification (#1086):
+    - the components verify the tokens locally with the public keys and the synced
+      revocation-state of miko, instead of asking miko for every request. Revoked tokens are
+      rejected by all components within the `revocation_sync_interval` of miko (default 5
+      seconds). Without miko, the tokens are accepted until they expire and writes of users are
+      rejected, as soon as the state is outdated.
+    - isekai waits after the lock of a project, until all components know the lock
+    - the SDKs and the dashboard refresh the access-tokens automatically, before they expire and
+      after a `401`. The dashboard switches the project with the refresh and ends its session at
+      the logout, `ainarictl` ends the session of every command after the command.
+    - the token of a user is invalidated by every change of its projects and roles, also in its
+      other projects, and is refreshed automatically by the clients
+- improved MLS key-exchange of the network-encryption (#1195):
+    - the keys of the network-encryption are switched per pair of torii, coordinated by signed and
+      encrypted MLS-messages between the two torii instead of the rounds of izakaya. A slow or
+      silent torii only holds back its own connections, and izakaya can't drop traffic by
+      switching or removing keys too early.
+    - a torii, which joins a network, only gets new keys for its own connections, so it can't
+      derive the keys of the traffic between the other torii and the existing connections are not
+      changed
+    - old incoming keys are removed, when no packet arrives with them anymore, instead of after a
+      fixed time
 
 ### Fixed
 
@@ -55,12 +115,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- removed the wireguard-tunnel between ryokan, onsen and sakura from the kubernetes-operator,
-  together with the wireguard-tools, iptables, iproute2 and sudo in the images of ryokan, onsen
-  and sakura
-- removed the grpc-server of onsen and its protobuf-definition `onsen_upload.proto`
-- removed the key-rotation rounds of izakaya with the endpoint
-  `POST /v1alpha/mls_group/{vni}/round/internal`
+- REST-API of onsen (#1185):
+    - removed the wireguard-tunnel between ryokan, onsen and sakura from the kubernetes-operator,
+      together with the wireguard-tools, iptables, iproute2 and sudo in the images of ryokan,
+      onsen and sakura
+    - removed the grpc-server of onsen and its protobuf-definition `onsen_upload.proto`
+- improved MLS key-exchange of the network-encryption (#1195):
+    - removed the key-rotation rounds of izakaya with the endpoint
+      `POST /v1alpha/mls_group/{vni}/round/internal`
 
 ## v0.23.0
 

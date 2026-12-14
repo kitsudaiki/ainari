@@ -14,7 +14,7 @@ internal_port = 10419
 file_path = "/etc/ainari/torii_db"
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [network]
 overlay_iface = "veth-gw"

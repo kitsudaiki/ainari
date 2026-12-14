@@ -20,7 +20,7 @@ internal_port = 10419
 file_path = "/etc/ainari/torii_db"
 
 [miko]
-address = "http://miko:11417"
+address = "http://miko:10417"
 
 [network]
 # there is no overlay-interface here, the TAP-devices are attached when they are created

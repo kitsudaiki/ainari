@@ -63,6 +63,9 @@ pub async fn run_server() -> Result<(), impl Error> {
     // errors and audit-events are also reported by background-jobs of the other services, which
     // act without a user, so the internal endpoints are authorized by the internal API-key alone
     .authorize_internal_endpoints_by_api_key();
+    // the tokens are verified locally with the keys and the revocation-state of miko, which are
+    // synced in the background
+    api_validation_config.start_token_verifier();
 
     // init server with openapi-docu-generator
     HttpServer::new(move || {

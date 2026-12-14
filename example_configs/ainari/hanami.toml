@@ -23,7 +23,7 @@ file_path = "/etc/ainari/hanami_db"
 #database = "hanami"
 
 [miko]
-address = "http://127.0.0.1:11417"
+address = "http://127.0.0.1:10417"
 
 [network]
 # range of the floating ip-addresses, which are handed out to the virtual machines

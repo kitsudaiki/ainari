@@ -124,14 +124,17 @@ pub async fn create_virtual_machine(
         resource_type: TaskResourceType::VirtualMachine,
         description: task_description.clone(),
         info: TaskVariant::CloudHypervisorVirtualMachineCreate(info),
+        session: crate::core::processing::task_session::TaskSession::default(),
         meta: TaskMeta::new(),
     };
-    super::super::task::add_task(task, &task_type, &context).inspect_err(|e| {
-        log::error!("Creating a train-task failed with error: {e}");
-        // in case of an error, delete the temp-directory with all downlaoded files of this task again
-        // TODO: revert all
-        // super::remove_all(&temp_dir);
-    })?;
+    super::super::task::add_task(task, &task_type, &context)
+        .await
+        .inspect_err(|e| {
+            log::error!("Creating a train-task failed with error: {e}");
+            // in case of an error, delete the temp-directory with all downlaoded files of this task again
+            // TODO: revert all
+            // super::remove_all(&temp_dir);
+        })?;
 
     // get new created task from database to get additional information
     let task_data = task_table::get_task(&task_uuid, &context)

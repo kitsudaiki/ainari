@@ -21,6 +21,7 @@ use crate::config;
 use crate::database::host_table::{self, HostResources};
 
 use ainari_api_structs::user_context::UserContext;
+use ainari_clients::token_session::TokenSession;
 use ainari_clients::virtual_machine as virtual_machine_clients;
 use ainari_common::error::AinariError;
 
@@ -43,23 +44,32 @@ const MAX_NUMBER_OF_CHECKS: u32 = 3600;
 /// * `virtual_machine_uuid` - UUID of the virtual_machine, which is deleted
 /// * `host_uuid` - UUID of the sakura-host, which runs the virtual_machine
 /// * `resources` - Cores, memory in MiB and disk-space in GiB of the virtual_machine
-/// * `context` - User context, whose token is used to request the sakura-host
+/// * `context` - User context of the deletion
+/// * `session` - Job-session, whose token is used to request the sakura-host, or None to use the
+///   token of the context
 pub fn spawn_delete_watcher(
     virtual_machine_uuid: Uuid,
     host_uuid: Uuid,
     resources: HostResources,
     context: UserContext,
+    session: Option<TokenSession>,
 ) {
     thread::spawn(move || {
         log::debug!("Started delete-watcher of VM {virtual_machine_uuid}.");
+        let mut session = session;
 
         // the http-client is bound to an actix-runtime, so the thread gets its own one
         let system = actix_rt::System::new();
-        let is_deleted = system.block_on(wait_for_deletion(
-            &virtual_machine_uuid,
-            &host_uuid,
-            &context,
-        ));
+        let is_deleted = system.block_on(async {
+            let is_deleted =
+                wait_for_deletion(&virtual_machine_uuid, &host_uuid, &context, &mut session).await;
+            if let Some(session) = session.as_mut()
+                && let Err(e) = session.end().await
+            {
+                log::warn!("Failed to end the job-session of the delete-watcher: {e}");
+            }
+            is_deleted
+        });
 
         if !is_deleted {
             log::error!(
@@ -93,7 +103,9 @@ pub fn spawn_delete_watcher(
 /// # Arguments
 /// * `virtual_machine_uuid` - UUID of the virtual_machine, which is deleted
 /// * `host_uuid` - UUID of the sakura-host, which runs the virtual_machine
-/// * `context` - User context, whose token is used to request the sakura-host
+/// * `context` - User context of the deletion
+/// * `session` - Job-session, whose token is used to request the sakura-host, or None to use the
+///   token of the context
 ///
 /// # Returns
 /// * `true` if the virtual_machine is deleted
@@ -102,11 +114,24 @@ async fn wait_for_deletion(
     virtual_machine_uuid: &Uuid,
     host_uuid: &Uuid,
     context: &UserContext,
+    session: &mut Option<TokenSession>,
 ) -> bool {
     for _ in 0..MAX_NUMBER_OF_CHECKS {
         actix_rt::time::sleep(CHECK_INTERVAL).await;
 
-        match is_deleted(virtual_machine_uuid, host_uuid, context).await {
+        // the deletion can take longer than the lifetime of a token, so the token of the
+        // job-session is refreshed, if needed
+        let token = match session.as_mut() {
+            None => context.token.clone(),
+            Some(session) => match session.context().await {
+                Ok(session_context) => session_context.token.clone(),
+                Err(e) => {
+                    log::warn!("Failed to refresh the token of the delete-watcher: {e}");
+                    continue;
+                }
+            },
+        };
+        match is_deleted(virtual_machine_uuid, host_uuid, context, &token).await {
             Ok(true) => return true,
             Ok(false) => {}
             Err(e) => log::warn!("Failed to check deletion of VM {virtual_machine_uuid}: {e}"),
@@ -121,7 +146,8 @@ async fn wait_for_deletion(
 /// # Arguments
 /// * `virtual_machine_uuid` - UUID of the virtual_machine, which is deleted
 /// * `host_uuid` - UUID of the sakura-host, which runs the virtual_machine
-/// * `context` - User context, whose token is used to request the sakura-host
+/// * `context` - User context of the deletion
+/// * `token` - Valid token, with which the sakura-host is requested
 ///
 /// # Returns
 /// * `Ok(bool)` with `true`, if the virtual_machine is deleted
@@ -130,6 +156,7 @@ async fn is_deleted(
     virtual_machine_uuid: &Uuid,
     host_uuid: &Uuid,
     context: &UserContext,
+    token: &String,
 ) -> Result<bool, AinariError> {
     let host_data = host_table::get_host(host_uuid, context).map_err(|_| {
         AinariError::internal(format!("Failed to get host {host_uuid} from database"))
@@ -137,7 +164,7 @@ async fn is_deleted(
 
     virtual_machine_clients::is_virtual_machine_deleted(
         &host_data.address,
-        &context.token,
+        token,
         &config::INTERNAL_API_KEY,
         virtual_machine_uuid,
         config::CONFIG.skip_tls_verification,

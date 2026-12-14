@@ -13,7 +13,7 @@ changed. The restore itself runs as job in the background, while the target-proj
 | Component | Role |
 |---|---|
 | **isekai** | Verifies the manifest and decrypts the metadata, calculates the plan, locks the target-project and runs the job, which calls all other components. |
-| **miko** | Holds the lock of the target-project, creates a missing project and gives an admin a token for the target-project. |
+| **miko** | Holds the lock of the target-project, creates a missing project and gives the job its own job-session for the target-project. |
 | **ryokan** | Reads the files of the package, copies the disks and images out of it to normal onsen-hosts and registers them as images of the project. |
 | **onsen** | The backup-target, which holds the package, and the normal onsen-hosts, which get the copies. |
 | **omamori** | Unwraps the payloads of the secrets with the wrap-key of the backup and stores them encrypted with its own key. Imports the public-keys. |
@@ -24,7 +24,7 @@ changed. The restore itself runs as job in the background, while the target-proj
 flowchart LR
     user["user"]
     isekai["isekai<br/>plan, job"]
-    miko["miko<br/>lock, project, token"]
+    miko["miko<br/>lock, project, job-session"]
     ryokan["ryokan<br/>package, copies, images"]
     backup["onsen<br/>backup-target"]
     onsen["onsen<br/>normal host"]
@@ -118,6 +118,7 @@ sequenceDiagram
         I->>M: POST /project/{project_id}/import/internal<br/>{name and quota of the backup}
     end
     I->>M: POST /project/{project_id}/lock/internal<br/>{job_uuid, reason: "restore of backup <uuid>"}
+    M-->>I: locked, effective_after (or 409)
     alt locked by a failed restore of the same backup and force
         M-->>I: 409
         I->>M: DELETE /project/{project_id}/lock/internal {failed job}
@@ -126,24 +127,27 @@ sequenceDiagram
         M-->>I: 409
         I-->>U: 409 Conflict
     end
-    opt restore into another project
-        I->>M: PUT /v1alpha/token/project/admin {project_id}
-        M-->>I: token of the admin for the target-project
-    end
+    I->>M: POST /v1alpha/token/job/internal<br/>{project_id, description: "isekai restore-job ..."}
+    M-->>I: job-session for the target-project (401, if not allowed)
     I->>DB: job (QUEUED)
     I->>I: add the job with the keys and the plan to the queue
     I-->>U: 201 {plan, job}
 ```
 
 The other components act on the project of the token, for example hanami reserves a new virtual
-machine within it. So a restore into another project gets a token of the admin for this project,
-also if the admin is not assigned to it.
+machine within it. So the job gets its own job-session for the target-project. Miko only gives
+admins a session for a project, to which they are not assigned. The job-session is independent of
+the login of the user, so a logout doesn't stop the restore, and it is ended at the end of the job.
 
 A failed restore keeps the project locked. Only a second restore of the same backup with `force`
 takes over its lock, because only the job, which holds a lock, can remove it. Every other lock,
 like the one of a running backup or of an admin, is never taken over.
 
 ## The job
+
+Like a backup, the job waits first, until `effective_after` has passed since the lock, so the lock
+applies to all components, before the project is changed (see
+[creation of a backup](backup_create.md#the-job)).
 
 The job checks the disks and images of the package against the manifest first, so a manipulated
 package changes nothing. If this check fails, the project is unlocked again, because it wasn't
@@ -155,6 +159,7 @@ sequenceDiagram
     participant R as ryokan
     participant M as miko
 
+    J->>J: wait until effective_after has passed since the lock
     loop every disk and image of the manifest
         J->>R: GET /backup/{uuid}/file_info/internal?path=...
         R-->>J: size and sha256

@@ -73,7 +73,7 @@ services:
       - AINARI_ADMIN_PASSPHRASE=${AINARI_PASSPHRASE:-asdfasdf}
     volumes:
       - ./testing/local_stack/configs/miko.toml:/etc/ainari/miko.toml:ro
-      - ./testing/local_stack/configs/token_key:/etc/ainari/token_key:ro
+      - ./testing/local_stack/configs/token_signing_key.pem:/etc/ainari/token_signing_key.pem:ro
     ports:
       - "11417:11417"
     networks:

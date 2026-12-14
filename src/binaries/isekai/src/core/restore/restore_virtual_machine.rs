@@ -56,7 +56,7 @@ impl<'a> Restorer<'a> {
         ));
         let target = export_project_networks(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &self.job.project_id,
             self.services.insecure(),
@@ -132,15 +132,20 @@ impl<'a> Restorer<'a> {
     /// Deletes the snapshot-image, which was only required to create the root-disk of a
     /// virtual_machine. A failure is only logged, because the virtual_machine is already restored.
     pub(super) async fn delete_temporary_image(&self, image_uuid: &Uuid) {
-        if let Err(e) = delete_image(
-            &self.services.endpoints.ryokan,
-            &self.services.token,
-            self.services.key(),
-            image_uuid,
-            self.services.insecure(),
-        )
-        .await
-        {
+        let deleted = match self.services.token().await {
+            Ok(token) => {
+                delete_image(
+                    &self.services.endpoints.ryokan,
+                    &token,
+                    self.services.key(),
+                    image_uuid,
+                    self.services.insecure(),
+                )
+                .await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = deleted {
             log::warn!("Failed to delete the temporary snapshot-image {image_uuid}: {e}");
         }
     }
@@ -165,7 +170,7 @@ impl<'a> Restorer<'a> {
         self.job.step(&format!("stop virtual_machine {uuid}"));
         let task = stop_virtual_machine_task(
             sakura_address,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             uuid,
             self.services.insecure(),
@@ -196,7 +201,7 @@ impl<'a> Restorer<'a> {
 
         let host = get_virtual_machine_host(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &existing.uuid,
             self.services.insecure(),
@@ -208,7 +213,7 @@ impl<'a> Restorer<'a> {
         };
         let task = restore_virtual_machine_from_backup(
             &host.address,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &existing.uuid,
             &request,
@@ -276,7 +281,7 @@ impl<'a> Restorer<'a> {
 
         let host = get_virtual_machine_host(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &reserved,
             self.services.insecure(),
@@ -284,7 +289,7 @@ impl<'a> Restorer<'a> {
         .await?;
         let task = create_virtual_machine_task(
             &host.address,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             &reserved,
             image_uuid,
@@ -305,7 +310,7 @@ impl<'a> Restorer<'a> {
     pub(super) async fn delete_virtual_machine(&self, uuid: &Uuid) -> Result<(), AinariError> {
         let host = match get_virtual_machine_host(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             uuid,
             self.services.insecure(),
@@ -318,7 +323,7 @@ impl<'a> Restorer<'a> {
         };
         delete_virtual_machine_in_hanami(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             uuid,
             self.services.insecure(),
@@ -328,7 +333,7 @@ impl<'a> Restorer<'a> {
         let start = Instant::now();
         while !is_virtual_machine_deleted(
             &host.address,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             uuid,
             self.services.insecure(),
@@ -352,7 +357,7 @@ impl<'a> Restorer<'a> {
     ) -> Result<Uuid, AinariError> {
         reserve_virtual_machine_internal(
             &self.services.endpoints.hanami,
-            &self.services.token,
+            &self.services.token().await?,
             self.services.key(),
             request,
             self.services.insecure(),

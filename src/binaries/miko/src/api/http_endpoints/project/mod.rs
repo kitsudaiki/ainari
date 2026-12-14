@@ -27,6 +27,7 @@ pub mod remove_user_from_project_admin_v1_0;
 pub mod unlock_project_admin_v1_0;
 pub mod unlock_project_internal_v1_0;
 
+use crate::core::token_state;
 use crate::database::project_table::{self, ProjectEntry};
 
 use ainari_api::error_mapping::*;
@@ -72,6 +73,7 @@ fn lock_resp(project_id: &String, context: &UserContext) -> Result<ProjectLockRe
     Ok(ProjectLockResp {
         project_id: project_id.clone(),
         lock: lock_of(&project, context)?,
+        effective_after: token_state::effective_after(),
     })
 }
 

@@ -45,7 +45,8 @@ pub async fn stop_virtual_machine(
         "Stop",
         TaskVariant::CloudHypervisorVirtualMachineStop,
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

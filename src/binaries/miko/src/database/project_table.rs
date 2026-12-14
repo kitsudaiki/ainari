@@ -17,8 +17,12 @@ use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
 use uuid::Uuid;
 
+use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::db_handle;
 use crate::database::quota_table;
+use crate::database::session_table;
+use crate::database::user_project_mapping_table;
+use crate::database::user_table;
 
 use ainari_api_structs::exports::QuotaExport;
 use ainari_api_structs::project_structs::ProjectLock;
@@ -381,7 +385,20 @@ pub fn delete_project(project_id: &String, context: &UserContext) -> Result<(), 
 
     let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
     use self::projects::dsl::*;
-    match diesel::delete(projects.filter(id.eq(project_id))).execute(&mut *conn) {
+    // the tokens of all users of the project are rejected by the increased token version, the
+    // sessions in the project are ended, and the tombstone rejects the tokens of the project, also
+    // if a project with the same ID is created again
+    let result = conn.transaction(|conn| {
+        let user_ids = user_project_mapping_table::user_ids_of_project(conn, project_id)?;
+        let deleted = diesel::delete(projects.filter(id.eq(project_id))).execute(conn)?;
+        if deleted > 0 {
+            user_table::bump_token_versions(conn, &user_ids)?;
+            session_table::revoke_sessions_of_project(conn, project_id)?;
+            auth_tombstone_table::add_tombstone(conn, TombstoneKind::Project, project_id)?;
+        }
+        Ok::<_, diesel::result::Error>(())
+    });
+    match result {
         Ok(_) => Ok(()),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
         Err(e) => {
@@ -456,6 +473,28 @@ pub fn lock_of(project: &ProjectEntry) -> Result<Option<ProjectLock>, String> {
 /// * `DbError::InternalError` if a database error occurs
 pub fn is_project_locked(project_id: &String) -> Result<bool, enums::DbError> {
     Ok(get_auth_project(project_id)?.locked_by_job.is_some())
+}
+
+/// Lists the IDs of all locked projects.
+///
+/// # Returns
+///
+/// The sorted IDs of the projects, or DbError::InternalError if there was an internal error.
+pub fn list_locked_projects() -> Result<Vec<String>, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    use self::projects::dsl::*;
+    match projects
+        .filter(locked_by_job.is_not_null())
+        .select(id)
+        .order(id.asc())
+        .load::<String>(&mut *conn)
+    {
+        Ok(project_ids) => Ok(project_ids),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
 }
 
 /// Locks a project for a job, like a backup or a restore.

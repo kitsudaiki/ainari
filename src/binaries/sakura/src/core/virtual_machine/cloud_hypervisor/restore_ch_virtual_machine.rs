@@ -32,6 +32,7 @@ use ainari_files::file_encryption::decrypt_file;
 
 use super::{connect_to_vmm, mark_error_on_failure, set_vm_state, snapshot_temp_directory};
 use crate::config;
+use crate::core::processing::task_session::TaskSession;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::VirtualMachineState;
 
@@ -49,6 +50,7 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 /// * `uuid` - Unique identifier of the virtual_machine to reset
 /// * `image_uuid` - Unique identifier of the image, which is a snapshot, to restore
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the root-disk was replaced by the snapshot
@@ -57,6 +59,7 @@ pub async fn restore_ch_virtual_machine(
     uuid: &Uuid,
     image_uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
         .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
@@ -73,7 +76,7 @@ pub async fn restore_ch_virtual_machine(
     // invalid image doesn't stop it at all
     let image_resp = get_image(
         &endpoints.ryokan,
-        &context.token,
+        &session.token(context).await?,
         &config::INTERNAL_API_KEY,
         image_uuid,
         config::CONFIG.skip_tls_verification,
@@ -87,7 +90,7 @@ pub async fn restore_ch_virtual_machine(
 
     let secret = get_secret_payload(
         &endpoints.omamori,
-        &context.token,
+        &session.token(context).await?,
         &image_resp.secret_uuid,
         config::CONFIG.skip_tls_verification,
     )
@@ -118,7 +121,7 @@ pub async fn restore_ch_virtual_machine(
         &image_resp,
         &secret,
         &root_disk_path,
-        &context.token,
+        &session.token(context).await?,
     )
     .await;
 

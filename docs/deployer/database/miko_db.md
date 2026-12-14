@@ -13,20 +13,27 @@ below are the ones of the SQLite-database; the MySQL-database uses `INT` for `IN
 Users with their passphrase-hash. The projects they belong to are stored in
 [user_project_mapping](#user_project_mapping).
 
-| field      | type         | is primary | constraints |
-| ---------- | ------------ | ---------- | ----------- |
-| id         | VARCHAR(256) | x          |             |
-| name       | VARCHAR(256) |            |             |
-| is_admin   | VARCHAR(8)   |            |             |
-| pw_hash    | VARCHAR(64)  |            |             |
-| salt       | VARCHAR(64)  |            |             |
-| created_at | VARCHAR(64)  |            |             |
-| created_by | VARCHAR(256) |            |             |
-| updated_at | VARCHAR(64)  |            |             |
-| updated_by | VARCHAR(256) |            |             |
+| field         | type         | is primary | constraints          |
+| ------------- | ------------ | ---------- | -------------------- |
+| id            | VARCHAR(256) | x          |                      |
+| name          | VARCHAR(256) |            |                      |
+| is_admin      | VARCHAR(8)   |            |                      |
+| token_version | BIGINT       |            | NOT NULL, default 0  |
+| pw_hash       | VARCHAR(64)  |            |                      |
+| salt          | VARCHAR(64)  |            |                      |
+| created_at    | VARCHAR(64)  |            |                      |
+| created_by    | VARCHAR(256) |            |                      |
+| updated_at    | VARCHAR(64)  |            |                      |
+| updated_by    | VARCHAR(256) |            |                      |
 
 `pw_hash` is `VARCHAR(256)` in the MySQL-database, because argon2-hashes in the PHC string format
 are longer than 64 characters. SQLite doesn't enforce the length of a `VARCHAR`.
+
+`token_version` is written into every token of the user (claim `tv`). It is increased, when the
+user is added to or removed from a project, its role within a project is changed or one of its
+projects is deleted. Tokens with an older version are rejected and have to be renewed, which reads
+the current roles. In the SQLite-database the column is at the end of the table, because SQLite
+can only append new columns.
 
 !!! note
 
@@ -93,6 +100,60 @@ Unique indexes:
 
     `project_id` and `user_id` are only the primary key for the queries, the SQL-table itself has no
     primary key constraint. Each of the two values alone can exist multiple times.
+
+## sessions
+
+Sessions of the logins of users and of the jobs of the components, which act for a user. Every
+access-token belongs to one session (claim `sid`) and is rejected, when its session was ended. The
+timestamps are unix-timestamps in seconds.
+
+- `kind` is `user` for the session of a login, and `job` for the session of a job, like a backup.
+  A logout or a logout everywhere only ends the sessions of the kind `user`.
+- `project_id` is the project of the last access-token, which is used by a refresh without a
+  requested project.
+- `refresh_hash` is the sha256-hash of the secret of the current refresh-token, which has the form
+  `<id>.<secret>`. Every refresh replaces it and moves the old one to `previous_refresh_hash`. A
+  refresh-token, which matches `previous_refresh_hash`, was used twice, so the session is ended.
+- `description` is empty for the sessions of logins, and describes the job for job-sessions.
+- `expires_at` is the maximal lifetime of the session (`auth.max_session_lifetime` or
+  `auth.max_job_session_lifetime`). Afterwards it can't be refreshed anymore and is deleted at the
+  next login.
+- `revoked_at` is set, when the session was ended before, by a logout, a logout everywhere, the end
+  of its job, the reuse of a refresh-token or the deletion of its user or project. NULL while it
+  is active.
+
+| field                 | type         | is primary | constraints   |
+| --------------------- | ------------ | ---------- | ------------- |
+| id                    | VARCHAR(40)  | x          | NOT NULL      |
+| kind                  | VARCHAR(8)   |            | NOT NULL      |
+| user_id               | VARCHAR(256) |            | NOT NULL      |
+| project_id            | VARCHAR(256) |            | NOT NULL      |
+| refresh_hash          | VARCHAR(64)  |            | NOT NULL      |
+| previous_refresh_hash | VARCHAR(64)  |            |               |
+| description           | TEXT         |            | NOT NULL      |
+| created_at            | BIGINT       |            | NOT NULL      |
+| expires_at            | BIGINT       |            | NOT NULL      |
+| revoked_at            | BIGINT       |            |               |
+
+Indexes:
+
+- `sessions_user_id`: `(user_id)`
+- `sessions_project_id`: `(project_id)`
+
+## auth_tombstones
+
+Users and projects, which were deleted. Tokens of a deleted user or project, which were created
+before the deletion (`iat` <= `deleted_at`), are rejected, also when a user or project with the same
+ID is created again. `kind` is `user` or `project`, `id` the ID of the deleted user or project.
+`deleted_at` is a unix-timestamp in seconds, so it can be compared with the `iat`-claim of the
+tokens. A second deletion of the same ID replaces the older entry. Entries are deleted at a login,
+when all tokens, which were created before the deletion, are expired.
+
+| field      | type         | is primary | constraints |
+| ---------- | ------------ | ---------- | ----------- |
+| kind       | VARCHAR(16)  | x          | NOT NULL    |
+| id         | VARCHAR(256) | x          | NOT NULL    |
+| deleted_at | BIGINT       |            | NOT NULL    |
 
 ## quotas
 

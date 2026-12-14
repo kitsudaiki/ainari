@@ -44,7 +44,8 @@ pub async fn start_virtual_machine(
         "Start",
         TaskVariant::CloudHypervisorVirtualMachineStart,
         &context,
-    )?;
+    )
+    .await?;
 
     Ok(CreatedJson(resp))
 }

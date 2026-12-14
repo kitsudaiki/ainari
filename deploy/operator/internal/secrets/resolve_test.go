@@ -16,6 +16,12 @@ package secrets
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 
@@ -83,7 +89,7 @@ func TestResolveCreatesSecretsOnce(t *testing.T) {
 
 	for _, ref := range []Ref{
 		InternalAPIKey, OnsenRegistrationKey, SakuraRegistrationKey, MLSGrantSigningKey,
-		MikoTokenKey, MikoAdminPassphrase, OmamoriEncryptionKey, MySQLRootPassword,
+		MikoTokenSigningKey, MikoAdminPassphrase, OmamoriEncryptionKey, MySQLRootPassword,
 		MySQLPassword(&ainari.Spec.MySQL, "izakaya"),
 		MySQLPassword(&ainari.Spec.MySQL, "omikuji"),
 		MySQLPassword(&ainari.Spec.MySQL, "isekai"),
@@ -205,6 +211,31 @@ func TestResolveExternalMySQL(t *testing.T) {
 	}
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "test", Name: generatedMySQLSecret}, &corev1.Secret{}); err == nil {
 		t.Errorf("passwords are generated for an external server")
+	}
+}
+
+func TestTokenSigningKey(t *testing.T) {
+	store, c := newStore()
+	if _, err := store.Resolve(context.Background(), testAinari()); err != nil {
+		t.Fatal(err)
+	}
+	key := getSecret(t, c, MikoTokenSigningKey.Secret).Data[MikoTokenSigningKey.Key]
+	if err := validateES384PEM(string(key)); err != nil {
+		t.Errorf("the generated token signing key is invalid: %v", err)
+	}
+
+	_, ed25519Key, _ := ed25519.GenerateKey(rand.Reader)
+	ed25519DER, _ := x509.MarshalPKCS8PrivateKey(ed25519Key)
+	p256Key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	p256DER, _ := x509.MarshalPKCS8PrivateKey(p256Key)
+	for _, invalid := range []string{
+		"", "asdfasdf", generateKey(),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: ed25519DER})),
+		string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p256DER})),
+	} {
+		if validateES384PEM(invalid) == nil {
+			t.Errorf("the invalid key %q is accepted", invalid)
+		}
 	}
 }
 

@@ -24,6 +24,7 @@ use ainari_common::functions::create_directory;
 use super::super::create_ch_virtual_machine::spawn_vmm_with_vm;
 use super::super::{mark_error_on_failure, set_vm_state, vm_directory};
 use super::transfer::receive_file;
+use crate::core::processing::task_session::TaskSession;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::VirtualMachineState;
 
@@ -41,6 +42,7 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 /// * `source_address` - Internal address of the source host
 /// * `boot` - Boot the virtual_machine after the import
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the virtual_machine was taken over
@@ -50,8 +52,9 @@ pub async fn import_ch_virtual_machine(
     source_address: &str,
     boot: bool,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    let result = import(uuid, source_address, boot, context).await;
+    let result = import(uuid, source_address, boot, context, session).await;
     mark_error_on_failure(uuid, context, result)
 }
 
@@ -61,6 +64,7 @@ async fn import(
     source_address: &str,
     boot: bool,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     let vm_dir = vm_directory(uuid);
     create_directory(&vm_dir).await?;
@@ -72,7 +76,7 @@ async fn import(
     log::info!("Import VM {uuid} from {source_address}");
     receive_file(
         source_address,
-        &context.token,
+        &session.token(context).await?,
         uuid,
         MigrationFile::Seed,
         &seed_path,
@@ -80,7 +84,7 @@ async fn import(
     .await?;
     receive_file(
         source_address,
-        &context.token,
+        &session.token(context).await?,
         uuid,
         MigrationFile::RootDisk,
         &root_disk_path,

@@ -144,6 +144,7 @@ mod tests {
             resource_type: resource_type.clone(),
             description: "task1".to_string(),
             info: TaskVariant::CloudHypervisorVirtualMachineCreate(info1),
+            session: crate::core::processing::task_session::TaskSession::default(),
             meta: TaskMeta::new(),
         };
         let task2 = Task {
@@ -152,6 +153,7 @@ mod tests {
             resource_type: resource_type.clone(),
             description: "task2".to_string(),
             info: TaskVariant::CloudHypervisorVirtualMachineCreate(info2),
+            session: crate::core::processing::task_session::TaskSession::default(),
             meta: TaskMeta::new(),
         };
 

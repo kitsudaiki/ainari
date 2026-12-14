@@ -30,6 +30,7 @@ serde_urlencoded = "0.7"
 # exactly one of `aws_lc_rs` and `rust_crypto` must be enabled, otherwise jsonwebtoken can not
 # determine a crypto-provider and panics at runtime instead of failing to compile.
 jsonwebtoken = { version = "12", features = ["aws_lc_rs"] }
+base64 = "0.23"
 # passphrase-hashing
 argon2 = "0.6"
 # constant-time comparison of the legacy passphrase-hashes

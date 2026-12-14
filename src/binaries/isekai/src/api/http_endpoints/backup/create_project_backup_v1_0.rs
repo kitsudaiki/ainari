@@ -43,7 +43,9 @@ started again afterwards. Otherwise the virtual_machines are only paused shortly
 `include_images` the files of the images of the project are copied into the backup as well.
 
 The backup is encrypted with a key, which is derived from the `passphrase`. The passphrase is not
-stored, so the backup can't be restored without it."###,
+stored, so the backup can't be restored without it.
+
+With `project_id` admins can create a backup of another project than the one of their token."###,
     error_code = 400,
     error_code = 401,
     error_code = 403,
@@ -58,6 +60,7 @@ pub async fn create_project_backup(
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
 
     let body = body.into_inner();
+    let project_id = body.project_id;
     let backup = BackupJob {
         scope: BackupScope::Project,
         passphrase: body.passphrase,
@@ -65,6 +68,6 @@ pub async fn create_project_backup(
         include_images: body.include_images,
     };
     Ok(CreatedJson(
-        super::start_backup(&body.name, backup, &context).await?,
+        super::start_backup(&body.name, backup, project_id, &context).await?,
     ))
 }

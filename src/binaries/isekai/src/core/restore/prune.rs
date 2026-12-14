@@ -51,7 +51,11 @@ impl Restorer<'_> {
     /// Deletes a single resource of the project.
     async fn delete_resource(&self, resource: &PlannedResource) -> Result<(), AinariError> {
         let services = self.services;
-        let (token, key, insecure) = (&services.token, services.key(), services.insecure());
+        let (token, key, insecure) = (
+            &services.token().await?,
+            services.key(),
+            services.insecure(),
+        );
         let uuid = &resource.uuid;
 
         match resource.resource_type.as_str() {
