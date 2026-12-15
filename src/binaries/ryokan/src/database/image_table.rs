@@ -157,7 +157,7 @@ pub fn add_new_image(
 /// # Returns
 /// * `QueryResult<usize>` - The number of rows affected by the insert operation
 pub fn add_image(image: ImageEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     // a backup-target never stores normal images or snapshots. The host-selection already skips
@@ -201,7 +201,7 @@ fn check_no_backup_target(conn: &mut DbConnection, address: &str) -> QueryResult
 /// # Returns
 /// * `QueryResult<Vec<ImageEntry>>` - The images of the project
 pub fn list_ready_images_of_project(project: &str) -> QueryResult<Vec<ImageEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     images
@@ -221,7 +221,7 @@ pub fn list_ready_images_of_project(project: &str) -> QueryResult<Vec<ImageEntry
 /// # Returns
 /// * `QueryResult<Option<ImageEntry>>` - The image, or None, if the UUID is not used
 pub fn find_image(image_uuid: &Uuid) -> QueryResult<Option<ImageEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     images
@@ -242,7 +242,7 @@ pub fn find_image(image_uuid: &Uuid) -> QueryResult<Option<ImageEntry>> {
 /// # Returns
 /// * `QueryResult<usize>` - The number of rows affected by the insert operation
 pub fn put_image(image: ImageEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     conn.transaction(|conn| {
@@ -280,7 +280,7 @@ pub fn count_images_on_onsen(conn: &mut DbConnection, address: &str) -> QueryRes
 /// # Returns
 /// * `QueryResult<bool>` - True, if the UUID is already used
 pub fn is_uuid_taken(image_uuid: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     images
@@ -302,7 +302,7 @@ pub fn is_uuid_taken(image_uuid: &Uuid) -> QueryResult<bool> {
 /// # Returns
 /// * `Result<ImageEntry, enums::DbError>` - The requested image or an error
 pub fn get_image(image_uuid: &Uuid, context: &UserContext) -> Result<ImageEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     // Start building the query with basic filters
@@ -338,7 +338,7 @@ pub fn get_image(image_uuid: &Uuid, context: &UserContext) -> Result<ImageEntry,
 /// # Returns
 /// * `QueryResult<Vec<ImageEntry>>` - A vector of accessible images or an error
 pub fn list_images(context: &UserContext) -> QueryResult<Vec<ImageEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     // Start building the query with basic filters
@@ -363,7 +363,7 @@ pub fn list_images(context: &UserContext) -> QueryResult<Vec<ImageEntry>> {
 /// # Returns
 /// * `QueryResult<i64>` - The count of accessible images or an error
 pub fn count_images(context: &UserContext) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     // Start building the query with basic filters
@@ -390,7 +390,7 @@ pub fn count_images(context: &UserContext) -> QueryResult<i64> {
 ///
 /// A QueryResult containing the count of images as an i64
 pub fn count_images_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     images
@@ -427,7 +427,7 @@ pub fn update_image_status(
     // First verify that the image exists and is accessible to the user
     get_image(image_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     let target = images.filter(uuid.eq(image_uuid.to_string()));
@@ -479,7 +479,7 @@ pub fn delete_image(image_uuid: &Uuid, context: &UserContext) -> Result<(), enum
     // First verify that the image exists and is accessible to the user
     get_image(image_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::images::dsl::*;
 
     match diesel::delete(images.filter(uuid.eq(image_uuid.to_string()))).execute(&mut *conn) {
@@ -500,7 +500,7 @@ mod tests {
 
     fn hard_delete_image(image_uuid: &Uuid) {
         use self::images::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(images.filter(uuid.eq(image_uuid.to_string()))).execute(&mut *conn);
     }
 

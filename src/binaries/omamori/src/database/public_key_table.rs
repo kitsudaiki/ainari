@@ -111,7 +111,7 @@ pub fn add_new_public_key(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_public_key(entry: PublicKeyEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
     diesel::insert_into(public_keys)
         .values(entry)
@@ -133,7 +133,7 @@ pub fn get_public_key(
     public_key_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<PublicKeyEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     let mut query = public_keys
@@ -169,7 +169,7 @@ pub fn get_public_key(
 /// # Returns
 /// A QueryResult containing a vector of PublicKeyEntry objects
 pub fn list_public_keys(context: &UserContext) -> QueryResult<Vec<PublicKeyEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     let mut query = public_keys.into_boxed();
@@ -194,7 +194,7 @@ pub fn list_public_keys(context: &UserContext) -> QueryResult<Vec<PublicKeyEntry
 ///
 /// A QueryResult containing the count of public-keys as an i64
 pub fn count_public_keys_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     public_keys
@@ -215,7 +215,7 @@ pub fn count_public_keys_of_project(project: &str) -> QueryResult<i64> {
 /// A QueryResult containing the count of public-keys as an i64
 #[cfg(test)]
 pub fn count_public_keys(context: &UserContext) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     let mut query = public_keys.into_boxed();
@@ -240,7 +240,7 @@ pub fn count_public_keys(context: &UserContext) -> QueryResult<i64> {
 ///
 /// A QueryResult containing the public_keys of the project
 pub fn list_public_keys_of_project(project: &str) -> QueryResult<Vec<PublicKeyEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     public_keys
@@ -261,7 +261,7 @@ pub fn list_public_keys_of_project(project: &str) -> QueryResult<Vec<PublicKeyEn
 ///
 /// A QueryResult containing the public-key, or None, if the UUID is not used
 pub fn find_public_key(entry_uuid: &Uuid) -> QueryResult<Option<PublicKeyEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     public_keys
@@ -283,7 +283,7 @@ pub fn find_public_key(entry_uuid: &Uuid) -> QueryResult<Option<PublicKeyEntry>>
 ///
 /// A QueryResult indicating the number of rows affected by the insert operation
 pub fn put_public_key(entry: PublicKeyEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     conn.transaction(|conn| {
@@ -304,7 +304,7 @@ pub fn put_public_key(entry: PublicKeyEntry) -> QueryResult<usize> {
 /// A Result indicating success or an error
 #[cfg(test)]
 pub fn force_delete_public_key(public_key_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
     match diesel::delete(public_keys.filter(uuid.eq(public_key_uuid.to_string())))
         .execute(&mut *conn)
@@ -341,7 +341,7 @@ pub fn delete_public_key(
     // Verify the public-key exists and the user has permission to delete it
     get_public_key(public_key_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
     match diesel::delete(public_keys.filter(uuid.eq(public_key_uuid.to_string())))
         .execute(&mut *conn)
@@ -364,7 +364,7 @@ pub fn delete_public_key(
 /// A Result indicating success or an error
 #[cfg(test)]
 pub fn delete_all_public_key() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
     match diesel::delete(public_keys).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -387,7 +387,7 @@ mod tests {
 
     fn hard_delete_public_key(public_key_uuid: &Uuid) {
         use self::public_keys::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(public_keys.filter(uuid.eq(public_key_uuid.to_string())))
             .execute(&mut *conn);
     }

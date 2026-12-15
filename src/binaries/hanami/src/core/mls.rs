@@ -307,7 +307,10 @@ async fn store_grant(
         return Err(ErrorResponse::InternalError("Internal Error".to_string()));
     }
 
-    let grant = MlsGrant::sign(payload, &config::MLS_GRANT_SIGNING_KEY);
+    let grant = MlsGrant::sign(payload, &config::MLS_GRANT_SIGNING_KEY).map_err(|e| {
+        ainari_api::report_internal_error!(None, "Failed to sign the MLS-grant: {e}");
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })?;
     izakaya_clients::store_mls_grant(
         &endpoints.izakaya,
         &config::INTERNAL_API_KEY,

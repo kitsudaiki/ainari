@@ -47,10 +47,11 @@ pub async fn create_route(
     insecure_client: bool,
 ) -> Result<RouteResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/route/internal");
 
-    let json_str = serde_json::to_string(route).unwrap();
+    let json_str = serde_json::to_string(route)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -86,7 +87,7 @@ pub async fn list_route(
     insecure_client: bool,
 ) -> Result<RouteListResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/route/internal");
 
     let response = client
@@ -126,10 +127,11 @@ pub async fn update_route(
     insecure_client: bool,
 ) -> Result<RouteResp, AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/route/{route_uuid}/internal");
 
-    let json_str = serde_json::to_string(route).unwrap();
+    let json_str = serde_json::to_string(route)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .put(url)
@@ -168,7 +170,7 @@ pub async fn delete_route(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = torii_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/route/{route_uuid}/internal");
 
     let response = client

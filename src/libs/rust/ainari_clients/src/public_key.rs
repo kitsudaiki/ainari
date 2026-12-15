@@ -48,7 +48,7 @@ pub async fn get_public_key(
     insecure_client: bool,
 ) -> Result<PublicKeyInternalResp, AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/public_key/{public_key_uuid}/internal");
 
     let response = client
@@ -87,7 +87,7 @@ pub async fn delete_public_key(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = omamori_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/public_key/{public_key_uuid}");
 
     let response = client

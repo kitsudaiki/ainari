@@ -51,7 +51,7 @@ pub fn get_token_state() -> Result<TokenStateResp, DbError> {
         deleted_projects: auth_tombstone_table::list_tombstones(TombstoneKind::Project)?,
         locked_projects: project_table::list_locked_projects()?,
     };
-    state.revision = revision_of(&state);
+    state.revision = revision_of(&state)?;
     Ok(state)
 }
 
@@ -64,15 +64,17 @@ pub fn get_token_state() -> Result<TokenStateResp, DbError> {
 ///
 /// # Returns
 ///
-/// The revision as hex-string.
-fn revision_of(state: &TokenStateResp) -> String {
+/// The revision as hex-string, or DbError::InternalError if the state could not be serialized.
+fn revision_of(state: &TokenStateResp) -> Result<String, DbError> {
     let without_revision = TokenStateResp {
         revision: String::new(),
         ..state.clone()
     };
-    let serialized = serde_json::to_string(&without_revision)
-        .expect("serialization of the token-state can not fail");
-    sha256_hash(&serialized)
+    let serialized = serde_json::to_string(&without_revision).map_err(|e| {
+        log::error!("Failed to serialize the token-state: {e}");
+        DbError::InternalError
+    })?;
+    Ok(sha256_hash(&serialized))
 }
 
 #[cfg(test)]

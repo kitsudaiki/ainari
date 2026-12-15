@@ -256,14 +256,17 @@ impl MlsGrant {
     /// * `key` - Signing-key of hanami
     ///
     /// # Returns
-    /// The signed grant
-    pub fn sign(payload: &MlsGrantPayload, key: &SigningKey) -> MlsGrant {
-        let bytes = serde_json::to_vec(payload).expect("a grant can always be serialized");
+    /// The signed grant, or an error, if the payload can not be serialized
+    pub fn sign(
+        payload: &MlsGrantPayload,
+        key: &SigningKey,
+    ) -> Result<MlsGrant, serde_json::Error> {
+        let bytes = serde_json::to_vec(payload)?;
         let signature = key.sign(&bytes);
-        MlsGrant {
+        Ok(MlsGrant {
             payload: BASE64.encode(&bytes),
             signature: BASE64.encode(signature.to_bytes()),
-        }
+        })
     }
 
     /// Checks the signature of a grant and returns its content.
@@ -480,7 +483,7 @@ mod tests {
     #[test]
     fn a_signed_grant_is_verified_with_the_public_key() {
         let key = SigningKey::from_bytes(&[7u8; 32]);
-        let grant = MlsGrant::sign(&payload(), &key);
+        let grant = MlsGrant::sign(&payload(), &key).unwrap();
 
         let public_key = parse_verifying_key(&encode_verifying_key(&key)).unwrap();
         assert_eq!(grant.verify(&public_key).unwrap(), payload());
@@ -493,7 +496,7 @@ mod tests {
     #[test]
     fn a_changed_grant_is_refused() {
         let key = SigningKey::from_bytes(&[7u8; 32]);
-        let mut grant = MlsGrant::sign(&payload(), &key);
+        let mut grant = MlsGrant::sign(&payload(), &key).unwrap();
 
         let mut changed = payload();
         changed.client_id = "10.0.0.6".to_string();

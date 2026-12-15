@@ -123,7 +123,7 @@ pub fn is_deleted_since(
     object_id: &str,
     issued_at: u64,
 ) -> Result<bool, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::auth_tombstones::dsl::*;
     match auth_tombstones
         .filter(kind.eq(tombstone_kind.as_str()).and(id.eq(object_id)))
@@ -154,7 +154,7 @@ pub fn is_deleted_since(
 pub fn list_tombstones(
     tombstone_kind: TombstoneKind,
 ) -> Result<BTreeMap<String, i64>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::auth_tombstones::dsl::*;
     match auth_tombstones
         .filter(kind.eq(tombstone_kind.as_str()))
@@ -181,7 +181,7 @@ pub fn list_tombstones(
 /// Ok(()) if the old tombstones were deleted, or DbError::InternalError if there was an
 /// internal error.
 pub fn prune_tombstones(max_age: u64) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::auth_tombstones::dsl::*;
     let oldest = now_timestamp() - max_age as i64;
     match diesel::delete(auth_tombstones.filter(deleted_at.lt(oldest))).execute(&mut *conn) {
@@ -200,7 +200,7 @@ pub fn prune_tombstones(max_age: u64) -> Result<(), enums::DbError> {
 /// * `object_id` - The ID of the user or project
 #[cfg(test)]
 pub fn hard_delete_tombstone(object_id: &str) {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::auth_tombstones::dsl::*;
     let _ = diesel::delete(auth_tombstones.filter(id.eq(object_id))).execute(&mut *conn);
 }
@@ -212,7 +212,7 @@ mod tests {
     use serial_test::serial;
 
     fn set_deleted_at(object_id: &str, timestamp: i64) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::auth_tombstones::dsl::*;
         diesel::update(auth_tombstones.filter(id.eq(object_id)))
             .set(deleted_at.eq(timestamp))
@@ -227,7 +227,7 @@ mod tests {
     }
 
     fn add(tombstone_kind: TombstoneKind, object_id: &str) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         add_tombstone(&mut conn, tombstone_kind, object_id).unwrap();
     }
 

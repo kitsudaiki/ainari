@@ -302,6 +302,10 @@ where
 }
 
 impl From<Vec<String>> for DbVecString {
+    #[allow(
+        clippy::expect_used,
+        reason = "serializing it to json has no failure-case"
+    )]
     fn from(vec: Vec<String>) -> Self {
         // serializing a Vec<String> has no failure-case, so the error is not propagated here
         let json_string = serde_json::to_string(&vec).expect("Failed to serialize Vec<String>");
@@ -349,6 +353,10 @@ where
 }
 
 impl From<HashMap<String, String>> for DbMapString {
+    #[allow(
+        clippy::expect_used,
+        reason = "serializing it to json has no failure-case"
+    )]
     fn from(map: HashMap<String, String>) -> Self {
         // serializing a HashMap<String, String> has no failure-case, so the error is not
         // propagated here

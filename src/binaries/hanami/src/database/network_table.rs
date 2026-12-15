@@ -122,7 +122,7 @@ pub fn add_new_network(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_network(network: NetworkEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
     diesel::insert_into(networks)
         .values(network)
@@ -144,7 +144,7 @@ pub fn get_network(
     network_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<NetworkEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     let mut query = networks
@@ -180,7 +180,7 @@ pub fn get_network(
 /// # Returns
 /// A QueryResult containing a vector of NetworkEntry objects
 pub fn list_networks(context: &UserContext) -> QueryResult<Vec<NetworkEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     let mut query = networks.into_boxed();
@@ -206,7 +206,7 @@ pub fn list_networks(context: &UserContext) -> QueryResult<Vec<NetworkEntry>> {
 ///
 /// A QueryResult containing the count of networks as an i64
 pub fn count_networks_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     networks
@@ -227,7 +227,7 @@ pub fn count_networks_of_project(project: &str) -> QueryResult<i64> {
 /// A Result indicating success or an error
 #[cfg(test)]
 pub fn force_delete_network(network_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
     match diesel::delete(networks.filter(uuid.eq(network_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -259,7 +259,7 @@ pub fn delete_network(network_uuid: &Uuid, context: &UserContext) -> Result<(), 
     // Verify the meta network exists and the user has permission to delete it
     get_network(network_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
     match diesel::delete(networks.filter(uuid.eq(network_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -280,7 +280,7 @@ pub fn delete_network(network_uuid: &Uuid, context: &UserContext) -> Result<(), 
 /// A Result indicating success or an error
 #[allow(dead_code)]
 pub fn delete_all_network() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
     match diesel::delete(networks).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -303,7 +303,7 @@ pub fn delete_all_network() -> Result<(), enums::DbError> {
 /// # Returns
 /// `true` if the network has its encryption disabled, `NotFound` if it doesn't exist
 pub fn is_encryption_disabled(network_uuid: &Uuid) -> Result<bool, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     match networks
@@ -325,7 +325,7 @@ pub fn is_encryption_disabled(network_uuid: &Uuid) -> Result<bool, enums::DbErro
 /// # Returns
 /// A QueryResult containing the UUIDs
 pub fn list_networks_without_encryption() -> QueryResult<Vec<Uuid>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     let uuids: Vec<String> = networks
@@ -348,7 +348,7 @@ pub fn list_networks_without_encryption() -> QueryResult<Vec<Uuid>> {
 /// # Returns
 /// A QueryResult containing the network, or None, if the UUID is not used
 pub fn find_network(network_uuid: &Uuid) -> QueryResult<Option<NetworkEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     networks
@@ -370,7 +370,7 @@ pub fn find_network(network_uuid: &Uuid) -> QueryResult<Option<NetworkEntry>> {
 /// # Returns
 /// A QueryResult indicating the number of rows affected by the insert operation
 pub fn put_network(network: NetworkEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     conn.transaction(|conn| {
@@ -410,7 +410,7 @@ pub fn get_or_assign_vni(network_uuid: &Uuid) -> Result<u32, enums::DbError> {
         log::error!("Database-error: {e:?}");
         enums::DbError::InternalError
     };
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
     let network = || networks.filter(uuid.eq(network_uuid.to_string()));
 
@@ -464,7 +464,7 @@ pub fn get_or_assign_vni(network_uuid: &Uuid) -> Result<u32, enums::DbError> {
 /// # Returns
 /// A QueryResult containing the networks of the project
 pub fn list_networks_of_project(project: &str) -> QueryResult<Vec<NetworkEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::networks::dsl::*;
 
     networks
@@ -481,7 +481,7 @@ mod tests {
 
     fn hard_delete_network(network_uuid: &Uuid) {
         use self::networks::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ =
             diesel::delete(networks.filter(uuid.eq(network_uuid.to_string()))).execute(&mut *conn);
     }

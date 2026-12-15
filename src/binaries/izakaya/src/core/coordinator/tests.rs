@@ -50,6 +50,7 @@ fn grant(vni: u32, client_id: &str, action: MlsGrantAction, now: i64) -> MlsGran
         },
         &key(),
     )
+    .unwrap()
 }
 
 fn allow(vni: u32, client_id: &str, now: i64) {
@@ -143,7 +144,8 @@ fn a_forged_grant_is_refused() {
             expires_at: now + 600,
         },
         &SigningKey::from_bytes(&[9u8; 32]),
-    );
+    )
+    .unwrap();
     assert!(matches!(
         store_grant(&forged, &key().verifying_key(), now),
         Err(ErrorResponse::BadRequest(_))

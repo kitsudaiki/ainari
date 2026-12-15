@@ -20,6 +20,7 @@ use ainari_common::constants::*;
 use ainari_hardware::cpu::*;
 
 use super::worker_thread::WorkerThread;
+use ainari_common::sync::MutexExt;
 
 lazy_static::lazy_static! {
     pub static ref WORKER_HANDLER: Arc<Mutex<WorkerHandler>> = Arc::new(Mutex::new(init_worker_handler()));
@@ -43,7 +44,7 @@ pub struct WorkerHandler {
 ///
 /// * `task` - The task to enqueue
 pub fn add_task_to_queue(task: Task) {
-    let mut worker_handler = WORKER_HANDLER.lock().expect("mutex poisoned");
+    let mut worker_handler = WORKER_HANDLER.lock_or_recover();
 
     let num: u128 = task.resouce_uuid.as_u128();
     let worker_id = num % worker_handler.worker_threads.len() as u128;
@@ -60,24 +61,20 @@ pub fn add_task_to_queue(task: Task) {
 ///
 /// # Returns
 /// A new WorkerHandler with initialized worker threads.
-///
-/// # Panics
-/// Panics if unable to determine the number of available CPU threads.
 pub fn init_worker_handler() -> WorkerHandler {
     let mut worker_handler = WorkerHandler {
         worker_threads: Vec::new(),
     };
 
-    // get number of cpu-threads of the local system
+    // get number of cpu-threads of the local system and reserve NUMBER_OF_RESERVED_THREADS
+    // threads for other tasks, but always start at least one worker-thread
     let mut number_of_threads = match get_number_of_cpu_threads() {
-        Ok(number_of_threads) => {
-            // reserve NUMBER_OF_RESERVED_THREADS threads for other tasks
-            number_of_threads - NUMBER_OF_RESERVED_THREADS
-        }
+        Ok(number_of_threads) => number_of_threads
+            .saturating_sub(NUMBER_OF_RESERVED_THREADS)
+            .max(1),
         Err(e) => {
-            let msg = format!("Failed to get number of cpu-threads: {e}");
-            log::error!("{msg}");
-            panic!("{msg}");
+            log::error!("Failed to get number of cpu-threads, so only one is used: {e}");
+            1
         }
     };
 

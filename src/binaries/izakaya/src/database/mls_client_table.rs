@@ -43,7 +43,7 @@ pub struct MlsClientEntry {
 /// # Returns
 /// `Ok(())` once the contact is recorded
 pub fn touch_client(seen_client_id: &str, now: i64) -> QueryResult<()> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     conn.transaction(|conn| {
         use self::mls_clients::dsl::*;
         let updated = diesel::update(mls_clients.filter(client_id.eq(seen_client_id)))
@@ -69,7 +69,7 @@ pub fn touch_client(seen_client_id: &str, now: i64) -> QueryResult<()> {
 /// # Returns
 /// The unix-time in seconds of the last contact, or `None` if the gateway never got in touch
 pub fn last_seen_of(seen_client_id: &str) -> QueryResult<Option<i64>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::mls_clients::dsl::*;
     mls_clients
         .filter(client_id.eq(seen_client_id))

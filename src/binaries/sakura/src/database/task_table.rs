@@ -23,6 +23,7 @@ use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 table! {
     tasks (uuid) {
@@ -133,7 +134,7 @@ pub fn add_new_task(
 /// # Returns
 /// * `QueryResult<usize>` - Number of rows affected by the insert operation
 fn add_task(task: TaskEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     diesel::insert_into(tasks).values(task).execute(&mut *conn)
@@ -151,7 +152,7 @@ fn add_task(task: TaskEntry) -> QueryResult<usize> {
 /// # Returns
 /// * `Result<TaskEntry, enums::DbError>` - The requested task or an error if not found or other error occurs
 pub fn get_task(task_uuid: &Uuid, context: &UserContext) -> Result<TaskEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     // Start building the query with the required filters
@@ -191,7 +192,7 @@ pub fn list_tasks(
     context: &UserContext,
     filter_resource_uuid: Option<&Uuid>,
 ) -> QueryResult<Vec<TaskEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     // Start building the query, which is only restricted by the access control
@@ -222,7 +223,7 @@ pub fn list_tasks(
 /// # Returns
 /// * `Result<(), enums::DbError>` - Ok(()) if successful, an error if the task was not found or another error occurred
 pub fn update_task_state(task_uuid: &Uuid, new_state: &TaskState) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     // Execute everything inside a transaction
@@ -270,7 +271,7 @@ pub fn update_task_state(task_uuid: &Uuid, new_state: &TaskState) -> Result<(), 
 
 /// Appends a new message to the task's messages list.
 pub fn add_message_to_task(task_uuid: &Uuid, new_message: &str) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     // Run inside a transaction so if anything fails, the database remains untouched
@@ -317,7 +318,7 @@ pub fn add_message_to_task(task_uuid: &Uuid, new_message: &str) -> Result<(), en
 /// * `Ok(usize)` with the number of tasks, which were marked as failed
 /// * `Err(diesel::result::Error)` if the database failed, in which case no task was changed
 pub fn fail_unfinished_tasks(message: &str) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     conn.transaction::<_, diesel::result::Error, _>(|transaction_conn| {
@@ -353,7 +354,7 @@ pub fn fail_unfinished_tasks(message: &str) -> QueryResult<usize> {
 /// # Returns
 /// * `bool` - true if the task is aborted, false if not found or not aborted
 pub fn is_aborted(task_uuid: &Uuid) -> bool {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::tasks::dsl::*;
 
     // Build and execute the query to get the task
@@ -380,7 +381,7 @@ mod tests {
 
     fn hard_delete_task(task_uuid: &Uuid) {
         use self::tasks::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock_or_recover();
         let _ = diesel::delete(tasks.filter(uuid.eq(task_uuid.to_string()))).execute(&mut *conn);
     }
 

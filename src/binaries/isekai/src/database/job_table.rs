@@ -146,7 +146,7 @@ pub fn add_new_job(
 ///
 /// A QueryResult indicating the number of rows affected
 fn add_job(entry: JobEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
     diesel::insert_into(jobs).values(entry).execute(&mut *conn)
 }
@@ -164,7 +164,7 @@ fn add_job(entry: JobEntry) -> QueryResult<usize> {
 ///
 /// A Result containing the JobEntry, or a DbError if not found or an error occurs
 pub fn get_job(job_uuid: &Uuid, context: &UserContext) -> Result<JobEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     let mut query = jobs.filter(uuid.eq(job_uuid.to_string())).into_boxed();
@@ -199,7 +199,7 @@ pub fn list_jobs(
     context: &UserContext,
     filter_backup_uuid: Option<&Uuid>,
 ) -> QueryResult<Vec<JobEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     let mut query = jobs.into_boxed();
@@ -226,7 +226,7 @@ pub fn list_jobs(
 ///
 /// A QueryResult containing the jobs of the backup
 pub fn list_jobs_of_backup(filter_backup_uuid: &Uuid) -> QueryResult<Vec<JobEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     jobs.filter(backup_uuid.eq(filter_backup_uuid.to_string()))
@@ -246,7 +246,7 @@ pub fn list_jobs_of_backup(filter_backup_uuid: &Uuid) -> QueryResult<Vec<JobEntr
 ///
 /// Ok, if the job was updated, `NotFound`, if it doesn't exist
 pub fn update_job_state(job_uuid: &Uuid, new_state: JobState) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     let target = jobs.filter(uuid.eq(job_uuid.to_string()));
@@ -284,7 +284,7 @@ pub fn update_job_state(job_uuid: &Uuid, new_state: JobState) -> Result<(), enum
 ///
 /// Ok, if the job was updated, `NotFound`, if it doesn't exist
 pub fn set_job_step(job_uuid: &Uuid, new_step: &str) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     match diesel::update(jobs.filter(uuid.eq(job_uuid.to_string())))
@@ -311,7 +311,7 @@ pub fn set_job_step(job_uuid: &Uuid, new_step: &str) -> Result<(), enums::DbErro
 ///
 /// Ok, if the message was added, `NotFound`, if the job doesn't exist
 pub fn add_message_to_job(job_uuid: &Uuid, new_message: &str) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
@@ -349,7 +349,7 @@ pub fn add_message_to_job(job_uuid: &Uuid, new_message: &str) -> Result<(), enum
 ///
 /// The jobs, which were marked as failed, with their state before
 pub fn fail_unfinished_jobs(message: &str) -> QueryResult<Vec<JobEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::jobs::dsl::*;
 
     conn.transaction::<_, diesel::result::Error, _>(|conn| {
@@ -386,7 +386,7 @@ mod tests {
 
     fn hard_delete_job(job_uuid: &Uuid) {
         use self::jobs::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(jobs.filter(uuid.eq(job_uuid.to_string()))).execute(&mut *conn);
     }
 

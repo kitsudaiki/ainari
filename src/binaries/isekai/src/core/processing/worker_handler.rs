@@ -20,6 +20,7 @@ use crate::config;
 
 use super::jobs::Job;
 use super::worker_thread::WorkerThread;
+use ainari_common::sync::MutexExt;
 
 lazy_static::lazy_static! {
     pub static ref WORKER_HANDLER: Arc<Mutex<WorkerHandler>> = Arc::new(Mutex::new(init_worker_handler()));
@@ -39,7 +40,7 @@ pub struct WorkerHandler {
 ///
 /// * `job` - The job
 pub fn add_job_to_queue(job: Job) {
-    let mut worker_handler = WORKER_HANDLER.lock().expect("mutex poisoned");
+    let mut worker_handler = WORKER_HANDLER.lock_or_recover();
     let worker_id = worker_index(&job.project_id, worker_handler.worker_threads.len());
 
     if let Some(worker) = worker_handler.worker_threads.get_mut(worker_id) {

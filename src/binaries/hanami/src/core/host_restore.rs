@@ -46,6 +46,7 @@ use ainari_api_structs::user_context::UserContext;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_common::config::{Endpoint, Endpoints};
 use ainari_common::enums::ProjectRole;
+use ainari_common::sync::MutexExt;
 
 /// Seconds between two attempts to reach the torii of a restarted host
 const RETRY_INTERVAL: u64 = 5;
@@ -73,7 +74,7 @@ static RESTORING: Mutex<Option<HashSet<Uuid>>> = Mutex::new(None);
 /// * `previous_client_id` - MLS-identity of the torii of the host before the restart, if any
 pub fn spawn_restore(host_uuid: Uuid, previous_client_id: Option<String>) {
     {
-        let mut restoring = RESTORING.lock().expect("mutex poisoned");
+        let mut restoring = RESTORING.lock_or_recover();
         if !restoring.get_or_insert_with(HashSet::new).insert(host_uuid) {
             log::info!("Host '{host_uuid}' is restored already");
             return;
@@ -103,7 +104,7 @@ pub fn spawn_restore(host_uuid: Uuid, previous_client_id: Option<String>) {
                 }
             }
         }
-        if let Some(restoring) = RESTORING.lock().expect("mutex poisoned").as_mut() {
+        if let Some(restoring) = RESTORING.lock_or_recover().as_mut() {
             restoring.remove(&host_uuid);
         }
     });

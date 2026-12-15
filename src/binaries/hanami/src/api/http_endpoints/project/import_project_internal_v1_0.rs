@@ -487,7 +487,7 @@ mod tests {
     /// Adds a virtual_machine together with its address to a network of a project.
     fn add_virtual_machine(project: &str, network: &Uuid, ip: Ipv4Addr) -> Uuid {
         let vm_uuid = Uuid::new_v4();
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         {
             use crate::database::meta_virtual_machine_table::meta_virtual_machines::dsl::*;
             diesel::insert_into(meta_virtual_machines)
@@ -552,7 +552,7 @@ mod tests {
     }
 
     fn cleanup(projects: &[&str]) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         for project in projects {
             let project = project.to_string();
             {

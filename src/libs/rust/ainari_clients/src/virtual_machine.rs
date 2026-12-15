@@ -65,7 +65,7 @@ pub async fn create_virtual_machine(
     uuid: Option<&Uuid>,
     insecure_client: bool,
 ) -> Result<VirtualMachineResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/internal");
 
     let body = VirtualMachineInternalCreateReq {
@@ -79,7 +79,8 @@ pub async fn create_virtual_machine(
         mac_address: mac_address.to_owned(),
         uuid: uuid.copied(),
     };
-    let json_str = serde_json::to_string(&body).unwrap();
+    let json_str = serde_json::to_string(&body)
+        .map_err(|e| AinariError::internal(format!("Failed to serialize request: {e}")))?;
 
     let response = client
         .post(url)
@@ -115,7 +116,7 @@ pub async fn get_virtual_machine(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<VirtualMachineResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/internal");
 
     let response = client
@@ -152,7 +153,7 @@ pub async fn list_virtual_machine(
     internal_api_key: &Secret,
     insecure_client: bool,
 ) -> Result<VirtualMachineListResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/internal");
 
     let response = client
@@ -187,7 +188,7 @@ pub async fn delete_virtual_machine(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<(), AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/internal");
 
     let response = client
@@ -229,7 +230,7 @@ pub async fn is_virtual_machine_deleted(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<bool, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/internal");
 
     let response = client
@@ -280,7 +281,7 @@ pub async fn reserve_virtual_machine_internal(
     insecure_client: bool,
 ) -> Result<VirtualMachineResp, AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/virtual_machine/internal");
 
     let response = client
@@ -316,7 +317,7 @@ pub async fn backup_virtual_machine(
     request: &TaskBackupSaveReq,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url =
         format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/backup/internal");
 
@@ -356,7 +357,7 @@ pub async fn get_virtual_machine_host(
     insecure_client: bool,
 ) -> Result<VirtualMachineHostResp, AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/virtual_machine/{virtual_machine_uuid}/host/internal");
 
     let response = client
@@ -401,7 +402,7 @@ pub async fn create_virtual_machine_task(
     public_key_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}");
 
     let body = VirtualMachineCreateTaskReq {
@@ -448,7 +449,7 @@ pub async fn restore_virtual_machine_from_backup(
     request: &TaskBackupRestoreReq,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!(
         "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/backup_restore/internal"
     );
@@ -491,7 +492,7 @@ pub async fn stop_virtual_machine_task(
     virtual_machine_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
-    let client = prepare_client(sakura_address, insecure_client);
+    let client = prepare_client(sakura_address, insecure_client)?;
     let url = format!("{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/stop");
 
     let response = client
@@ -534,7 +535,7 @@ pub async fn delete_virtual_machine_in_hanami(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/virtual_machine/{virtual_machine_uuid}");
 
     let response = client

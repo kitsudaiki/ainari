@@ -117,14 +117,14 @@ pub(crate) mod test_utils {
     pub fn delete_project_entries(project: &str) {
         let secrets: Vec<SecretEntry> = {
             use crate::database::secret_table::secrets::dsl::*;
-            let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+            let mut conn = db_handle::DB_CONN.lock();
             secrets
                 .filter(project_id.eq(project))
                 .select(SecretEntry::as_select())
                 .load(&mut *conn)
                 .unwrap()
         };
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         for secret in secrets {
             use crate::database::simple_crypto_table::simple_crypto::dsl::*;
             let _ = diesel::delete(simple_crypto.filter(secret_uuid.eq(secret.uuid.to_string())))

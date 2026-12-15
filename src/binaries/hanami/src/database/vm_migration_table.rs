@@ -63,7 +63,7 @@ pub struct VmMigrationEntry {
 /// A QueryResult with true, if the mark was added, or false, if the virtual_machine is already
 /// marked
 pub fn add_vm_migration(entry: VmMigrationEntry) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::virtual_machine_migrations::dsl::*;
     match diesel::insert_into(virtual_machine_migrations)
         .values(entry)
@@ -85,7 +85,7 @@ pub fn add_vm_migration(entry: VmMigrationEntry) -> QueryResult<bool> {
 /// # Returns
 /// A QueryResult with the mark, or None if the virtual_machine is not marked
 pub fn get_vm_migration(vm_uuid: &Uuid) -> QueryResult<Option<VmMigrationEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::virtual_machine_migrations::dsl::*;
     virtual_machine_migrations
         .filter(virtual_machine_uuid.eq(vm_uuid.to_string()))
@@ -104,7 +104,7 @@ pub fn get_vm_migration(vm_uuid: &Uuid) -> QueryResult<Option<VmMigrationEntry>>
 /// # Returns
 /// A QueryResult with true, if the mark was refreshed, or false, if it doesn't exist anymore
 pub fn refresh_vm_migration(vm_uuid: &Uuid, lock: &Uuid, now: DateTime<Utc>) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::virtual_machine_migrations::dsl::*;
     diesel::update(
         virtual_machine_migrations.filter(
@@ -127,7 +127,7 @@ pub fn refresh_vm_migration(vm_uuid: &Uuid, lock: &Uuid, now: DateTime<Utc>) -> 
 /// # Returns
 /// A QueryResult with true, if the mark was removed, or false, if it doesn't exist anymore
 pub fn remove_vm_migration(vm_uuid: &Uuid, lock: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::virtual_machine_migrations::dsl::*;
     diesel::delete(
         virtual_machine_migrations.filter(

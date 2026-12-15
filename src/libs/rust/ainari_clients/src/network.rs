@@ -44,7 +44,7 @@ pub async fn delete_network(
     insecure_client: bool,
 ) -> Result<(), AinariError> {
     let address = hanami_endpoint.internal_address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/network/{network_uuid}");
 
     let response = client
