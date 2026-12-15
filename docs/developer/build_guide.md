@@ -85,7 +85,8 @@ grep -E 'CONFIG_BPF=|CONFIG_BPF_SYSCALL=|CONFIG_XDP_SOCKETS=' /boot/config-$(una
     To run sakura, the hypervisor [cloud-hypervisor](https://github.com/cloud-hypervisor/cloud-hypervisor)
     and its firmware are required on the host, at the paths of `binary_path` and `firmware_path` in
     the [config](../../deployer/config/sakura_config.md). The docker-image of sakura already
-    contains both.
+    contains both. cloud-hypervisor `v55.0` requires a kernel of at least `6.8` on the host of
+    sakura.
 
 ## Run cargo tests
 

@@ -89,32 +89,6 @@ let
         cmakeFlags = old.cmakeFlags ++ [ "-DDEFAULT_SSL_VERIFY_SERVER_CERT=OFF" ];
       });
 
-  # the hypervisor of sakura, nixpkgs has only 52.0
-  cloud-hypervisor = pkgs.cloud-hypervisor.overrideAttrs (
-    finalAttrs: old: {
-      version = "53.0";
-      src = pkgs.fetchFromGitHub {
-        owner = "cloud-hypervisor";
-        repo = "cloud-hypervisor";
-        rev = "v${finalAttrs.version}";
-        hash = "sha256-fPTGf8bAITDA8QwllWbbGXA7tJ6p/SxRDfcBQVRvCTI=";
-      };
-      # The Cargo.lock of 53.0 has rustls 0.23.41, which has the vulnerability
-      # GHSA-2mjx-qc3c-rqvc, so rustls is updated to 0.23.46 (and rustls-webpki to 0.103.16,
-      # which it requires). 54.0 already has a fixed rustls, but removes the autodetection of the
-      # disk-images and changes options of the live-migration.
-      patches = (old.patches or [ ]) ++ [ ./patches/cloud-hypervisor-rustls.patch ];
-      cargoDeps = pkgs.rustPlatform.fetchCargoVendor {
-        inherit (finalAttrs) pname version src patches;
-        hash = "sha256-NvTP6XgI2HFA9sBZYtcsUwg14V6WTSp/W0Fq8Y4UD10=";
-      };
-      # since 53.0 openssl is also needed for the build and not only for the tests
-      buildInputs = old.buildInputs ++ [ pkgs.openssl ];
-      # the tests need /dev/kvm and /dev/net/tun
-      doCheck = false;
-    }
-  );
-
   # toolchain of the kubernetes-operator. deploy/operator/go.mod requires go 1.27 (because of
   # sigs.k8s.io/gateway-api 1.7) and the build doesn't download it, but the default go of
   # nixos-26.05 is still 1.26.
@@ -296,7 +270,7 @@ in
         pkgs.cloud-utils
         # setcap is only used while building the image
         libcap
-        cloud-hypervisor
+        pkgs.cloud-hypervisor
         (pkgs.runCommand "cloud-hypervisor-firmware" { } ''
           mkdir -p $out/etc/cloud-hypervisor
           ln -s ${cloudHypervisorFirmware} $out/etc/cloud-hypervisor/CLOUDHV.fd

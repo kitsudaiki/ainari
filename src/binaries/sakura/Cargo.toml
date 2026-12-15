@@ -26,7 +26,6 @@ validator = { version = "0.21", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
-serde-big-array = "0.5"
 # config-file
 toml = "1.1"
 # singleton (like used for the config-variable)
@@ -36,8 +35,6 @@ log = "0.4"
 # database
 diesel = { version = "2.3", features = ["sqlite", "uuid"] }
 diesel_migrations = "2.3"
-# threading
-core_affinity = "0.8.3"
 # read some hardware-information
 sysinfo = "0.39.6"
 # common stuff
@@ -47,8 +44,6 @@ chrono = "0.4.43"
 futures = "0.3"
 bytes = "1"
 uuid = { version = "1.23.1", features = ["serde", "fast-rng", "v4"] }
-byteorder = "1.5"
-bytemuck = "1.25"
 # hypervisor
 cloud-hypervisor-client = "0.6.0"
 # compression of the files of a virtual_machine during its migration

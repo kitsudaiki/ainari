@@ -9,7 +9,7 @@ containers or kubernetes, see [Local test environments](local_testing/local_test
 - Everything to build the services, see [Preparation of the build-guide](build_guide.md#preparation)
 - `ip` and `ethtool` (packages `iproute2` and `ethtool`), used by torii and the uplink-script
 - `qemu-img` and `cloud-localds` (packages `qemu-utils` and `cloud-image-utils`), used by sakura
-- `cloud-hypervisor` and its firmware `CLOUDHV.fd`
+- `cloud-hypervisor` `v55.0` (requires a kernel of at least `6.8`) and its firmware `CLOUDHV.fd`
     ([releases](https://github.com/cloud-hypervisor/cloud-hypervisor/releases),
     [firmware](https://github.com/cloud-hypervisor/edk2/releases)). Their paths are set in
     `[hypervisor]` of `sakura.toml`, the defaults are `/usr/local/bin/cloud-hypervisor` and

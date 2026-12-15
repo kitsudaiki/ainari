@@ -8,6 +8,12 @@
 - Always create issues without a project (no `--project` for `gh issue create`). The token can't
   add issues to projects: the call fails, but the issue is created anyway, so a retry creates a
   duplicate. The human adds the issue to the project by hand.
+- New issues use the matching template of `.github/ISSUE_TEMPLATE/` (title-prefix, labels,
+  assignee and sections of the template, but not its project, see above).
+- Besides the labels of the template, add all matching existing labels like on the other issues
+  (`gh label list`), e.g. `Breaking: ...`, `Topic: ...`, `Env: ...` and `L: ...` for the
+  affected languages. Don't create new labels.
+- Prefer bullet points over blocks of text in issues, where reasonable.
 
 ## Commits and pull requests
 
