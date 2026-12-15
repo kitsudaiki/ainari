@@ -35,8 +35,8 @@ The rest of this page describes the nix-based variant.
     - The images, which compile something (`services`, `torii`, `dashboard`, `docs` and
       `operator`), additionally have a development-shell with their toolchain.
     - Packages, which are not taken as they are from nixpkgs, are defined at the beginning of
-      `packages.nix` together with the reason, for example the rust-toolchains, the client-library
-      of MariaDB 3.4 or the version of cloud-hypervisor.
+      `packages.nix` together with the reason, for example the rust-toolchains or the
+      client-library of MariaDB 3.4.
 - **Pinning**: `dockerfiles/nix_based/nix/flake.lock` pins the revisions of
   [nixpkgs](https://github.com/NixOS/nixpkgs) and
   [rust-overlay](https://github.com/oxalica/rust-overlay) with their hashes, so all package-versions
