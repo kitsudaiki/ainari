@@ -3,19 +3,21 @@
 ## Overview
 
 Runs every component of ainari as a docker-container on the host, defined in `docker-compose.yml`.
-There is one gateway at the edge of the network (`torii-public`), which serves the floating
-ip-addresses towards the host, and one gateway in front of every sakura-host (`torii-vmm`,
-`torii-vmm-2`), which owns the TAP-devices of the virtual machines of that host. There are two
-sakura-hosts, so a virtual machine can land on either of them and the traffic between the hosts
-really crosses the edge-gateway. The components talk plain http to each other.
+There are two sakura-hosts, so the traffic between their virtual machines really crosses the
+gateway at the edge of the network. The components talk plain http to each other, only the
+proxies of torii use https.
 
-The only exception are the proxies of torii, over which the clients reach the api of the
-sakura-hosts: every virtual machine is reachable at `https://<vm-uuid>.ainari.localhost:10042`.
-All proxies share this port and `torii-public` picks the sakura-host by the server name of the
-TLS-connection, without terminating it. So the external api of every sakura-host is served over
-https by an nginx-container (`sakura-tls`, `sakura-2-tls`) with a certificate for
-`*.ainari.localhost`, which is signed by the CA of the setup, see
-[Certificates](#certificates).
+- `torii-public`: the gateway at the edge of the network, which serves the floating ip-addresses
+  towards the host
+- `torii-vmm`, `torii-vmm-2`: one gateway in front of each sakura-host, which owns the
+  TAP-devices of its virtual machines
+- Proxies of torii, over which the clients reach the api of the sakura-hosts:
+    - Every virtual machine is reachable at `https://<vm-uuid>.ainari.localhost:10042`.
+    - `torii-public` picks the sakura-host by the server name of the TLS-connection, without
+      terminating it.
+    - So the api of every sakura-host is served over https by an nginx-container (`sakura-tls`,
+      `sakura-2-tls`), with a certificate for `*.ainari.localhost` of the CA of the setup, see
+      [Certificates](#certificates).
 
 ## Requirements
 
@@ -35,20 +37,20 @@ https by an nginx-container (`sakura-tls`, `sakura-2-tls`) with a certificate fo
 
 ## Usage
 
-1. start the stack. It builds the images first, from the debian-based Dockerfiles of
-   `dockerfiles/debian_based` (see [Packages of the docker-images](../docker_images.md)). It needs
-   root, because it creates the veth-pair towards the edge-gateway and the NAT-rules for the
-   floating ip-addresses. `docker compose up` alone is not enough: `torii-public` waits for that
-   uplink and the host has no route to a virtual machine without it.
+1. start the stack:
+    - builds the images from the debian-based Dockerfiles of `dockerfiles/debian_based` (see
+      [Packages of the docker-images](../docker_images.md))
+    - needs root for the veth-pair towards the edge-gateway and the NAT-rules of the floating
+      ip-addresses
+    - `docker compose up` alone is not enough: `torii-public` waits for the uplink and the host
+      has no route to a virtual machine without it
 
     ```bash
     make up local    # runs: sudo ./testing/local_stack/setup_local_stack.sh
     ```
 
-2. trust the CA of the setup `temporary_files/local/ainari-local-ca.crt` once, see
-   [Certificates](#certificates). It stays the same over all runs. Without it, the cli has to be
-   called with `--insecure` for everything, which is done on a sakura-host, and the dashboard
-   fails there with *API did not respond*.
+2. trust the CA `temporary_files/local/ainari-local-ca.crt` once, see
+   [Certificates](#certificates). It stays the same over all runs.
 
 3. build the cli. The binary is placed beside its sources.
 
@@ -56,8 +58,8 @@ https by an nginx-container (`sakura-tls`, `sakura-2-tls`) with a certificate fo
     cd src/cli/ainarictl && go build .
     ```
 
-4. point the cli at the stack and check, that both sakura-hosts are registered. They are listed
-   as `http://sakura:10420` and `http://sakura-2:10420`.
+4. point the cli at the stack and check, that both sakura-hosts are registered
+   (`http://sakura:10420` and `http://sakura-2:10420`):
 
     ```bash
     source src/cli/ainarictl/test_auth.sh    # AINARI_ADDRESS, AINARI_USER, AINARI_PASSPHRASE
@@ -82,18 +84,11 @@ https by an nginx-container (`sakura-tls`, `sakura-2-tls`) with a certificate fo
     ```
 
 6. connect to the virtual machine over its floating ip-address, which the host reaches over
-   `veth-host`.
+   `veth-host`:
 
     ```bash
     ssh -i ~/.ssh/ainari_local ubuntu@FLOATING_IP
     ```
-
-   The sakura-host, which got the virtual machine, is reachable over the proxy
-   `https://<vm-uuid>.ainari.localhost:10042`, the `TORII ADDRESS` in the output of `vm create`.
-   `*.localhost` resolves to `127.0.0.1` without any DNS-entry. Torii picks the sakura-host by the
-   server name of the TLS-connection, so the proxy is only reachable over https and its name, not
-   over `127.0.0.1` directly. Its api requires a token, so `ainarictl` is the easier way to ask
-   it.
 
 7. stop the stack again. This also removes the veth-pair and throws all data away.
 
@@ -114,22 +109,27 @@ The api is reachable on the host at:
 | isekai    | `http://127.0.0.1:11425` |
 | torii     | `http://127.0.0.1:11419` |
 
-The sakura-hosts are only reachable over the proxies of torii at
-`https://<vm-uuid>.ainari.localhost:10042`, the `torii_address` of a virtual machine.
-
-The admin-user is `asdf` with the passphrase `asdfasdf`; both can be overwritten with
-`AINARI_USER` and `AINARI_PASSPHRASE` before the setup-script is started.
+- The sakura-hosts are only reachable over the proxies of torii at
+  `https://<vm-uuid>.ainari.localhost:10042`, the `torii_address` of a virtual machine (also
+  printed as `TORII ADDRESS` by `vm create`).
+    - `*.localhost` resolves to `127.0.0.1` without any DNS-entry.
+    - Only reachable over https and its name, not over `127.0.0.1` directly.
+    - Its api requires a token, so `ainarictl` is the easier way to ask it.
+- The admin-user is `asdf` with the passphrase `asdfasdf`; both can be overwritten with
+  `AINARI_USER` and `AINARI_PASSPHRASE` before the setup-script is started.
 
 ## Certificates
 
-`make up local` creates the CA `temporary_files/local/ainari-local-ca.crt` with its first start
-and keeps it over all runs. It signs the certificate of the proxies for `*.ainari.localhost`
-(`temporary_files/local/certs`), which the nginx-containers of the sakura-hosts serve. Its
-name-constraints limit it to the names below `localhost`, so it can't be misused for any other
-host, even if its key leaks.
+- `make up local` creates the CA `temporary_files/local/ainari-local-ca.crt` with its first start
+  and keeps it over all runs.
+- It signs the certificate of the proxies for `*.ainari.localhost` (`temporary_files/local/certs`),
+  which the nginx-containers of the sakura-hosts serve.
+- Its name-constraints limit it to the names below `localhost`, so it can't be misused for any
+  other host, even if its key leaks.
+- Deleting `temporary_files/local` creates a new CA with the next start, which has to be trusted
+  again.
 
-The CA has to be trusted once, for the browser of the dashboard and for the cli. The commands for
-the trust-store of the system, Firefox and Chrome are described in
+The CA has to be trusted once, for the browser and the cli, see
 [The CAs of the local setups](https_ca.md) with `SETUP=local`, for example:
 
 ```bash
@@ -149,15 +149,13 @@ The browser has to be restarted completely afterwards. Without the trusted CA:
 - the python-sdk needs `REQUESTS_CA_BUNDLE` or `verify_connection=False`. The end-to-end test and
   `prepare_resources.py` skip the verification anyway.
 
-Deleting `temporary_files/local` creates a new CA with the next start, which has to be trusted
-again.
-
 ## End-to-end test
 
-`testing/ainari_test/vm_lifecycle_test.py` walks through the whole life-cycle with the python-sdk,
-from the ssh-key-pair up to the login into the virtual machines over ssh. It creates two virtual
-machines out of the same image, with the same public key and within the same network, and gives
-every one of them its own floating ip-address.
+`testing/ainari_test/vm_lifecycle_test.py` walks through the whole life-cycle with the python-sdk:
+
+- from the ssh-key-pair up to the login into the virtual machines over ssh
+- two virtual machines out of the same image, with the same public key, in the same network and
+  each with its own floating ip-address
 
 ```bash
 make up local
@@ -165,20 +163,22 @@ make up local
 make down local
 ```
 
-The test waits at its start until both sakura-hosts are registered in hanami.
-`AINARI_SAKURA_HOSTS` sets how many hosts it waits for and `AINARI_VIRTUAL_MACHINES` how many
-virtual machines it creates. Every one of them gets 2 cores and 2 GiB memory, so the two of the
-default need 4 GiB on the host.
+- The test waits at its start until both sakura-hosts are registered in hanami.
+- `AINARI_SAKURA_HOSTS`: number of hosts to wait for
+- `AINARI_VIRTUAL_MACHINES`: number of virtual machines to create (each 2 cores and 2 GiB memory,
+  so the default of two needs 4 GiB on the host)
 
 ## Running from the tools-container
 
 The image `dockerfiles/Dockerfile_local_test_tools` contains all tools of the requirements above,
-which can be installed in an image, so they don't have to be installed on the host. The container
-runs in the network- and pid-namespace of the host and uses the docker of the host, so the setup
-is deployed on the host, exactly like without the container. The repository is mounted with the
-same path as on the host, because the docker of the host resolves the paths of the setup.
-`HOST_UID` and `HOST_GID` let the container run as the user of the host, so the files, which the
-setup creates in the repository, belong to this user; the user has sudo within the container.
+so they don't have to be installed on the host.
+
+- The container runs in the network- and pid-namespace of the host and uses the docker of the
+  host, so the setup is deployed on the host, exactly like without the container.
+- The repository is mounted with the same path as on the host, because the docker of the host
+  resolves the paths of the setup.
+- `HOST_UID` and `HOST_GID` let the container run as the user of the host, so the created files
+  belong to this user; the user has sudo within the container.
 
 Build the image once in the root of the repository:
 
@@ -196,11 +196,8 @@ docker run --rm -it --privileged --network host --pid host \
     ainari/local-test-tools
 ```
 
-Within the container, the setup is started, tested and stopped with the same commands as on the
-host. The python of the container has the dependencies of the sdk already. The trust-store of the
-container doesn't know the CA of the setup and is thrown away with the container, so the cli
-within the container needs `--insecure` for the commands, which are done on a sakura-host. The
-browser on the host still needs the trusted CA, see [Certificates](#certificates):
+Within the container, the same commands as on the host are used. The python of the container has
+the dependencies of the sdk already:
 
 ```bash
 make up local
@@ -209,33 +206,40 @@ cd src/cli/ainarictl && go build . && cd -    # the cli, if needed
 make down local
 ```
 
-What still has to be on the host: docker, `/dev/kvm`, `/dev/net/tun` and a kernel with
-eBPF/XDP-support. The setup is reachable from the host like without the container: the api at
-`http://127.0.0.1:11417`, the proxies at `https://<vm-uuid>.ainari.localhost:10042` and the
-floating ip-addresses over `veth-host`, which the setup-script creates on the host. The setup
-keeps running, when the container is left; it is stopped with `make down local` out of a new
-container.
+- Still required on the host: docker, `/dev/kvm`, `/dev/net/tun` and a kernel with
+  eBPF/XDP-support.
+- The trust-store of the container doesn't know the CA, so the cli within the container needs
+  `--insecure` for the commands on a sakura-host. The browser on the host still needs the trusted
+  CA, see [Certificates](#certificates).
+- The setup is reachable from the host like without the container: the api at
+  `http://127.0.0.1:11417`, the proxies at `https://<vm-uuid>.ainari.localhost:10042` and the
+  floating ip-addresses over `veth-host`.
+- The setup keeps running, when the container is left; it is stopped with `make down local` out
+  of a new container.
 
 ## Hints
 
-- **What the setup-script does as root:** it creates the CA and the certificate of the proxies in
-  `temporary_files/local`, starts the containers with `docker compose`, creates
-  the veth-pair `veth-host` / `veth-gw`, gives the host side the address `10.0.0.1/24` and the
-  gateway side `10.0.0.254/24`, moves the gateway side into the network-namespace of
-  `torii-public`, enables `net.ipv4.ip_forward` and adds a MASQUERADE-rule for `10.0.0.0/24`, so
-  the virtual machines reach the internet through the host. The host only ever sees the floating
-  ip-addresses; the internal addresses of the virtual machines (`192.168.100.0/24`) stay behind
-  the gateway.
-- **Privileges:** the three gateways run privileged, because they attach their eBPF-programs to
-  the interfaces and create the TAP-devices. The sakura-hosts run as the user `ainari`: the
-  hypervisor-binary carries `cap_net_admin+ep` as a file-capability and the containers get
-  `CAP_NET_ADMIN` over `cap_add`. `/dev/kvm` is opened through its group, whose id the
-  setup-script reads from the device and hands to the containers with `group_add`.
+- **What the setup-script does as root:**
+    - creates the CA and the certificate of the proxies in `temporary_files/local`
+    - starts the containers with `docker compose`
+    - creates the veth-pair `veth-host` (`10.0.0.1/24`) / `veth-gw` (`10.0.0.254/24`) and moves
+      `veth-gw` into the network-namespace of `torii-public`
+    - enables `net.ipv4.ip_forward` and adds a MASQUERADE-rule for `10.0.0.0/24`, so the virtual
+      machines reach the internet through the host
+    - The host only sees the floating ip-addresses; the internal addresses of the virtual machines
+      (`192.168.100.0/24`) stay behind the gateway.
+- **Privileges:**
+    - The three gateways run privileged, because they attach their eBPF-programs to the interfaces
+      and create the TAP-devices.
+    - The sakura-hosts run as the user `ainari`: the hypervisor-binary carries `cap_net_admin+ep`
+      as a file-capability and the containers get `CAP_NET_ADMIN` over `cap_add`.
+    - `/dev/kvm` is opened through its group, whose id the setup-script reads from the device and
+      hands to the containers with `group_add`.
 - **State:** every run starts with empty databases; the databases and boot-disks live in the
   containers.
-- **Configs:** the configs of the components are in `testing/local_stack/configs`. The two gateways
-  in front of the sakura-hosts share `torii_vmm.toml`; the sakura-hosts need one config each
-  (`sakura.toml`, `sakura_2.toml`), because every host registers itself with the address out of
-  its own config.
+- **Configs:** in `testing/local_stack/configs`.
+    - The two gateways in front of the sakura-hosts share `torii_vmm.toml`.
+    - Each sakura-host has its own config (`sakura.toml`, `sakura_2.toml`), because it registers
+      itself with the address of its config.
 - **Conflicts:** the setup-script refuses to start, if another interface of the host has an
   address in `10.0.0.0/24`, for example the one of the kind-setup. Stop the other setup first.
