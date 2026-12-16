@@ -22,6 +22,7 @@ easier for a new person to understand the code.
 ├── docs
 ├── example_configs
 │   └── ainari
+├── fuzz                        # cargo-fuzz targets, see fuzzing.md
 ├── scripts
 ├── src
 │   ├── binaries
