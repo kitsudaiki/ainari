@@ -51,9 +51,11 @@ The Rust code, which handles untrusted input, is fuzzed with
 
 ## CI
 
-- The job `Cargo Fuzz` of `.github/workflows/build_test.yml` runs every target for 60 seconds
-  (`FUZZ_TIME`) on each push, on the same level as `Cargo Test`
-- The crashes of a failed run are uploaded as artifact `fuzz_artifacts`
+- [ClusterFuzzLite](https://google.github.io/clusterfuzzlite/) fuzzes all targets on each
+  pull-request to `develop` (`.github/workflows/cflite_pr.yml`) for 10 minutes in total
+    - `.clusterfuzzlite/` contains the image and `build.sh`, which builds the targets and packs
+      `fuzz/seeds/<target>/` as their seed-corpus
+    - this is also required for the check `Fuzzing` of the OpenSSF Scorecard
 
 ## New targets
 

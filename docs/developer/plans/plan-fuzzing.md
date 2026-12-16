@@ -9,7 +9,7 @@ This plan implements issue #1232. Goals:
 
 - [x] Step 1: cargo-fuzz crate with targets for the library crates
 - [x] Step 2: fuzz targets for parsers in the binaries
-- [ ] Step 3: ClusterFuzzLite in the CI
+- [x] Step 3: ClusterFuzzLite in the CI
 - [ ] Step 4: Go native fuzz tests
 
 ## Background
@@ -66,7 +66,8 @@ This plan implements issue #1232. Goals:
   `<target>_seed_corpus.zip`
 - workflow `.github/workflows/cflite_pr.yml`: `build_fuzzers` and `run_fuzzers` of
   `google/clusterfuzzlite` (actions pinned by hash) for pull-requests, a few minutes per run
-- optional: scheduled batch-run with a longer fuzzing time
+- no scheduled batch-run for now: it requires a corpus-pruning job and a separate
+  storage-repository with an access-token to keep the corpus between the runs
 
 ## Step 4: Go native fuzz tests
 

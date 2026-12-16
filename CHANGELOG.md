@@ -87,7 +87,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       and the token-payload of the requests
     - cargo-fuzz targets for the SNI of the proxies and the mac-addresses of torii and the
       backup-manifest of isekai
-    - CI-job `Cargo Fuzz`, which runs each fuzz target for 60 seconds
+    - ClusterFuzzLite, which fuzzes all targets on each pull-request
 
 ### Changed
 
