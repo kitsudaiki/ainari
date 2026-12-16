@@ -130,6 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - removed `unwrap()`, `expect()` and `panic!` from the non-test code, so errors are returned or
   logged instead of aborting the whole process. Poisoned locks are recovered. (#1114)
 - sakura crashed on hosts with less than three cpu-threads, because no worker-thread was created
+- updated Go to 1.26.12 / 1.27.5, `golang.org/x/net` to 0.64.0 and `vite` to 6.4.6 to fix the
+  vulnerabilities GO-2026-7051, GO-2026-7052 and GHSA-p4f5-76q4-ffq7
 
 ### Removed
 
