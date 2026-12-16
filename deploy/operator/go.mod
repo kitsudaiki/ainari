@@ -3,6 +3,7 @@ module github.com/kitsudaiki/ainari/deploy/operator
 go 1.27.0
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4

@@ -88,6 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - cargo-fuzz targets for the SNI of the proxies and the mac-addresses of torii and the
       backup-manifest of isekai
     - ClusterFuzzLite, which fuzzes all targets on each pull-request
+    - Go fuzz tests for the TOML-configs and the keys of the operator and the log-filters of the
+      Go-SDK
 
 ### Changed
 

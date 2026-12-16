@@ -10,7 +10,7 @@ This plan implements issue #1232. Goals:
 - [x] Step 1: cargo-fuzz crate with targets for the library crates
 - [x] Step 2: fuzz targets for parsers in the binaries
 - [x] Step 3: ClusterFuzzLite in the CI
-- [ ] Step 4: Go native fuzz tests
+- [x] Step 4: Go native fuzz tests
 
 ## Background
 
@@ -71,6 +71,14 @@ This plan implements issue #1232. Goals:
 
 ## Step 4: Go native fuzz tests
 
-- fuzz tests for the input parsing in `src/sdk/go`, `src/cli/ainarictl` and `deploy/operator`
-- the seed-corpus runs with the normal `go test` in the CI, longer runs locally with
-  `go test -fuzz=FuzzXxx -fuzztime=60s`
+- fuzz tests:
+    - `FuzzTomlString` (`deploy/operator/internal/render`): values of the CRD in the TOML-configs
+      are read back unchanged by a TOML-parser (`github.com/BurntSushi/toml`, only used by the test)
+    - `FuzzKeyValidation` (`deploy/operator/internal/secrets`): validation of the keys in existing
+      secrets of the user
+    - `FuzzLogListFilterQuery` (`src/sdk/go/ainari_sdk`): the filters of the log-lists arrive
+      unchanged in the query-string
+- `src/cli/ainarictl` has no own parsing of untrusted input, only the output-formatting
+- the seed-corpus runs with the normal `go test`, longer runs locally with
+  `go test -run '^$' -fuzz=FuzzXxx -fuzztime=60s`
+- in the CI, only the tests of the operator run (`make test`), the Go-SDK has no test-job yet

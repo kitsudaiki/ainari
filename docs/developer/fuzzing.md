@@ -1,7 +1,8 @@
 # Fuzzing
 
 The Rust code, which handles untrusted input, is fuzzed with
-[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) (libFuzzer).
+[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) (libFuzzer), the Go code with the
+[native fuzzing](https://go.dev/doc/security/fuzz/) of Go.
 
 ## Structure
 
@@ -72,3 +73,21 @@ The Rust code, which handles untrusted input, is fuzzed with
   If such a file uses another module of its binary later, the fuzz build fails and the code has
   to be moved into a library crate.
 - Dependencies of the included files are added to `fuzz/Cargo.toml`
+
+## Go
+
+| Test                     | Module                          | Fuzzed code                                       |
+| ------------------------ | ------------------------------- | ------------------------------------------------- |
+| `FuzzTomlString`         | `deploy/operator`               | values of the CRD within the TOML-configs         |
+| `FuzzKeyValidation`      | `deploy/operator`               | validation of the keys in existing secrets        |
+| `FuzzLogListFilterQuery` | `src/sdk/go/ainari_sdk`         | filters of the log-lists within the query-string  |
+
+- The seeds (`f.Add(...)`) run with every `go test`
+- Fuzzing within the directory of the package, here for 60 seconds:
+
+    ```bash
+    go test -run '^$' -fuzz=FuzzTomlString -fuzztime=60s
+    ```
+
+- A failing input is stored in `testdata/fuzz/<test>/` of the package and is checked in together
+  with the fix, so it runs with every `go test` afterwards

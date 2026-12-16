@@ -14,6 +14,7 @@
   (`gh label list`), e.g. `Breaking: ...`, `Topic: ...`, `Env: ...` and `L: ...` for the
   affected languages. Don't create new labels.
 - Prefer bullet points over blocks of text in issues, where reasonable.
+- The acceptance criteria of new issues are always checkboxes (`- [ ] ...`), not a numbered list.
 
 ## Commits and pull requests
 
