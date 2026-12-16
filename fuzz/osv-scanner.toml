@@ -1,0 +1,18 @@
+# Config of osv-scanner for fuzz/Cargo.lock. osv-scanner only reads the config next to the scanned
+# lockfile, so the entries of the root osv-scanner.toml, which are also in this lockfile, have to be
+# repeated here. See the root osv-scanner.toml for the details of each entry.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0258"
+ignoreUntil = 2027-04-24
+reason = "h2 0.3 pulled in by actix-http, no patched 0.3.x release available"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0594"
+ignoreUntil = 2027-06-12
+reason = "cookie 0.16 via actix-web default-features, affected private cookies are not enabled or used"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-06-12
+reason = "chrono unmaintained, no known vulnerability, also required by apistos (latest version)"

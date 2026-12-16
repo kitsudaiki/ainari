@@ -1,6 +1,6 @@
 module ainarictl
 
-go 1.26.10
+go 1.26.12
 
 replace github.com/kitsudaiki/ainari => ../../sdk/go/ainari_sdk
 
