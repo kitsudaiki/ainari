@@ -1,0 +1,64 @@
+[package]
+name = "ainari_fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+ainari_common = { path = "../src/libs/rust/ainari_common" }
+ainari_api_structs = { path = "../src/libs/rust/ainari_api_structs" }
+serde_json = "1"
+
+# own workspace, so the fuzz targets are not part of the main workspace and its builds
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "ssh_public_key"
+path = "fuzz_targets/ssh_public_key.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decrypt_bytes"
+path = "fuzz_targets/decrypt_bytes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "filter_ranges"
+path = "fuzz_targets/filter_ranges.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mls_grant"
+path = "fuzz_targets/mls_grant.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "safe_subpath"
+path = "fuzz_targets/safe_subpath.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "user_context"
+path = "fuzz_targets/user_context.rs"
+test = false
+doc = false
+bench = false
