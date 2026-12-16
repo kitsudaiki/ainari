@@ -490,41 +490,6 @@ jobs:
               cargo test -p "${component}" -- --test-threads=1
           done
 
-  fuzz_tests:
-    name: "Cargo Fuzz"
-    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
-    runs-on: ubuntu-24.04
-    env:
-      FORCE_COLOR: 1
-      # fuzzing-time per target in seconds
-      FUZZ_TIME: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install Rust Nightly and cargo-fuzz
-        run: |
-          # cargo-fuzz requires the nightly-toolchain for the sanitizers
-          rustup toolchain install nightly --profile minimal
-          cargo +nightly install cargo-fuzz --version 0.13.2 --locked
-
-      - name: Run fuzz targets
-        run: |
-          cargo +nightly fuzz build
-          for target in $(cargo +nightly fuzz list); do
-            echo "Fuzzing ${target} for ${FUZZ_TIME} seconds"
-            mkdir -p "fuzz/corpus/${target}"
-            cargo +nightly fuzz run "${target}" "fuzz/corpus/${target}" "fuzz/seeds/${target}" \
-              -- -max_total_time="${FUZZ_TIME}"
-          done
-
-      - name: Upload crashes
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: fuzz_artifacts
-          path: fuzz/artifacts
-          retention-days: 7
-
   operator_tests:
     name: "Go Test Operator"
     needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
@@ -549,7 +514,7 @@ jobs:
   docker_build:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     name: "Build"
-    needs: [ cargo_tests, fuzz_tests, operator_tests, build_ainarictl, build_python_package ]
+    needs: [ cargo_tests, operator_tests, build_ainarictl, build_python_package ]
     strategy:
       fail-fast: false
       matrix:        

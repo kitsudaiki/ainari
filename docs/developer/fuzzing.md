@@ -20,6 +20,9 @@ The Rust code, which handles untrusted input, is fuzzed with
 | `mls_grant`      | membership-grants of the MLS key-exchange and their keys (`ainari_api_structs`) |
 | `safe_subpath`   | check of the paths of the file-operations of onsen (`ainari_common`)        |
 | `user_context`   | payload of the token in the authorization-header (`ainari_api_structs`)     |
+| `torii_sni`      | server name of the TLS ClientHello in the proxies of torii                  |
+| `torii_mac`      | mac-addresses of the interfaces in torii                                    |
+| `isekai_manifest` | manifest of a backup of isekai, before and after its authentication        |
 
 ## Run locally
 
@@ -58,3 +61,12 @@ The Rust code, which handles untrusted input, is fuzzed with
 - Besides "no panic", check properties of the result, where possible, e.g. that a roundtrip
   gives the same value again
 - Add a few small seeds to `fuzz/seeds/<target>/`
+
+## Code of the binaries
+
+- The binaries have no lib-target, so the fuzz targets include single source-files of them with
+  `#[path = "..."] mod ...;`
+- This only works for files, which use nothing of their binary except other included files.
+  If such a file uses another module of its binary later, the fuzz build fails and the code has
+  to be moved into a library crate.
+- Dependencies of the included files are added to `fuzz/Cargo.toml`

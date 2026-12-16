@@ -337,8 +337,16 @@ version = "0.0.0"
 dependencies = [
  "ainari_api_structs",
  "ainari_common",
+ "base64",
+ "chrono",
+ "hex",
+ "hmac",
  "libfuzzer-sys",
+ "serde",
  "serde_json",
+ "sha2",
+ "torii_common",
+ "uuid",
 ]
 
 [[package]]

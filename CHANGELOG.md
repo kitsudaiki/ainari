@@ -85,6 +85,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - cargo-fuzz targets in `fuzz/` for the ssh-public-keys, the in-memory encryption, the
       ranges of the packet filters, the MLS membership-grants, the paths of the file-operations
       and the token-payload of the requests
+    - cargo-fuzz targets for the SNI of the proxies and the mac-addresses of torii and the
+      backup-manifest of isekai
     - CI-job `Cargo Fuzz`, which runs each fuzz target for 60 seconds
 
 ### Changed

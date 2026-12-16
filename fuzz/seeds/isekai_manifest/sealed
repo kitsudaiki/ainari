@@ -1,0 +1,27 @@
+{
+  "manifest": {
+    "format_version": 1,
+    "ainari_version": "0.23.0",
+    "kind": "VIRTUAL_MACHINE",
+    "backup_uuid": "00000000-0000-0000-0000-000000000001",
+    "project_id": "test-project",
+    "virtual_machine_uuid": null,
+    "created_at": "2026-01-01T00:00:00Z",
+    "kdf": {
+      "params": {
+        "memory_kib": 19456,
+        "iterations": 2,
+        "parallelism": 1
+      },
+      "salt": "AAAAAAAAAAAAAAAAAAAAAA=="
+    },
+    "files": [
+      {
+        "path": "metadata/sakura.json.enc",
+        "size": 5,
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ]
+  },
+  "hmac": "0000000000000000000000000000000000000000000000000000000000000000"
+}

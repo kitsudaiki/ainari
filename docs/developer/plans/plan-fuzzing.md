@@ -8,7 +8,7 @@ This plan implements issue #1232. Goals:
 ## Progress
 
 - [x] Step 1: cargo-fuzz crate with targets for the library crates
-- [ ] Step 2: fuzz targets for parsers in the binaries
+- [x] Step 2: fuzz targets for parsers in the binaries
 - [ ] Step 3: ClusterFuzzLite in the CI
 - [ ] Step 4: Go native fuzz tests
 
@@ -42,12 +42,22 @@ This plan implements issue #1232. Goals:
 
 ## Step 2: fuzz targets for parsers in the binaries
 
-- candidates:
-    - `isekai`: `Manifest::parse` (`src/binaries/isekai/src/core/manifest.rs`)
-    - `torii`: `parse_mac` and `decode_key_package`
-    - `miko`: token verification (`src/binaries/miko/src/core/token_handling.rs`)
-- either move the parsers into a library crate or add a lib-target to the binary; decide per
-  binary with the smallest change
+- targets:
+    - `torii_sni`: `read_server_name` (`src/binaries/torii/src/core/sni.rs`), raw bytes of any
+      client of the proxies
+    - `torii_mac`: `parse_mac` (`src/binaries/torii/src/core/utils.rs`)
+    - `isekai_manifest`: `UnverifiedManifest::parse` and `verify` and the roundtrip with `seal`
+      (`src/binaries/isekai/src/core/manifest.rs` and `keys.rs`)
+- the fuzz targets include the source-files with `#[path]`, so the binaries are not changed:
+    - a lib-target of torii would run its `build.rs`, which requires bpf-linker
+    - the included files only use std, the library crates and each other
+- not fuzzed:
+    - token verification of miko: the parsing is done by `jsonwebtoken`, and the keys are part of
+      the database-code of miko
+    - `decode_key_package` and the MLS-messages of torii: the parsing is done by `openmls`, and a
+      complete MLS-state is required
+    - `unwrap_payload` of omamori: only base64 and `decrypt_bytes`, which is already fuzzed
+    - routing of hanami: the addresses come from the internal config
 
 ## Step 3: ClusterFuzzLite in the CI
 
