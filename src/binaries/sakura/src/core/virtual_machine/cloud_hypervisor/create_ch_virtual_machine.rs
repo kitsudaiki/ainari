@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use cloud_hypervisor_client::apis::DefaultApi;
 use cloud_hypervisor_client::models::{
-    ConsoleConfig, ConsoleMode, CpusConfig, DiskConfig, MemoryConfig, NetConfig, PayloadConfig,
-    SerialConfig, VmConfig,
+    ConsoleConfig, ConsoleMode, CpusConfig, DiskConfig, ImageType, MemoryConfig, NetConfig,
+    PayloadConfig, SerialConfig, VmConfig,
 };
 use cloud_hypervisor_client::{SocketBasedApiClient, socket_based_api_client};
 use serde::{Deserialize, Serialize};
@@ -371,16 +371,20 @@ fn build_vm_config(
             offload_ufo: Some(false),
             ..Default::default()
         }]),
-        // writable root-disk and read-only cloud-init seed-image
+        // writable root-disk and read-only cloud-init seed-image. cloud-hypervisor doesn't detect
+        // the format of the images anymore, so it is set explicitly. Both are raw-images, the
+        // root-disk is converted by qemu-img and the seed-image is an ISO-image of cloud-localds.
         disks: Some(vec![
             DiskConfig {
                 path: Some(root_disk_path.to_owned()),
                 readonly: Some(false),
+                image_type: Some(ImageType::Raw),
                 ..Default::default()
             },
             DiskConfig {
                 path: Some(seed_path.to_owned()),
                 readonly: Some(true),
+                image_type: Some(ImageType::Raw),
                 ..Default::default()
             },
         ]),

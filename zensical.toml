@@ -94,6 +94,7 @@ nav = [
         "developer/sequence_diagrams/backup_restore.md",
       ] },
       "developer/test_guide.md",
+      "developer/fuzzing.md",
       "developer/git_workflow.md",
       "developer/build_base_image.md",
   ] },

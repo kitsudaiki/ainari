@@ -139,7 +139,7 @@ pub fn add_new_quota(
 /// - `Ok(usize)` with the number of rows affected if successful
 /// - An error if the insertion fails
 pub fn add_quota(quota: QuotaEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::quotas::dsl::*;
 
     diesel::insert_into(quotas)
@@ -161,7 +161,7 @@ pub fn add_quota(quota: QuotaEntry) -> QueryResult<usize> {
 /// - `enums::DbError::NotFound` if the quota is not found
 /// - `enums::DbError::InternalError` if an error occurs while querying the database
 pub fn get_quota(project_id: &String, _: &UserContext) -> Result<QuotaEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::quotas::dsl::*;
     match quotas
         .filter(id.eq(project_id))
@@ -194,7 +194,7 @@ pub fn list_quotas(context: &UserContext) -> QueryResult<Vec<QuotaEntry>> {
         return dummy;
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::quotas::dsl::*;
     quotas.select(QuotaEntry::as_select()).load(&mut *conn)
 }
@@ -235,7 +235,7 @@ pub fn set_quota(
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::quotas::dsl::*;
 
     match diesel::update(quotas.filter(id.eq(project_id.to_string())))
@@ -279,7 +279,7 @@ pub fn delete_quota(project_id: &String, context: &UserContext) -> Result<(), en
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::quotas::dsl::*;
     match diesel::delete(quotas.filter(id.eq(project_id))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -305,7 +305,7 @@ pub fn hard_delete_quota(project_id: &String, context: &UserContext) {
     }
 
     use self::quotas::dsl::*;
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     let _ = diesel::delete(quotas.filter(id.eq(project_id.to_string()))).execute(&mut *conn);
 }
 
@@ -317,7 +317,7 @@ mod tests {
 
     fn hard_delete_quota(user_id: &String) {
         use self::quotas::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(quotas.filter(id.eq(user_id))).execute(&mut *conn);
     }
 

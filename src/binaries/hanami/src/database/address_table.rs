@@ -312,7 +312,7 @@ pub fn reserve_predefined_address(
 
 /// Checks, if an internal IP-address is used by an active address of a network.
 fn is_internal_ip_used(address_network_uuid: &Uuid, ip: &Ipv4Addr) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     addresses
         .filter(network_uuid.eq(address_network_uuid.to_string()))
@@ -324,7 +324,7 @@ fn is_internal_ip_used(address_network_uuid: &Uuid, ip: &Ipv4Addr) -> QueryResul
 
 /// Checks, if a MAC-address is used by an active address.
 fn is_mac_address_used(address_mac: &str) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     addresses
         .filter(mac_address.eq(address_mac))
@@ -444,7 +444,7 @@ fn get_highest_internal_ip(
     address_network_uuid: &Uuid,
 ) -> Result<Option<Ipv4Addr>, enums::DbError> {
     let internal_ips = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::addresses::dsl::*;
 
         addresses
@@ -560,7 +560,7 @@ fn find_free_tap_number() -> Result<u32, enums::DbError> {
 
 /// Checks, if a tap-device name is used by an active address.
 fn is_tap_name_used(name: &str) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     addresses
         .filter(tap_name.eq(name))
@@ -631,7 +631,7 @@ pub fn add_new_address(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_address(address: AddressEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     diesel::insert_into(addresses)
         .values(address)
@@ -649,7 +649,7 @@ pub fn add_address(address: AddressEntry) -> QueryResult<usize> {
 /// # Returns
 /// A Result containing the AddressEntry if found, or a DbError if not found or an error occurs
 pub fn get_address(address_uuid: &Uuid) -> Result<AddressEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     let query = addresses.filter(uuid.eq(address_uuid.to_string()));
@@ -682,7 +682,7 @@ pub fn set_virtual_machine_of_address(
     address_uuid: &Uuid,
     address_virtual_machine_uuid: &Uuid,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     match diesel::update(addresses.filter(uuid.eq(address_uuid.to_string())))
         .set((
@@ -715,7 +715,7 @@ pub fn set_host_of_address(
     address_uuid: &Uuid,
     new_host_address: &str,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     match diesel::update(addresses.filter(uuid.eq(address_uuid.to_string())))
         .set((
@@ -746,7 +746,7 @@ pub fn set_host_of_address(
 pub fn get_address_of_virtual_machine(
     address_virtual_machine_uuid: &Uuid,
 ) -> Result<AddressEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     let query = addresses.filter(virtual_machine_uuid.eq(address_virtual_machine_uuid.to_string()));
@@ -779,7 +779,7 @@ pub fn get_address_by_internal_ip(
     address_network_uuid: &Uuid,
     address_internal_ip: &Ipv4Addr,
 ) -> Result<AddressEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     let query = addresses.filter(
@@ -808,7 +808,7 @@ pub fn get_address_by_internal_ip(
 /// # Returns
 /// A QueryResult containing a vector of AddressEntry objects
 pub fn list_addresses() -> QueryResult<Vec<AddressEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     addresses.select(AddressEntry::as_select()).load(&mut *conn)
@@ -827,7 +827,7 @@ pub fn list_addresses() -> QueryResult<Vec<AddressEntry>> {
 /// # Returns
 /// A QueryResult containing a vector of AddressEntry objects
 pub fn list_addresses_of_network(address_network_uuid: &Uuid) -> QueryResult<Vec<AddressEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     addresses
@@ -848,7 +848,7 @@ pub fn list_addresses_of_network(address_network_uuid: &Uuid) -> QueryResult<Vec
 /// A QueryResult containing the count of addresses as an i64
 #[cfg(test)]
 pub fn count_addresses(context: &UserContext) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
 
     let mut query = addresses.into_boxed();
@@ -871,7 +871,7 @@ pub fn count_addresses(context: &UserContext) -> QueryResult<i64> {
 /// # Returns
 /// A Result indicating success or an error
 pub fn force_delete_address(address_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     match diesel::delete(addresses.filter(uuid.eq(address_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -902,7 +902,7 @@ pub fn delete_address(address_uuid: &Uuid, context: &UserContext) -> Result<(), 
     // Verify the address exists
     get_address(address_uuid)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     match diesel::delete(addresses.filter(uuid.eq(address_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -923,7 +923,7 @@ pub fn delete_address(address_uuid: &Uuid, context: &UserContext) -> Result<(), 
 /// A Result indicating success or an error
 #[cfg(test)]
 pub fn delete_all_addresses() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::addresses::dsl::*;
     match diesel::delete(addresses).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -975,7 +975,7 @@ mod tests {
 
     fn hard_delete_address(address_uuid: &Uuid) {
         use self::addresses::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ =
             diesel::delete(addresses.filter(uuid.eq(address_uuid.to_string()))).execute(&mut *conn);
     }
@@ -984,7 +984,7 @@ mod tests {
     /// test-run don't block the MAC-addresses of the tests.
     fn hard_delete_mac_address(address_mac: &str) {
         use self::addresses::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(addresses.filter(mac_address.eq(address_mac))).execute(&mut *conn);
     }
 
@@ -1006,7 +1006,7 @@ mod tests {
     /// test-run don't block the tap-device names of the tests.
     fn hard_delete_tap_name(name: &str) {
         use self::addresses::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(addresses.filter(tap_name.eq(name))).execute(&mut *conn);
     }
 
@@ -2027,7 +2027,7 @@ mod tests {
     }
 
     fn hard_delete_network_addresses(network: &Uuid) {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::addresses::dsl::*;
         let _ = diesel::delete(addresses.filter(network_uuid.eq(network.to_string())))
             .execute(&mut *conn);

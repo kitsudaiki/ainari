@@ -112,7 +112,7 @@ fn map_error(e: diesel::result::Error) -> enums::DbError {
 ///
 /// Ok(()) if the session was written, or DbError::InternalError if there was an internal error.
 pub fn add_session(session: SessionEntry) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     diesel::insert_into(sessions)
         .values(session)
@@ -132,7 +132,7 @@ pub fn add_session(session: SessionEntry) -> Result<(), enums::DbError> {
 /// The session, DbError::NotFound if it doesn't exist, or DbError::InternalError if there was an
 /// internal error.
 pub fn get_session(session_id: &str) -> Result<SessionEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     sessions
         .filter(id.eq(session_id))
@@ -165,7 +165,7 @@ pub fn rotate_refresh_hash(
     new_hash: &str,
     new_project_id: &str,
 ) -> Result<bool, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     diesel::update(
         sessions.filter(
@@ -196,7 +196,7 @@ pub fn rotate_refresh_hash(
 /// Ok(()) if the session was ended or was already ended, or DbError::InternalError if there was
 /// an internal error.
 pub fn revoke_session(session_id: &str) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     diesel::update(sessions.filter(id.eq(session_id).and(revoked_at.is_null())))
         .set(revoked_at.eq(Utc::now().timestamp()))
@@ -246,7 +246,7 @@ pub fn revoke_sessions_of_user(
 ///
 /// The number of ended sessions, or DbError::InternalError if there was an internal error.
 pub fn revoke_user_sessions_of_user(session_user_id: &str) -> Result<usize, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     revoke_sessions_of_user(&mut conn, session_user_id, Some(SessionKind::User)).map_err(map_error)
 }
 
@@ -277,7 +277,7 @@ pub fn revoke_sessions_of_project(
 ///
 /// The sorted IDs of the sessions, or DbError::InternalError if there was an internal error.
 pub fn list_revoked_sessions() -> Result<Vec<String>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     sessions
         .filter(
@@ -298,7 +298,7 @@ pub fn list_revoked_sessions() -> Result<Vec<String>, enums::DbError> {
 ///
 /// Ok(()) if the sessions were deleted, or DbError::InternalError if there was an internal error.
 pub fn delete_expired_sessions() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     diesel::delete(sessions.filter(expires_at.lt(Utc::now().timestamp())))
         .execute(&mut *conn)
@@ -313,7 +313,7 @@ pub fn delete_expired_sessions() -> Result<(), enums::DbError> {
 /// * `session_user_id` - The ID of the user
 #[cfg(test)]
 pub fn hard_delete_sessions_of_user(session_user_id: &str) {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     let _ = diesel::delete(sessions.filter(user_id.eq(session_user_id))).execute(&mut *conn);
 }
@@ -326,7 +326,7 @@ pub fn hard_delete_sessions_of_user(session_user_id: &str) {
 /// * `timestamp` - The new end of the session
 #[cfg(test)]
 pub fn set_expires_at(session_id: &str, timestamp: i64) {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::sessions::dsl::*;
     diesel::update(sessions.filter(id.eq(session_id)))
         .set(expires_at.eq(timestamp))

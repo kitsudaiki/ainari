@@ -119,7 +119,7 @@ pub fn add_new_secret(
 ///
 /// A QueryResult indicating the number of rows affected by the insert operation
 pub fn add_secret(secret: SecretEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
     diesel::insert_into(secrets)
         .values(secret)
@@ -144,7 +144,7 @@ pub fn get_secret(
     secret_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<SecretEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     let mut query = secrets
@@ -182,7 +182,7 @@ pub fn get_secret(
 ///
 /// A QueryResult containing a vector of SecretEntry objects
 pub fn list_secrets(context: &UserContext) -> QueryResult<Vec<SecretEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     let mut query = secrets.into_boxed();
@@ -208,7 +208,7 @@ pub fn list_secrets(context: &UserContext) -> QueryResult<Vec<SecretEntry>> {
 ///
 /// A QueryResult containing the count of secrets as an i64
 pub fn count_secrets(context: &UserContext) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     let mut query = secrets.into_boxed();
@@ -235,7 +235,7 @@ pub fn count_secrets(context: &UserContext) -> QueryResult<i64> {
 ///
 /// A QueryResult containing the count of secrets as an i64
 pub fn count_secrets_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     secrets
@@ -258,7 +258,7 @@ pub fn count_secrets_of_project(project: &str) -> QueryResult<i64> {
 ///
 /// A QueryResult containing the secrets of the project
 pub fn list_secrets_of_project(project: &str) -> QueryResult<Vec<SecretEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     secrets
@@ -279,7 +279,7 @@ pub fn list_secrets_of_project(project: &str) -> QueryResult<Vec<SecretEntry>> {
 ///
 /// A QueryResult containing the secret, or None, if the UUID is not used
 pub fn find_secret(entry_uuid: &Uuid) -> QueryResult<Option<SecretEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     secrets
@@ -301,7 +301,7 @@ pub fn find_secret(entry_uuid: &Uuid) -> QueryResult<Option<SecretEntry>> {
 ///
 /// A QueryResult indicating the number of rows affected by the insert operation
 pub fn put_secret(entry: SecretEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
 
     conn.transaction(|conn| {
@@ -330,7 +330,7 @@ pub fn delete_secret(secret_uuid: &Uuid, context: &UserContext) -> Result<(), en
 
     get_secret(secret_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
     match diesel::delete(secrets.filter(uuid.eq(secret_uuid.to_string()))).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -352,7 +352,7 @@ pub fn delete_secret(secret_uuid: &Uuid, context: &UserContext) -> Result<(), en
 /// A Result indicating success or failure
 #[allow(dead_code)]
 pub fn delete_all_secret() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::secrets::dsl::*;
     match diesel::delete(secrets).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -372,7 +372,7 @@ mod tests {
 
     fn hard_delete_secret(secret_uuid: &Uuid) {
         use self::secrets::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ =
             diesel::delete(secrets.filter(uuid.eq(secret_uuid.to_string()))).execute(&mut *conn);
     }

@@ -27,11 +27,12 @@ use diesel::sql_types::{Integer, Nullable, Text};
 use diesel::sqlite::SqliteConnection;
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness};
 use std::env;
-use std::sync::{LockResult, Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::config::{DatabaseConfig, MYSQL_PASSWORD_ENV};
 use crate::secret::Secret;
+use crate::sync::MutexExt;
 
 /// Time, after which an unused mysql-connection is checked, before it is used again. The
 /// mysql-server closes connections, which were idle for too long, so they have to be
@@ -115,20 +116,17 @@ impl DbHandle {
     ///
     /// # Returns
     ///
-    /// The guard of the connection, or an error, if the mutex was poisoned.
-    pub fn lock(&self) -> LockResult<MutexGuard<'_, DbConnection>> {
-        let mut conn = self.conn.lock()?;
+    /// The guard of the connection. A poisoned mutex is recovered, see `MutexExt`.
+    pub fn lock(&self) -> MutexGuard<'_, DbConnection> {
+        let mut conn = self.conn.lock_or_recover();
 
         if let DbConnection::Mysql(mysql_conn) = &mut *conn {
-            let mut last_used = self
-                .last_used
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner);
+            let mut last_used = self.last_used.lock_or_recover();
             if last_used.elapsed() < MYSQL_IDLE_CHECK_INTERVAL
                 || mysql_conn.batch_execute("SELECT 1").is_ok()
             {
                 *last_used = Instant::now();
-                return Ok(conn);
+                return conn;
             }
 
             log::warn!("Connection to the mysql-database was lost, so it is re-established");
@@ -141,7 +139,7 @@ impl DbHandle {
             }
         }
 
-        Ok(conn)
+        conn
     }
 
     /// Runs a function exclusively over all instances of the service, which share the database.
@@ -174,7 +172,7 @@ impl DbHandle {
         };
 
         {
-            let mut conn = self.lock().map_err(|_| "mutex poisoned".to_string())?;
+            let mut conn = self.lock();
             if let DbConnection::Mysql(mysql_conn) = &mut *conn {
                 acquire_mysql_lock(mysql_conn, &lock_name)?;
             }
@@ -182,7 +180,7 @@ impl DbHandle {
 
         let result = function();
 
-        let mut conn = self.lock().map_err(|_| "mutex poisoned".to_string())?;
+        let mut conn = self.lock();
         if let DbConnection::Mysql(mysql_conn) = &mut *conn {
             release_mysql_lock(mysql_conn, &lock_name);
         }
@@ -319,7 +317,7 @@ mod tests {
 
         let handle = DbHandle::new(config, test_migrations()).expect("failed to connect");
         {
-            let mut conn = handle.lock().expect("mutex poisoned");
+            let mut conn = handle.lock();
             assert!(matches!(*conn, DbConnection::Sqlite(_)));
             // the table was created by the migration
             conn.batch_execute("INSERT INTO test_entries (id) VALUES ('entry');")
@@ -385,7 +383,7 @@ mod tests {
 
         // while the first instance holds the lock, the second one can not take it
         let result = first.run_exclusively("exclusive_test", || {
-            let mut conn = second.lock().expect("mutex poisoned");
+            let mut conn = second.lock();
             let DbConnection::Mysql(mysql_conn) = &mut *conn else {
                 panic!("no mysql-connection");
             };
@@ -413,21 +411,21 @@ mod tests {
 
         // the server closes the connection, like after a timeout
         {
-            let mut conn = handle.lock().expect("mutex poisoned");
+            let mut conn = handle.lock();
             let _ = conn.batch_execute("KILL CONNECTION_ID()");
         }
         {
             // the connection was used just now, so it is not checked and the query fails
-            let mut conn = handle.lock().expect("mutex poisoned");
+            let mut conn = handle.lock();
             assert!(conn.batch_execute("SELECT 1").is_err());
         }
 
         // simulate, that the connection was unused for a long time
-        *handle.last_used.lock().expect("mutex poisoned") = Instant::now()
+        *handle.last_used.lock_or_recover() = Instant::now()
             .checked_sub(MYSQL_IDLE_CHECK_INTERVAL)
             .expect("failed to calculate point in time");
 
-        let mut conn = handle.lock().expect("mutex poisoned");
+        let mut conn = handle.lock();
         conn.batch_execute("SELECT 1")
             .expect("connection was not re-established");
     }

@@ -24,6 +24,7 @@ use crate::database::db_handle;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
+use ainari_common::sync::MutexExt;
 
 // Define the schema for the virtual_machines table
 table! {
@@ -212,7 +213,7 @@ pub fn add_new_virtual_machine(
 /// * `Ok(usize)` with the number of rows inserted on success
 /// * `Err` with an appropriate error on failure
 pub fn add_virtual_machine(virtual_machine: VirtualMachineEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
     diesel::insert_into(virtual_machines)
         .values(virtual_machine)
@@ -232,7 +233,7 @@ pub fn get_virtual_machine(
     virtual_machine_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<VirtualMachineEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     // Build the query with appropriate filters based on user permissions
@@ -267,7 +268,7 @@ pub fn get_virtual_machine(
 /// * `Ok(Vec<VirtualMachineEntry>)` with the list of active virtual_machines on success
 /// * `Err` with an appropriate error on failure
 pub fn list_all_virtual_machines() -> QueryResult<Vec<VirtualMachineEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     virtual_machines
@@ -284,7 +285,7 @@ pub fn list_all_virtual_machines() -> QueryResult<Vec<VirtualMachineEntry>> {
 /// * `Ok(Vec<VirtualMachineEntry>)` with the list of virtual_machines on success
 /// * `Err` with an appropriate error on failure
 pub fn list_virtual_machines(context: &UserContext) -> QueryResult<Vec<VirtualMachineEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     // Build the query with appropriate filters based on user permissions
@@ -330,7 +331,7 @@ pub fn set_virtual_machine_image(
     // First verify that the virtual_machine exists and the user has permission to update it
     get_virtual_machine(virtual_machine_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     match diesel::update(virtual_machines.filter(uuid.eq(virtual_machine_uuid.to_string())))
@@ -380,7 +381,7 @@ pub fn update_virtual_machine(
     // First verify that the virtual_machine exists and the user has permission to update it
     get_virtual_machine(virtual_machine_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     // Update the values and set the update timestamp and user
@@ -427,7 +428,7 @@ pub fn update_virtual_machine_state(
     // First verify that the virtual_machine exists and the user has permission to update it
     get_virtual_machine(virtual_machine_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     match diesel::update(virtual_machines.filter(uuid.eq(virtual_machine_uuid.to_string())))
@@ -468,7 +469,7 @@ pub fn delete_virtual_machine(
     // First verify that the virtual_machine exists and the user has permission to delete it
     get_virtual_machine(virtual_machine_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     match diesel::delete(virtual_machines.filter(uuid.eq(virtual_machine_uuid.to_string())))
@@ -496,7 +497,7 @@ pub fn delete_virtual_machine(
 /// * `Ok(())` on success, also if there was no entry
 /// * `Err(enums::DbError)` if the database failed
 pub fn remove_virtual_machine(virtual_machine_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     diesel::delete(virtual_machines.filter(uuid.eq(virtual_machine_uuid.to_string())))
@@ -521,7 +522,7 @@ pub fn remove_virtual_machine(virtual_machine_uuid: &Uuid) -> Result<(), enums::
 ///
 /// A QueryResult containing true, if the UUID is used by a virtual_machine
 pub fn virtual_machine_exists(virtual_machine_uuid: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock_or_recover();
     use self::virtual_machines::dsl::*;
 
     virtual_machines

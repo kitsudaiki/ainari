@@ -509,7 +509,44 @@ jobs:
           # downloads the binaries of the api-server for the controller-tests via setup-envtest
           make test
 
-    
+  docker_test_build:
+    name: "Test Docker-build ${{ matrix.builds.component }}"
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    strategy:
+      fail-fast: false
+      matrix:
+        builds:
+          - { component: "sakura",   file: "Dockerfile_services", target: "sakura" }
+          - { component: "operator", file: "Dockerfile_operator", target: ""       }
+    runs-on: ubuntu-24.04
+    steps:
+      -
+        name: Checkout repository
+        run: |
+          # use manually clone, because with the "actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd" action the name of the
+          # branch can not be read by the git commands, which is necessary for the build-script
+          git clone https://github.com/kitsudaiki/${GITHUB_REPOSITORY#*/}.git
+          cd ${GITHUB_REPOSITORY#*/}
+          git checkout ${GITHUB_REF#refs/heads/}
+          git submodule init
+          git submodule update --recursive
+      -
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      -
+        name: Build without push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./ainari
+          file: ./ainari/dockerfiles/nix_based/${{ matrix.builds.file }}
+          # only checks, that the image can be built, so it is neither pushed nor loaded
+          target: ${{ matrix.builds.target }}
+          build-args: |
+            ${{ matrix.builds.target != '' && format('BINARIES={0}', matrix.builds.target) || '' }}
+          platforms: linux/amd64
+          push: false
+
+
 
   docker_build:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
@@ -713,6 +750,45 @@ jobs:
           # digests, which are also part of the new image (identical rebuild), must be kept
           ./.github/scripts/dockerhub_digests.sh delete ${{ matrix.builds.regitry }} \
             $(grep -vxF -f /tmp/new_digests /tmp/obsolete_digests || true)
+
+
+
+  docker_scout:
+    name: "Docker Scout"
+    needs: [ docker_merge ]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        builds:
+          - { component: "hanami",    regitry: "kitsudaiki/hanami"           }
+          - { component: "miko",      regitry: "kitsudaiki/miko"             }
+          - { component: "ryokan",    regitry: "kitsudaiki/ryokan"           }
+          - { component: "izakaya",   regitry: "kitsudaiki/izakaya"          }
+          - { component: "sakura",    regitry: "kitsudaiki/sakura"           }
+          - { component: "torii",     regitry: "kitsudaiki/torii"            }
+          - { component: "omamori",   regitry: "kitsudaiki/omamori"          }
+          - { component: "isekai",    regitry: "kitsudaiki/isekai"           }
+          - { component: "omikuji",   regitry: "kitsudaiki/omikuji"          }
+          - { component: "onsen",     regitry: "kitsudaiki/onsen"            }
+          - { component: "dashboard", regitry: "kitsudaiki/ainari_dashboard" }
+          - { component: "operator",  regitry: "kitsudaiki/ainari_operator"  }
+    steps:
+      -
+        name: Set branch name as environment variable
+        run: |
+          if [[ ${GITHUB_REF#} == refs/tags/* ]]; then \
+              echo "BRANCH_NAME=$(echo ${GITHUB_REF#refs/tags/} | sed 's/^v//')" | sed 's#/#\-#' >> $GITHUB_ENV; \
+          else \
+              echo "BRANCH_NAME=$(echo ${GITHUB_REF#refs/heads/})" | sed 's#/#\-#' >> $GITHUB_ENV; \
+          fi
+      -
+        name: Login to Docker Hub
+        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
       -
         name: Install Docker Scout CLI
         # The docker/scout-action downloads its binary without authentication from the GitHub API,
@@ -753,10 +829,10 @@ jobs:
 
 
   security_badges:
-    # also publish the badges of the successful images, when the merge of other images failed
-    if: ${{ !cancelled() && needs.docker_merge.result != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
+    # also publish the badges of the successful images, when the scan of other images failed
+    if: ${{ !cancelled() && needs.docker_scout.result != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     name: "Publish security badges"
-    needs: [ docker_merge ]
+    needs: [ docker_scout ]
     runs-on: ubuntu-24.04
     steps:
       -

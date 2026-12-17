@@ -187,7 +187,7 @@ pub fn add_new_project_with_quota(
 /// * `Ok(usize)` with the number of rows affected if successful
 /// * A database error if the operation fails
 pub fn add_project(project: ProjectEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
 
     diesel::insert_into(projects)
@@ -210,7 +210,7 @@ pub fn add_project(project: ProjectEntry) -> QueryResult<usize> {
 /// * `DbError::NotFound` if the project doesn't exist
 /// * `DbError::InternalError` if a database error occurs
 pub fn get_auth_project(project_id: &String) -> Result<ProjectEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     match projects
         .filter(id.eq(project_id))
@@ -248,7 +248,7 @@ pub fn get_project(
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     match projects
         .filter(id.eq(project_id))
@@ -282,7 +282,7 @@ pub fn list_projects(context: &UserContext) -> QueryResult<Vec<ProjectEntry>> {
         return dummy;
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     projects.select(ProjectEntry::as_select()).load(&mut *conn)
 }
@@ -311,7 +311,7 @@ pub fn set_project_name(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     match diesel::update(projects.filter(id.eq(project_id)))
         .set((
@@ -383,7 +383,7 @@ pub fn delete_project(project_id: &String, context: &UserContext) -> Result<(), 
         return Err(enums::DbError::NotFound);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     // the tokens of all users of the project are rejected by the increased token version, the
     // sessions in the project are ended, and the tombstone rejects the tokens of the project, also
@@ -481,7 +481,7 @@ pub fn is_project_locked(project_id: &String) -> Result<bool, enums::DbError> {
 ///
 /// The sorted IDs of the projects, or DbError::InternalError if there was an internal error.
 pub fn list_locked_projects() -> Result<Vec<String>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::projects::dsl::*;
     match projects
         .filter(locked_by_job.is_not_null())
@@ -527,7 +527,7 @@ pub fn lock_project(
     }
 
     let result = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::projects::dsl::*;
         diesel::update(
             projects.filter(
@@ -590,7 +590,7 @@ pub fn unlock_project(
     }
 
     let result = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::projects::dsl::*;
         let project = projects.filter(id.eq(project_id));
         let unlocked = (
@@ -635,7 +635,7 @@ mod tests {
 
     fn hard_delete_project(project_id: &String) {
         use self::projects::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(projects.filter(id.eq(project_id))).execute(&mut *conn);
     }
 

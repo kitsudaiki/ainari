@@ -73,7 +73,7 @@ impl TokenSession {
         description: &str,
         insecure: bool,
     ) -> Result<Self, AinariError> {
-        let client = prepare_client(miko_address, insecure);
+        let client = prepare_client(miko_address, insecure)?;
         let url = format!("{miko_address}/v1alpha/token/job/internal");
         let body = JobSessionReq {
             project_id: project_id.map(str::to_string),
@@ -148,7 +148,7 @@ impl TokenSession {
         }
 
         let started_at = Instant::now();
-        let client = prepare_client(&self.miko_address, self.insecure);
+        let client = prepare_client(&self.miko_address, self.insecure)?;
         let url = format!("{}/v1alpha/token", self.miko_address);
         let form = [
             ("grant_type", "refresh_token"),
@@ -178,7 +178,7 @@ impl TokenSession {
             return Ok(());
         }
 
-        let client = prepare_client(&self.miko_address, self.insecure);
+        let client = prepare_client(&self.miko_address, self.insecure)?;
         let url = format!("{}/v1alpha/token", self.miko_address);
         let body = TokenRevokeReq {
             refresh_token: self.refresh_token.reveal().to_string(),

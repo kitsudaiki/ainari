@@ -40,7 +40,7 @@ pub async fn get_endpoints(
     insecure_client: bool,
 ) -> Result<ainari_config::Endpoints, AinariError> {
     let address = miko_endpoint.address.clone();
-    let client = prepare_client(&address, insecure_client);
+    let client = prepare_client(&address, insecure_client)?;
     let url = format!("{address}/v1alpha/endpoints");
 
     let response = client.get(url).send().await;

@@ -1,8 +1,7 @@
 # Local test environments
 
-There are three environments, which run every component of ainari locally. They are meant for
-development and testing only. Every one of them is described on its own page, so each page can be
-read without the others:
+Three environments run every component of ainari locally, for development and testing only. Each
+page can be read without the others:
 
 1. [Docker-compose setup](docker_compose_setup.md) (`make up local`): all components as
    docker-containers on the host, plain http, only the proxies of torii over https
@@ -13,9 +12,8 @@ read without the others:
 4. [The CAs of the local setups](https_ca.md): has to be trusted once for each setup, so the
    browser and the clients accept its certificates
 
-All of them use the same floating ip-addresses (`10.0.0.0/24`), so only one of them can run at a
-time. Every page of a setup also describes, how to run the setup out of a container, which brings
-all required tools, for a test without installing them on the host.
+- All setups use the same floating ip-addresses (`10.0.0.0/24`), so only one can run at a time.
+- Every setup can also be run out of a tools-container, without installing the tools on the host.
 
 ## Differences between the setups
 

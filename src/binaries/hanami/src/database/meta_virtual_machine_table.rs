@@ -130,7 +130,7 @@ pub fn add_new_meta_virtual_machine(
 pub fn add_meta_virtual_machine(
     meta_virtual_machine: MetaVirtualMachineEntry,
 ) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
     diesel::insert_into(meta_virtual_machines)
         .values(meta_virtual_machine)
@@ -152,7 +152,7 @@ pub fn get_meta_virtual_machine(
     meta_virtual_machine_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<MetaVirtualMachineEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     let mut query = meta_virtual_machines
@@ -190,7 +190,7 @@ pub fn get_meta_virtual_machine(
 pub fn list_meta_virtual_machines(
     context: &UserContext,
 ) -> QueryResult<Vec<MetaVirtualMachineEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     let mut query = meta_virtual_machines.into_boxed();
@@ -216,7 +216,7 @@ pub fn list_meta_virtual_machines(
 /// # Returns
 /// A QueryResult containing the count of meta virtual_machines as an i64
 pub fn count_meta_virtual_machines(context: &UserContext) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     let mut query = meta_virtual_machines.into_boxed();
@@ -241,7 +241,7 @@ pub fn count_meta_virtual_machines(context: &UserContext) -> QueryResult<i64> {
 ///
 /// A QueryResult containing the count of virtual machines as an i64
 pub fn count_meta_virtual_machines_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     meta_virtual_machines
@@ -266,7 +266,7 @@ pub fn set_host_of_meta_virtual_machine(
     new_sakura_host_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
     match diesel::update(
         meta_virtual_machines.filter(uuid.eq(meta_virtual_machine_uuid.to_string())),
@@ -303,7 +303,7 @@ pub fn delete_missing_meta_virtual_machines_of_host(
     host_uuid: &Uuid,
     existing_uuids: &[Uuid],
 ) -> QueryResult<Vec<MetaVirtualMachineEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     let existing_uuids: Vec<String> = existing_uuids.iter().map(Uuid::to_string).collect();
@@ -349,7 +349,7 @@ pub fn delete_meta_virtual_machine(
     // Verify the meta virtual_machine exists and the user has permission to delete it
     get_meta_virtual_machine(meta_virtual_machine_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
     match diesel::delete(
         meta_virtual_machines.filter(uuid.eq(meta_virtual_machine_uuid.to_string())),
@@ -374,7 +374,7 @@ pub fn delete_meta_virtual_machine(
 /// A Result indicating success or an error
 #[allow(dead_code)]
 pub fn delete_all_meta_virtual_machine() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
     match diesel::delete(meta_virtual_machines).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -397,7 +397,7 @@ pub fn delete_all_meta_virtual_machine() -> Result<(), enums::DbError> {
 /// # Returns
 /// A QueryResult containing true, if the UUID is used by a virtual_machine
 pub fn meta_virtual_machine_exists(virtual_machine_uuid: &Uuid) -> QueryResult<bool> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     meta_virtual_machines
@@ -420,7 +420,7 @@ pub fn meta_virtual_machine_exists(virtual_machine_uuid: &Uuid) -> QueryResult<b
 pub fn list_meta_virtual_machines_of_project(
     project: &str,
 ) -> QueryResult<Vec<MetaVirtualMachineEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::meta_virtual_machines::dsl::*;
 
     meta_virtual_machines
@@ -437,7 +437,7 @@ mod tests {
 
     fn hard_delete_meta_virtual_machine(meta_virtual_machine_uuid: &Uuid) {
         use self::meta_virtual_machines::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(
             meta_virtual_machines.filter(uuid.eq(meta_virtual_machine_uuid.to_string())),
         )

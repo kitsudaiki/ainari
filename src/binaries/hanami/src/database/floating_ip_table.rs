@@ -252,7 +252,7 @@ fn get_highest_floating_ip(
     last_floating_ip: u32,
 ) -> Result<Option<Ipv4Addr>, enums::DbError> {
     let floating_ip_strs = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::floating_ips::dsl::*;
 
         floating_ips
@@ -288,7 +288,7 @@ fn get_highest_floating_ip(
 /// # Returns
 /// A QueryResult indicating the number of rows affected
 pub fn add_floating_ip(floating_ip: FloatingIpEntry) -> QueryResult<usize> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
     diesel::insert_into(floating_ips)
         .values(floating_ip)
@@ -310,7 +310,7 @@ pub fn get_floating_ip(
     floating_ip_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<FloatingIpEntry, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
 
     let mut query = floating_ips
@@ -346,7 +346,7 @@ pub fn get_floating_ip(
 /// # Returns
 /// A QueryResult containing a vector of FloatingIpEntry objects
 pub fn list_floating_ips(context: &UserContext) -> QueryResult<Vec<FloatingIpEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
 
     let mut query = floating_ips.into_boxed();
@@ -372,7 +372,7 @@ pub fn list_floating_ips(context: &UserContext) -> QueryResult<Vec<FloatingIpEnt
 ///
 /// A QueryResult containing the count of floating IP-addresses as an i64
 pub fn count_floating_ips_of_project(project: &str) -> QueryResult<i64> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
 
     floating_ips
@@ -392,7 +392,7 @@ pub fn count_floating_ips_of_project(project: &str) -> QueryResult<i64> {
 /// # Returns
 /// A Result indicating success or an error
 pub fn force_delete_floating_ip(floating_ip_uuid: &Uuid) -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
     match diesel::delete(floating_ips.filter(uuid.eq(floating_ip_uuid.to_string())))
         .execute(&mut *conn)
@@ -429,7 +429,7 @@ pub fn delete_floating_ip(
     // Verify the meta floating_ip_addr exists and the user has permission to delete it
     get_floating_ip(floating_ip_uuid, context)?;
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
     match diesel::delete(floating_ips.filter(uuid.eq(floating_ip_uuid.to_string())))
         .execute(&mut *conn)
@@ -493,7 +493,7 @@ pub fn attach_floating_ip(
     })?;
 
     let result = {
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         use self::floating_ips::dsl::*;
         diesel::update(
             floating_ips.filter(
@@ -546,7 +546,7 @@ pub fn detach_floating_ip(
         return Err(enums::DbError::PermissionDenied);
     }
 
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
     match diesel::update(floating_ips.filter(uuid.eq(floating_ip_uuid.to_string())))
         .set((
@@ -582,7 +582,7 @@ pub fn get_floating_ip_by_internal_ip(
     vm_network_uuid: &Uuid,
     vm_internal_ip: &Ipv4Addr,
 ) -> Result<Option<FloatingIpEntry>, enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
 
     floating_ips
@@ -609,7 +609,7 @@ pub fn get_floating_ip_by_internal_ip(
 /// A Result indicating success or an error
 #[cfg(test)]
 pub fn delete_all_floating_ip() -> Result<(), enums::DbError> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
     match diesel::delete(floating_ips).execute(&mut *conn) {
         Ok(_) => Ok(()),
@@ -632,7 +632,7 @@ pub fn delete_all_floating_ip() -> Result<(), enums::DbError> {
 /// # Returns
 /// A QueryResult containing the floating ips of the project
 pub fn list_floating_ips_of_project(project: &str) -> QueryResult<Vec<FloatingIpEntry>> {
-    let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+    let mut conn = db_handle::DB_CONN.lock();
     use self::floating_ips::dsl::*;
 
     floating_ips
@@ -684,14 +684,14 @@ mod tests {
 
     fn hard_delete_floating_ip(floating_ip_uuid: &Uuid) {
         use self::floating_ips::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(floating_ips.filter(uuid.eq(floating_ip_uuid.to_string())))
             .execute(&mut *conn);
     }
 
     fn hard_delete_floating_ip_addr(address: &Ipv4Addr) {
         use self::floating_ips::dsl::*;
-        let mut conn = db_handle::DB_CONN.lock().expect("mutex poisoned");
+        let mut conn = db_handle::DB_CONN.lock();
         let _ = diesel::delete(floating_ips.filter(floating_ip_addr.eq(address.to_string())))
             .execute(&mut *conn);
     }

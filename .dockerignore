@@ -1,5 +1,8 @@
 .git
 target
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
 
 # local files, which are not required by any image. Every file here would otherwise be sent to
 # docker with every build and would invalidate the cache of the images, which copy the whole

@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - access-tokens expire after 5 minutes instead of 1 hour, so clients have to refresh them with
       the refresh-token of their session. A session ends after 6 hours, then a new login is
       required.
+- update of cloud-hypervisor in sakura to v55.0 (#1228):
+    - the sakura-hosts require a kernel of at least 6.8
 
 ### Added
 
@@ -79,6 +81,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       revocation-state is outdated for a write
     - e2e-tests for the refresh, the project-switch, the logout and the logout everywhere, and
       `testing/local_stack/miko_down_test.py` for the components without miko
+- fuzzing (#1232):
+    - cargo-fuzz targets in `fuzz/` for the ssh-public-keys, the in-memory encryption, the
+      ranges of the packet filters, the MLS membership-grants, the paths of the file-operations
+      and the token-payload of the requests
+    - cargo-fuzz targets for the SNI of the proxies and the mac-addresses of torii and the
+      backup-manifest of isekai
+    - ClusterFuzzLite, which fuzzes all targets on each pull-request
+    - Go fuzz tests for the TOML-configs and the keys of the operator and the log-filters of the
+      Go-SDK
 
 ### Changed
 
@@ -104,6 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       changed
     - old incoming keys are removed, when no packet arrives with them anymore, instead of after a
       fixed time
+- update of cloud-hypervisor in sakura to v55.0 (#1228):
+    - updated from v53.0 to v55.0, the nix-based image takes it from nixpkgs again
+    - sakura sets the image-type `Raw` of the disks of the VMs, because cloud-hypervisor doesn't
+      detect it anymore
 
 ### Fixed
 
@@ -112,6 +127,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pushed into the error-log, but the user is never alloed to see them
 - fixed backup conflict while create project-backup for multiple VMs of the same 
   project within the same host
+- removed `unwrap()`, `expect()` and `panic!` from the non-test code, so errors are returned or
+  logged instead of aborting the whole process. Poisoned locks are recovered. (#1114)
+- sakura crashed on hosts with less than three cpu-threads, because no worker-thread was created
+- updated Go to 1.26.12 / 1.27.5, `golang.org/x/net` to 0.64.0 and `vite` to 6.4.6 to fix the
+  vulnerabilities GO-2026-7051, GO-2026-7052 and GHSA-p4f5-76q4-ffq7
 
 ### Removed
 
@@ -123,6 +143,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - improved MLS key-exchange of the network-encryption (#1195):
     - removed the key-rotation rounds of izakaya with the endpoint
       `POST /v1alpha/mls_group/{vni}/round/internal`
+- update of cloud-hypervisor in sakura to v55.0 (#1228):
+    - removed the rustls-patch of cloud-hypervisor v53.0 from the nix-based image
 
 ## v0.23.0
 

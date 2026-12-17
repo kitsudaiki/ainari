@@ -40,10 +40,13 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 /// boot.
 pub fn spawn_restart_of_virtual_machines() {
     std::thread::spawn(|| {
-        let rt = Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build runtime");
+        let rt = match Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt,
+            Err(e) => {
+                log::error!("Failed to build runtime for the restart of the virtual_machines: {e}");
+                return;
+            }
+        };
         let local = LocalSet::new();
         local.block_on(&rt, restart_virtual_machines());
     });
