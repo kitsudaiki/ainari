@@ -509,7 +509,44 @@ jobs:
           # downloads the binaries of the api-server for the controller-tests via setup-envtest
           make test
 
-    
+  docker_test_build:
+    name: "Test Docker-build ${{ matrix.builds.component }}"
+    needs: [ clippy-check, rustfmt-check, flake8-check, check-for-executables, commit-lint, commit-signature-check, detect-sectets, spell-check-docs, markdown-lint-docs, license-check, golangci-lint ]
+    strategy:
+      fail-fast: false
+      matrix:
+        builds:
+          - { component: "sakura",   file: "Dockerfile_services", target: "sakura" }
+          - { component: "operator", file: "Dockerfile_operator", target: ""       }
+    runs-on: ubuntu-24.04
+    steps:
+      -
+        name: Checkout repository
+        run: |
+          # use manually clone, because with the "actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd" action the name of the
+          # branch can not be read by the git commands, which is necessary for the build-script
+          git clone https://github.com/kitsudaiki/${GITHUB_REPOSITORY#*/}.git
+          cd ${GITHUB_REPOSITORY#*/}
+          git checkout ${GITHUB_REF#refs/heads/}
+          git submodule init
+          git submodule update --recursive
+      -
+        name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      -
+        name: Build without push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./ainari
+          file: ./ainari/dockerfiles/nix_based/${{ matrix.builds.file }}
+          # only checks, that the image can be built, so it is neither pushed nor loaded
+          target: ${{ matrix.builds.target }}
+          build-args: |
+            ${{ matrix.builds.target != '' && format('BINARIES={0}', matrix.builds.target) || '' }}
+          platforms: linux/amd64
+          push: false
+
+
 
   docker_build:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' || github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
