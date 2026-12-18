@@ -138,30 +138,38 @@ src/binaries/onsen/src/
 └── api/http_endpoints/volume/…
 ```
 
-`VolumeBackend`:
+`VolumeBackend` (native `async fn` in the trait, dispatched by the enum `Backend`, so no
+`async_trait` is needed; all sizes in bytes, a multiple of 512):
 
 ```rust
-#[async_trait]
-pub trait VolumeBackend: Send + Sync {
-    async fn create(&self, id: &Uuid, size_bytes: u64) -> Result<(), AinariError>;
-    async fn delete(&self, id: &Uuid) -> Result<(), AinariError>;   // idempotent
-    async fn resize(&self, id: &Uuid, size_bytes: u64) -> Result<(), AinariError>; // only grow
-    async fn info(&self, id: &Uuid) -> Result<VolumeInfo, AinariError>; // incl. copy-state
+pub trait VolumeBackend {
+    fn supports_volumes(&self) -> bool;
+    async fn create_volume(&self, id: &Uuid, size: u64) -> Result<VolumeInfoResp, AinariError>; // repeatable
+    async fn delete_volume(&self, id: &Uuid) -> Result<(), AinariError>;   // idempotent
+    async fn resize_volume(&self, id: &Uuid, size: u64) -> Result<VolumeInfoResp, AinariError>; // only grow
+    async fn volume_info(&self, id: &Uuid) -> Result<VolumeInfoResp, AinariError>; // incl. copy-state
     /// starts the copy of a whole volume within the backend in the background
-    async fn copy(&self, source_id: &Uuid, target_id: &Uuid) -> Result<(), AinariError>;
-    fn connection(&self, id: &Uuid) -> VolumeConnection;
+    async fn copy_volume(&self, source_id: &Uuid, target_id: &Uuid) -> Result<(), AinariError>;
+    async fn volume_connection(&self, id: &Uuid) -> Result<VolumeConnection, AinariError>;
 }
 ```
+
+A backend without support of volumes (local backend without NFS-values) rejects all functions
+with `409`. The directory `<storage.location>/volumes` is reserved for the volumes: the file-API
+rejects paths into it and doesn't list it.
 
 Onsen only knows the `backend_id` of a volume (`id` above), never the UUID of the volume in
 ryokan. So ryokan can switch a volume to another object in the backend without any change in
 onsen.
 
-The local backend copies with `cp --sparse=always` (or a reflink on XFS/btrfs, which is nearly
-instant) into `<target_id>.img.partial`, which is renamed to `<target_id>.img` at the end. `info`
-reports the copy-state from it: `COPYING` (partial-file and running copy), `READY` (final file)
-or `FAILED` (partial-file without running copy, e.g. after a restart of onsen; the partial-file is
-deleted then). The copy of the encrypted file needs no key, so onsen still never sees plain data.
+The local backend copies within the onsen in chunks of 1 MiB and skips the chunks, which only
+contain zeros, so the copy stays sparse (no `cp`, because the nix-based image contains no
+coreutils; a reflink is not used). The copy is written into `<target_id>.img.partial`, which is
+renamed to `<target_id>.img` at the end. `volume_info` reports the copy-state from it: `COPYING`
+(partial-file and running copy), `READY` (final file) or `FAILED` (partial-file without running
+copy, e.g. after a restart of onsen; the partial-file is deleted then, so the next request returns
+`404`). A not existing volume is `404`, so `info` has no field `exists`. The copy of the encrypted
+file needs no key, so onsen still never sees plain data.
 
 `VolumeConnection` (in `ainari_api_structs::storage_structs`, so sakura uses the same type):
 
@@ -179,8 +187,8 @@ unknown variant with a clear error instead of misinterpreting it.
 
 | Endpoint                                         | Description                                          |
 | ------------------------------------------------ | ---------------------------------------------------- |
-| `POST   /v1alpha/volume/internal`                | `{ backend_id, size }` → creates the empty volume     |
-| `GET    /v1alpha/volume/{backend_id}/internal`   | size, used size, exists, copy-state                   |
+| `POST   /v1alpha/volume/internal`                | `{ backend_id, size }` (bytes) → creates the empty volume, `201` |
+| `GET    /v1alpha/volume/{backend_id}/internal`   | state (`READY`/`COPYING`/`FAILED`), size, used size; `404` if not existing |
 | `PUT    /v1alpha/volume/{backend_id}/size/internal` | grow the volume                                    |
 | `DELETE /v1alpha/volume/{backend_id}/internal`   | delete the volume, not existing is no error           |
 | `POST   /v1alpha/volume/{backend_id}/copy/internal` | `{ target_backend_id }` → starts the copy in the background, `202` |
@@ -456,12 +464,20 @@ only depends on the steps in its column "Depends on".
 
 ### V1 – onsen: backend-abstraction (no change of the behavior)
 
+Onsen gets the traits `FileBackend` and `VolumeBackend` and selects its backend by the config.
+The existing file-functions move into the local backend without any change of the file-API. This
+prepares onsen for volumes and further backends like Ceph.
+
 | Step | Content                                                                                                                                              | Depends on | Done when                                                                    |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------- |
 | V1.1 | New config `[storage] backend` + `[storage.local]`, old `storage.location` still readable, example-config, config-docs                               | –          | both config-formats are parsed, all existing tests pass                       |
 | V1.2 | Traits `FileBackend` / `VolumeBackend`, enum `Backend`, local `FileBackend` with the functions of `core/file_operations.rs` merged into `core/backend/local.rs`, file- and directory-endpoints use the trait | V1.1       | file-API unchanged (existing http-tests of onsen pass)                        |
 
 ### V2 – onsen: volumes of the local backend
+
+The local backend stores volumes as sparse files, which the sakura-hosts reach over NFS. Onsen
+gets internal endpoints to create, resize, delete, copy and connect volumes. It registers its
+backend-type and volume-support at ryokan, which stores both for the host.
 
 | Step | Content                                                                                                                                       | Depends on | Done when                                                                     |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------- |
@@ -471,6 +487,10 @@ only depends on the steps in its column "Depends on".
 | V2.4 | `backend/internal`, registration sends `backend_type` / `supports_volumes`; ryokan: new columns in `hosts`, stored on registration, shown in the host-admin-API | V2.2 | `host list` shows the backend; an onsen without NFS-values has `supports_volumes = false` |
 
 ### V3 – ryokan and miko: volumes as resource
+
+Ryokan gets the table `volumes` with its status-machine and a user-API to manage volumes. Miko
+limits the number and the total size of the volumes of a project by its quota. CLI and SDKs get the
+commands for volumes.
 
 | Step | Content                                                                                                                                                          | Depends on | Done when                                                                     |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------- |
@@ -482,6 +502,10 @@ only depends on the steps in its column "Depends on".
 
 ### V4 – hanami: disk-size in the vm-type and scheduling
 
+The size of a local root-disk moves from the create-request into the vm-type. The create-request
+gets `disk_type`, so hanami knows, if a VM uses a local disk or a volume. The scheduler only
+allocates local disk-space for local disks and only cores and memory for volume-VMs.
+
 | Step | Content                                                                                                                                                                                       | Depends on | Done when                                                                  |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------- |
 | V4.1 | `vm_types.disk_size` (migration, API, validation), CLI / SDKs / dashboard-field for vm-types                                                                                                   | –          | vm-type with disk-size can be created and updated                           |
@@ -489,6 +513,10 @@ only depends on the steps in its column "Depends on".
 | V4.3 | `select_host` and release by `disk_type` (`volume`: only cores and memory), `disk_type` and allocated `disk_size` in the meta-virtual-machines, internal reservation of isekai                   | V4.2       | unit-tests of the scheduler for both cases, release gives back exactly the allocation |
 
 ### V5 – sakura: VMs with a volume as root-disk
+
+Sakura attaches volumes over NFS and opens them with LUKS, so only the host of the VM sees the
+plain data. A VM can be created with a new volume, into which the image is written, or with an
+existing one, which is detached again, when the VM is deleted. The clients orchestrate this flow.
 
 | Step | Content                                                                                                                                                       | Depends on       | Done when                                                                        |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------- |
@@ -502,6 +530,10 @@ only depends on the steps in its column "Depends on".
 
 ### V6 – snapshots of volume-VMs
 
+A snapshot of a volume-VM is stored as a new, encrypted volume, which is marked as snapshot. A
+restore copies the snapshot within onsen and switches the VM to the copy. On any failure the VM is
+rolled back to its old volume, so no data is lost.
+
 | Step | Content                                                                                                                                       | Depends on | Done when                                                                                   |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
 | V6.1 | ryokan: `volume/snapshot/internal`, `status/internal`, rules of snapshot-volumes (no root-disk, read-only attachment, no resize, quota)        | V5.1       | unit-tests of all rules                                                                     |
@@ -510,6 +542,10 @@ only depends on the steps in its column "Depends on".
 | V6.4 | sakura: restore of volume-VMs with switch and rollback, rollback after a restart of sakura                                                     | V6.2, V6.3 | E2E 8 (restore part), 9 and 10                                                                |
 
 ### V7 – migration of volume-VMs
+
+Volume-VMs are migrated cold without copying their disk, because the target attaches the same
+volume. Live migration uses the migration-functions of cloud-hypervisor with a TLS-channel for its
+memory-stream. Hanami decides by `disk_type`, if a VM is migrated live.
 
 | Step | Content                                                                                                                                 | Depends on | Done when                                                              |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------- |
@@ -520,6 +556,9 @@ only depends on the steps in its column "Depends on".
 | V7.5 | hanami: job-variant `LiveMigration`, flag `live` in `migrate_virtual_machine_admin`, CLI / SDKs                                          | V4.3, V7.4 | E2E 4 and 5                                                             |
 
 ### V8 – completion
+
+The dashboard and the operator get the support of volumes. The docs describe volumes for users
+and the attach- and live-migration-flows for developers. Isekai can back up and restore volume-VMs.
 
 | Step | Content                                                                                                         | Depends on | Done when                                         |
 | ---- | --------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------- |

@@ -65,6 +65,21 @@
                                         >
                                             Backup target
                                         </span>
+                                        <span
+                                            v-if="isOnsenHost(host)"
+                                            class="host-badge"
+                                        >
+                                            {{ host.backend_type }}
+                                        </span>
+                                        <span
+                                            v-if="
+                                                isOnsenHost(host) &&
+                                                host.supports_volumes
+                                            "
+                                            class="host-badge"
+                                        >
+                                            Volumes
+                                        </span>
                                     </div>
                                     <div class="host-address">
                                         {{ host.host_address }}

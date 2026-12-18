@@ -3754,6 +3754,7 @@ dependencies = [
  "ainari_api_structs",
  "ainari_clients",
  "ainari_common",
+ "ainari_hardware",
  "apistos",
  "apistos-schemars",
  "byteorder",

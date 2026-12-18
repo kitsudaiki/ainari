@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- shared volumes in onsen (#1194):
+    - volumes of the local storage-backend of onsen: sparse files in `<location>/volumes`, which
+      the deployer exports over NFS to the sakura-hosts (`nfs_server` and `nfs_export` in
+      `[storage.local]`), with internal endpoints to create, resize, delete, copy and get the
+      connection of a volume
+    - internal endpoint `GET /v1alpha/backend/internal` of onsen with the backend-type, the
+      volume-support and the capacity of the storage
+    - onsen registers its `backend_type` and `supports_volumes` at ryokan, which stores them in the
+      new columns of the table `hosts` and shows them in the host-admin-API, `ainarictl onsen_host`
+      and the host-overview of the dashboard
+
+### Changed
+
+- shared volumes in onsen (#1194):
+    - the storage of onsen is selected by `[storage] backend` (only `local` at the moment) and
+      configured in `[storage.local]`. The old `storage.location` is deprecated, but still read.
+    - the directory `volumes` within the storage-location of onsen is reserved for the volumes and
+      can't be accessed over the file-API anymore
+
 ## v0.24.0
 
 ### BREAKING-CHANGES
