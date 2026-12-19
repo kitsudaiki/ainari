@@ -294,9 +294,11 @@ def update_vm_type(ctx):
 @suite.test("invalid vm-type is rejected")
 def invalid_vm_type(ctx):
     expect_error(ainari_exceptions.BadRequestException, vm_type.create_vm_type, ctx.api,
-                 ctx.name("no-cores"), 0, ctx.config.memory_size)
+                 ctx.name("no-cores"), 0, ctx.config.memory_size, ctx.config.disk_size)
     expect_error(ainari_exceptions.BadRequestException, vm_type.create_vm_type, ctx.api,
-                 ctx.name("no-memory"), ctx.config.number_of_cores, 0)
+                 ctx.name("no-memory"), ctx.config.number_of_cores, 0, ctx.config.disk_size)
+    expect_error(ainari_exceptions.BadRequestException, vm_type.create_vm_type, ctx.api,
+                 ctx.name("no-disk"), ctx.config.number_of_cores, ctx.config.memory_size, 0)
 
 
 @suite.test("unknown vm-type is not found")

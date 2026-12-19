@@ -265,8 +265,11 @@ RUN useradd -m ainari
 
 COPY --from=builder /out/onsen /home/ainari/onsen
 COPY dockerfiles/files/start_onsen.sh /home/ainari/start_onsen.sh
-RUN mkdir -p /etc/ainari && \
-    chown ainari:ainari /etc/ainari && \
+# the default storage-location of the config exists already, so it stays writable for onsen, when
+# a volume is mounted below it, like the volumes in the docker-compose setup. Docker would create
+# the missing parent of the mount-point as root otherwise.
+RUN mkdir -p /etc/ainari /tmp/onsen && \
+    chown ainari:ainari /etc/ainari /tmp/onsen && \
     chown ainari:ainari /home/ainari/onsen && \
     chown ainari:ainari /home/ainari/start_onsen.sh && \
     chmod +x /home/ainari/start_onsen.sh

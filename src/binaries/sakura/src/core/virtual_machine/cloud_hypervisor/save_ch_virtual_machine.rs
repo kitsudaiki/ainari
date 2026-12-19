@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use std::os::unix::fs::FileTypeExt;
 use std::path::Path;
 
 use cloud_hypervisor_client::apis::DefaultApi;
@@ -22,11 +23,15 @@ use uuid::Uuid;
 use ainari_api::error_mapping::*;
 use ainari_api_structs::image_structs::ImageStatus;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::volume_structs::VolumeStatus;
 use ainari_clients::backup::prepare_backup_disk;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::{get_image, update_image_status};
 use ainari_clients::secret::get_secret_payload;
 use ainari_clients::storage;
+use ainari_clients::volume_attachment::{
+    attach_volume, confirm_volume_attached, detach_volume, set_snapshot_volume_status,
+};
 use ainari_common::error::AinariError;
 use ainari_common::functions::create_directory;
 use ainari_files::file_encryption::encrypt_file;
@@ -35,7 +40,9 @@ use ainari_files::file_info::{FileInfo, get_disk_image_info};
 use super::{snapshot_temp_directory, vm_socket_path};
 use crate::config;
 use crate::core::processing::task_session::TaskSession;
+use crate::core::volume;
 use crate::database::virtual_machine_table;
+use crate::hanami_interaction::host_uuid;
 
 /// Saves the root-disk of a cloud-hypervisor virtual_machine as encrypted file.
 ///
@@ -97,7 +104,15 @@ where
     let local_encrypted_file_path = format!("{local_file_path}_encrypted");
 
     let result = async {
-        copy_root_disk(uuid, &root_disk_path, &local_file_path).await?;
+        // qcow2 skips the unused parts of the raw-disk, so the snapshot is much smaller. It is not
+        // compressed, because this would keep the virtual_machine paused for much longer.
+        copy_root_disk(
+            uuid,
+            &root_disk_path,
+            &local_file_path,
+            CopyTarget::Qcow2File,
+        )
+        .await?;
 
         // the type and size can only be measured on the unencrypted file
         let file_info = get_disk_image_info(&local_file_path).await?;
@@ -205,6 +220,111 @@ pub async fn save_snapshot_image(
     Ok(())
 }
 
+/// Saves the root-disk of a virtual_machine, which is a volume, as snapshot-volume.
+///
+/// The snapshot must already be registered in ryokan as snapshot-volume, which is `CREATING`. It
+/// is attached as target of the copy, formatted with its own secret and opened on this host. The
+/// content of the volume of the virtual_machine is copied from its LUKS-mapping into the one of
+/// the snapshot, so the plain data only exists on this host and both stay encrypted in the
+/// storage. The snapshot is closed and detached again, also if the copy failed, and only marked
+/// as `AVAILABLE`, when it is complete.
+///
+/// # Arguments
+/// * `uuid` - Unique identifier of the virtual_machine
+/// * `snapshot_uuid` - Unique identifier of the snapshot-volume, which was registered in ryokan
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(())` if the snapshot is complete
+/// * `Err(AinariError)` with an appropriate error on failure
+pub async fn save_snapshot_volume(
+    uuid: &Uuid,
+    snapshot_uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
+    let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
+        .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
+    let root_disk_path = virtual_machine_data.root_disk_path.ok_or_else(|| {
+        AinariError::InvalidInput(format!("VM {uuid} has no root-disk, which can be saved."))
+    })?;
+    let endpoints =
+        get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
+
+    log::info!("Start snapshot-volume {snapshot_uuid} of VM {uuid}");
+    let attachment = attach_volume(
+        &endpoints.ryokan,
+        &session.token(context).await?,
+        &config::INTERNAL_API_KEY,
+        snapshot_uuid,
+        uuid,
+        &host_uuid()?,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+    let snapshot = &attachment.volume;
+
+    let result = async {
+        // the key is only kept in memory and given to the neko over stdin
+        let key = get_secret_payload(
+            &endpoints.omamori,
+            &session.token(context).await?,
+            &snapshot.secret_uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await?;
+        let opened = volume::open_volume(&attachment, &key).await?;
+        confirm_volume_attached(
+            &endpoints.ryokan,
+            &session.token(context).await?,
+            &config::INTERNAL_API_KEY,
+            snapshot_uuid,
+            uuid,
+            true,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await?;
+
+        copy_root_disk(
+            uuid,
+            &root_disk_path,
+            &opened.device_path,
+            CopyTarget::Device,
+        )
+        .await
+    }
+    .await;
+
+    // the snapshot is never used by this host again
+    let closed = volume::close_volume(&snapshot.host_uuid, &snapshot.backend_id).await;
+    result?;
+    closed?;
+
+    detach_volume(
+        &endpoints.ryokan,
+        &session.token(context).await?,
+        &config::INTERNAL_API_KEY,
+        snapshot_uuid,
+        uuid,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+    // only now the snapshot is complete and can be restored
+    set_snapshot_volume_status(
+        &endpoints.ryokan,
+        &session.token(context).await?,
+        &config::INTERNAL_API_KEY,
+        snapshot_uuid,
+        VolumeStatus::Available,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+
+    log::info!("Snapshot-volume {snapshot_uuid} of VM {uuid} created");
+    Ok(())
+}
+
 /// Saves the root-disk of a virtual_machine as disk within a backup.
 ///
 /// The disk is no image, so it is not registered in ryokan. Ryokan only provides the location
@@ -270,7 +390,60 @@ pub async fn save_backup_disk(
     Ok(())
 }
 
-/// Copies the root-disk of a virtual_machine into a qcow2-image
+/// Target of the copy of a root-disk
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CopyTarget {
+    /// New qcow2-image, which only contains the used parts of the root-disk
+    Qcow2File,
+    /// Existing block-device, like the LUKS-mapping of a snapshot-volume, which gets a raw copy
+    Device,
+}
+
+/// Builds the arguments of `qemu-img`, which copies a root-disk.
+///
+/// cloud-hypervisor holds a lock on the whole root-disk as long as its process runs, also while
+/// the virtual_machine is paused. qemu-img would fail to lock the disk for reading, even with
+/// `-U`, so the locking of qemu-img is disabled for the root-disk. This is safe, because the
+/// paused virtual_machine doesn't write to the disk during the copy. Commas are the separator of
+/// the image-options, so they are escaped in the path. A root-disk, which is the device of a
+/// volume, needs the driver for devices. An existing device must not be created by qemu-img.
+///
+/// # Arguments
+/// * `root_disk_path` - Path of the raw root-disk of the virtual_machine
+/// * `source_is_device` - True, if the root-disk is a block-device
+/// * `target_path` - Path of the target of the copy
+/// * `target` - Type of the target
+///
+/// # Returns
+/// The arguments of `qemu-img`.
+fn copy_args(
+    root_disk_path: &str,
+    source_is_device: bool,
+    target_path: &str,
+    target: CopyTarget,
+) -> Vec<String> {
+    let source_driver = if source_is_device {
+        "host_device"
+    } else {
+        "file"
+    };
+    let source_opts = format!(
+        "driver=raw,file.driver={source_driver},file.filename={},file.locking=off",
+        root_disk_path.replace(',', ",,")
+    );
+    let mut args = vec!["convert".to_string()];
+    let format = match target {
+        CopyTarget::Qcow2File => "qcow2",
+        CopyTarget::Device => {
+            args.push("-n".to_string());
+            "raw"
+        }
+    };
+    args.extend(["--image-opts", &source_opts, "-O", format, target_path].map(str::to_string));
+    args
+}
+
+/// Copies the root-disk of a virtual_machine into a qcow2-image or a block-device
 ///
 /// A running virtual_machine is paused during the copy and resumed afterwards, also if the copy
 /// failed, so the virtual_machine doesn't stay paused. A stopped virtual_machine is copied as it is.
@@ -278,7 +451,8 @@ pub async fn save_backup_disk(
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine
 /// * `root_disk_path` - Path of the raw root-disk of the virtual_machine
-/// * `target_path` - Path of the new qcow2-image
+/// * `target_path` - Path of the new qcow2-image or of the existing device
+/// * `target` - Type of the target
 ///
 /// # Returns
 /// * `Ok(())` if the root-disk was copied
@@ -287,6 +461,7 @@ async fn copy_root_disk(
     uuid: &Uuid,
     root_disk_path: &str,
     target_path: &str,
+    target: CopyTarget,
 ) -> Result<(), AinariError> {
     // Only a running virtual_machine writes to its disk and has to be paused. The
     // cloud-hypervisor process of a stopped virtual_machine keeps running, so its socket exists
@@ -311,28 +486,12 @@ async fn copy_root_disk(
         None
     };
 
-    // qcow2 skips the unused parts of the raw-disk, so the snapshot is much smaller. It is not
-    // compressed, because this would keep the virtual_machine paused for much longer.
-    // cloud-hypervisor holds a lock on the whole root-disk as long as its process runs, also while
-    // the virtual_machine is paused. qemu-img would fail to lock the disk for reading, even with
-    // `-U`, so the locking of qemu-img is disabled for the root-disk. This is safe, because the
-    // paused virtual_machine doesn't write to the disk during the copy. Commas are the separator
-    // of the image-options, so they are escaped in the path.
-    let source_opts = format!(
-        "driver=raw,file.driver=file,file.filename={},file.locking=off",
-        root_disk_path.replace(',', ",,")
-    );
-    let convert_result = super::run_command(
-        "qemu-img",
-        &[
-            "convert",
-            "--image-opts",
-            &source_opts,
-            "-O",
-            "qcow2",
-            target_path,
-        ],
-    );
+    let source_is_device = std::fs::metadata(root_disk_path)
+        .map(|metadata| metadata.file_type().is_block_device())
+        .unwrap_or(false);
+    let args = copy_args(root_disk_path, source_is_device, target_path, target);
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let convert_result = super::run_command("qemu-img", &args);
 
     if let Some(client) = client {
         client
@@ -342,4 +501,49 @@ async fn copy_root_disk(
     }
 
     convert_result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_copy_args() {
+        assert_eq!(
+            copy_args(
+                "/vm/disk,1.img",
+                false,
+                "/tmp/snapshot",
+                CopyTarget::Qcow2File
+            ),
+            vec![
+                "convert",
+                "--image-opts",
+                "driver=raw,file.driver=file,file.filename=/vm/disk,,1.img,file.locking=off",
+                "-O",
+                "qcow2",
+                "/tmp/snapshot",
+            ]
+        );
+
+        // the device of a snapshot-volume exists already and gets a raw copy
+        assert_eq!(
+            copy_args(
+                "/dev/mapper/ainari-vol-a",
+                true,
+                "/dev/mapper/ainari-vol-b",
+                CopyTarget::Device
+            ),
+            vec![
+                "convert",
+                "-n",
+                "--image-opts",
+                "driver=raw,file.driver=host_device,file.filename=/dev/mapper/ainari-vol-a,\
+                 file.locking=off",
+                "-O",
+                "raw",
+                "/dev/mapper/ainari-vol-b",
+            ]
+        );
+    }
 }

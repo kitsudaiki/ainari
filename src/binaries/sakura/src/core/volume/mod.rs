@@ -200,21 +200,46 @@ pub async fn open_volume(
     key: &Secret,
 ) -> Result<OpenedVolume, AinariError> {
     let volume = &attachment.volume;
-    let mut neko = Neko::connect().await?;
-
-    let connector = connector(
+    open_object(
         &attachment.connection,
         &volume.host_uuid,
         &volume.backend_id,
-    );
+        volume.is_initialized,
+        key,
+    )
+    .await
+}
+
+/// Opens an object of the storage-backend on this host, like a volume or the copy of a snapshot
+/// during a restore, which replaces the content of a volume.
+///
+/// # Arguments
+/// * `connection` - Connection of the object, which is given by ryokan
+/// * `onsen_host_uuid` - Onsen-host, which stores the object
+/// * `backend_id` - Name of the object in the storage-backend
+/// * `is_initialized` - True, if the object was already formatted by a sakura-host
+/// * `key` - Passphrase of the LUKS-encryption, which is only given over stdin
+///
+/// # Returns
+/// * `Ok(OpenedVolume)` - The open object
+/// * `Err(AinariError)` - A step failed
+pub async fn open_object(
+    connection: &VolumeConnection,
+    onsen_host_uuid: &Uuid,
+    backend_id: &Uuid,
+    is_initialized: bool,
+    key: &Secret,
+) -> Result<OpenedVolume, AinariError> {
+    let mut neko = Neko::connect().await?;
+
+    let connector = connector(connection, onsen_host_uuid, backend_id);
     let block_device = connector.open(&mut neko).await?;
 
-    let formatted =
-        luks::format_if_needed(&mut neko, &block_device, volume.is_initialized, key).await?;
-    luks::open(&mut neko, &block_device, &volume.backend_id, key).await?;
+    let formatted = luks::format_if_needed(&mut neko, &block_device, is_initialized, key).await?;
+    luks::open(&mut neko, &block_device, backend_id, key).await?;
 
     Ok(OpenedVolume {
-        device_path: mapper_path(&volume.backend_id),
+        device_path: mapper_path(backend_id),
         formatted,
     })
 }

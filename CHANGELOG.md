@@ -60,6 +60,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       virtual machine can't be created
     - section `[volumes]` in the config of sakura, the containers `neko`, `neko-2` and `nfs` in the
       docker-compose setup and the e2e-tests of the virtual machines with a volume
+    - snapshots of virtual machines with a volume as root-disk: the snapshot is a new volume with
+      `is_snapshot`, into which sakura copies the content of the volume. It counts to the
+      volume-quota and can't be the root-disk of a virtual machine.
+    - restore of a snapshot-volume with `volume_uuid` in `snapshot_restore` of sakura,
+      `ainarictl task create snapshot_restore -v`, `CreateSnapshotVolumeRestoreTask` (Go) and
+      `create_snapshot_volume_restore_task` (Python). Ryokan copies the snapshot within the onsen
+      and switches the volume to the copy, after the virtual machine was booted with it.
+    - internal endpoints of ryokan to register a snapshot-volume, to set its status and to start
+      and finish a restore
 
 ### Changed
 
@@ -70,6 +79,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       can't be accessed over the file-API anymore
     - a project with volumes can't be deleted, an onsen-host with volumes can neither be deleted
       nor be marked as backup-target
+    - `image_uuid` of `snapshot_restore` of sakura is optional, a snapshot-image can only be
+      restored into a virtual machine with a local disk
+    - omamori clones the secret of a resource for a resource of the same kind, like the secret of
+      a snapshot-volume for its copy during a restore
 
 ## v0.24.0
 

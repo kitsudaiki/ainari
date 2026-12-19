@@ -17,18 +17,20 @@ Volumes, which are stored by an onsen-host with support of volumes, and virtual 
 root-disk is a volume.
 """
 
+import re
 import uuid
 
 from ainari_sdk import ainari_exceptions
 from ainari_sdk import host
 from ainari_sdk import quota
+from ainari_sdk import task
 from ainari_sdk import virtual_machine
 from ainari_sdk import volume
 
 from ainari_test.checks import (check, check_equal, check_in, check_not_in, expect_error,
                                 exists)
 from ainari_test.framework import Suite
-from ainari_test.waiting import wait_for_vm_state, wait_until
+from ainari_test.waiting import wait_for_task, wait_for_vm_state, wait_until
 
 suite = Suite("volumes", "volumes and virtual machines with a volume as root-disk",
               depends=("hosts", "resources"))
@@ -42,6 +44,7 @@ def volume_host(ctx):
                  "[storage.local] of its config")
     for entry in hosts:
         ctx.log(f"onsen-host '{entry['name']}' stores volumes ({entry['backend_type']})")
+    ctx.state["volume_host"] = hosts[0]["uuid"]
 
 
 @suite.test("create volume", requires=("volume_host",), provides=("volume",))
@@ -185,6 +188,87 @@ def second_vm_rejected(ctx):
                  None, ctx.state["public_key"], volume_uuid=volume_uuid)
     check_equal(volume.get_volume(ctx.api, volume_uuid)["volume_status"], "IN_USE",
                 "status of the root-volume after the rejection")
+
+
+@suite.test("snapshot of a virtual machine with a volume is a snapshot-volume",
+            requires=("volume_vm",), provides=("volume_snapshot",))
+def save_volume_snapshot(ctx):
+    vm_uuid, volume_uuid = ctx.state["volume_vm"]
+    torii_address = virtual_machine.get_virtual_machine(ctx.api, vm_uuid)["torii_address"]
+    name = ctx.name("volume-snapshot")
+    result = task.create_snapshot_save_task(ctx.api, torii_address, vm_uuid, name)
+
+    # the snapshot is registered in ryokan before the task is queued
+    match = re.search(r"snapshot-volume ([0-9a-f-]{36})", result["description"])
+    check(match is not None, f"no snapshot-volume in task '{result['description']}'")
+    snapshot_uuid = match.group(1)
+    ctx.cleanup.add("volume", snapshot_uuid, name,
+                    lambda: volume.delete_volume(ctx.api, snapshot_uuid),
+                    lambda: exists(volume.get_volume, ctx.api, snapshot_uuid))
+    wait_for_task(ctx.api, torii_address, result["uuid"], ctx.config.task_timeout)
+
+    data = volume.get_volume(ctx.api, snapshot_uuid)
+    check_equal(data["name"], name, "name of the snapshot-volume")
+    check_equal(data["is_snapshot"], True, "snapshot-flag of the snapshot-volume")
+    check_equal(data["volume_status"], "AVAILABLE", "status of the snapshot-volume")
+    check_equal(data["is_initialized"], True, "initialization of the snapshot-volume")
+    check_equal(data["attached_vm_uuid"], None, "virtual machine of the snapshot-volume")
+    check_equal(data["size"], volume.get_volume(ctx.api, volume_uuid)["size"],
+                "size of the snapshot-volume")
+    check_equal(virtual_machine.get_virtual_machine(ctx.api, vm_uuid)["vm_state"], "RUNNING",
+                "state after the snapshot")
+    ctx.state["volume_snapshot"] = snapshot_uuid
+    ctx.log(f"snapshot-volume {snapshot_uuid}")
+
+
+@suite.test("snapshot-volume can't be the root-disk", requires=("volume_snapshot",))
+def snapshot_not_root_disk(ctx):
+    expect_error(ainari_exceptions.ConflictException,
+                 virtual_machine.create_full_virtual_machine, ctx.api,
+                 ctx.name("snapshot-root-vm"), ctx.state["vm_type"], ctx.state["network"],
+                 None, ctx.state["public_key"], volume_uuid=ctx.state["volume_snapshot"])
+
+
+@suite.test("restore of an image into a virtual machine with a volume is rejected",
+            requires=("volume_vm", "image"))
+def restore_image_into_volume_vm(ctx):
+    vm_uuid, _ = ctx.state["volume_vm"]
+    torii_address = virtual_machine.get_virtual_machine(ctx.api, vm_uuid)["torii_address"]
+    expect_error(ainari_exceptions.BadRequestException, task.create_snapshot_restore_task,
+                 ctx.api, torii_address, vm_uuid, ctx.state["image"])
+
+
+@suite.test("restore snapshot-volume", requires=("volume_snapshot",))
+def restore_volume_snapshot(ctx):
+    vm_uuid, volume_uuid = ctx.state["volume_vm"]
+    torii_address = virtual_machine.get_virtual_machine(ctx.api, vm_uuid)["torii_address"]
+    before = volume.get_volume(ctx.api, volume_uuid)
+
+    # a volume, which is no snapshot, is not restored
+    expect_error(ainari_exceptions.BadRequestException,
+                 task.create_snapshot_volume_restore_task, ctx.api, torii_address, vm_uuid,
+                 volume_uuid)
+
+    result = task.create_snapshot_volume_restore_task(ctx.api, torii_address, vm_uuid,
+                                                      ctx.state["volume_snapshot"])
+    wait_for_task(ctx.api, torii_address, result["uuid"], ctx.config.task_timeout)
+    wait_for_vm_state(ctx.api, vm_uuid, "RUNNING", ctx.config.task_timeout)
+
+    # the volume keeps its uuid and name, the snapshot stays unchanged
+    after = volume.get_volume(ctx.api, volume_uuid)
+    check_equal(after["name"], before["name"], "name of the restored volume")
+    check_equal(after["volume_status"], "IN_USE", "status of the restored volume")
+    check_equal(after["attached_vm_uuid"], vm_uuid, "virtual machine of the restored volume")
+    check_equal(volume.get_volume(ctx.api, ctx.state["volume_snapshot"])["volume_status"],
+                "AVAILABLE", "status of the snapshot-volume after the restore")
+
+
+@suite.test("delete snapshot-volume", requires=("volume_snapshot",))
+def delete_volume_snapshot(ctx):
+    snapshot_uuid = ctx.state["volume_snapshot"]
+    volume.delete_volume(ctx.api, snapshot_uuid)
+    ctx.cleanup.discard(snapshot_uuid)
+    expect_error(ainari_exceptions.NotFoundException, volume.get_volume, ctx.api, snapshot_uuid)
 
 
 @suite.test("deleted virtual machine releases its volume", requires=("volume_vm",),

@@ -448,9 +448,10 @@ services:
       - "/dev/kvm:/dev/kvm"
       - "/dev/net/tun:/dev/net/tun"
     # the devices of the LUKS-mappings of the volumes, which neko creates on the host. Their major
-    # number is the one of the device-mapper, which is 253 on most hosts.
+    # number is the one of the device-mapper, which testing/local_stack/setup_local_stack.sh reads
+    # from /proc/devices of the host.
     device_cgroup_rules:
-      - "b 253:* rwm"
+      - "b ${DM_MAJOR:-253}:* rwm"
     volumes:
       - ./testing/local_stack/configs/sakura.toml:/etc/ainari/sakura.toml:ro
       # socket of neko, the mounts of the volumes and the devices of their LUKS-mappings, which
@@ -575,7 +576,7 @@ services:
       - "/dev/kvm:/dev/kvm"
       - "/dev/net/tun:/dev/net/tun"
     device_cgroup_rules:
-      - "b 253:* rwm"
+      - "b ${DM_MAJOR:-253}:* rwm"
     volumes:
       - ./testing/local_stack/configs/sakura_2.toml:/etc/ainari/sakura.toml:ro
       - neko-2-socket:/run/ainari/neko

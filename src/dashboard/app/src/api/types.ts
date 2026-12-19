@@ -665,8 +665,10 @@ export interface TaskSnapshotSaveReq {
 
 /** Mirror of `task_structs::TaskSnapshotRestoreReq`. */
 export interface TaskSnapshotRestoreReq {
-    /** Image, which must be a snapshot. */
-    image_uuid: string;
+    /** Image, which must be a snapshot, for a local root-disk. */
+    image_uuid?: string;
+    /** Snapshot-volume for a root-disk, which is a volume. */
+    volume_uuid?: string;
 }
 
 //=============================================================================

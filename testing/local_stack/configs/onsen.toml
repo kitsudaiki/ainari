@@ -21,6 +21,6 @@ backend = "local"
 [storage.local]
 location = "/tmp/onsen"
 # NFS-export of "<location>/volumes", which onsen reports to the sakura-hosts. The directory is
-# shared with the container 'nfs', which exports it.
+# shared with the container 'nfs', which exports it as root of the pseudo-filesystem of NFSv4.
 nfs_server = "nfs"
-nfs_export = "/exports/volumes"
+nfs_export = "/"

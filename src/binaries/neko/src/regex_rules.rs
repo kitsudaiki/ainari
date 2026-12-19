@@ -77,9 +77,10 @@ pub static VOLUME_FILE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Source of an NFS-mount: `<server>:<absolute path>`. The server is a hostname, an IPv4-address
 /// or an IPv6-address in brackets, no part of the path can start with a dot, so `..` is rejected.
+/// The path `/` is the root of the pseudo-filesystem of NFSv4.
 pub static NFS_SOURCE_REGEX: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^(?:[a-zA-Z0-9][a-zA-Z0-9.\-]{0,252}|\[[0-9a-fA-F:]{2,39}\]):(?:/[a-zA-Z0-9_\-][a-zA-Z0-9._\-]*)+$",
+        r"^(?:[a-zA-Z0-9][a-zA-Z0-9.\-]{0,252}|\[[0-9a-fA-F:]{2,39}\]):(?:/|(?:/[a-zA-Z0-9_\-][a-zA-Z0-9._\-]*)+)$",
     )
 });
 
@@ -126,9 +127,12 @@ mod tests {
         assert!(NFS_SOURCE_REGEX.is_match("10.0.0.5:/var/lib/ainari/onsen/volumes"));
         assert!(NFS_SOURCE_REGEX.is_match("onsen:/tmp/onsen/volumes"));
         assert!(NFS_SOURCE_REGEX.is_match("[fd00::5]:/volumes"));
+        assert!(NFS_SOURCE_REGEX.is_match("nfs:/"));
         assert!(!NFS_SOURCE_REGEX.is_match("onsen:/tmp/../etc"));
         assert!(!NFS_SOURCE_REGEX.is_match("onsen:relative/path"));
         assert!(!NFS_SOURCE_REGEX.is_match("-o:/volumes"));
+        assert!(!NFS_SOURCE_REGEX.is_match("nfs://"));
+        assert!(!NFS_SOURCE_REGEX.is_match("nfs:"));
 
         assert!(LOOP_DEVICE_REGEX.is_match("/dev/loop3"));
         assert!(!LOOP_DEVICE_REGEX.is_match("/dev/sda"));

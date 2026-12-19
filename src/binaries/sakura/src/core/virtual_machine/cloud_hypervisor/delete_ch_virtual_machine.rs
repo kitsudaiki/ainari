@@ -27,6 +27,7 @@ use ainari_clients::volume_attachment::{detach_volume, get_volume_internal};
 use ainari_common::enums::DbError;
 use ainari_common::error::AinariError;
 
+use super::restore_ch_virtual_machine::finish_interrupted_restore;
 use super::{vm_directory, vm_serial_log_path, vm_socket_path, vm_temp_directory};
 use crate::config;
 use crate::core::processing::task_session::TaskSession;
@@ -78,6 +79,8 @@ pub async fn delete_ch_virtual_machine(
 
     remove_vm_from_host(uuid).await?;
     if let Some(volume_uuid) = &virtual_machine_data.volume_uuid {
+        // an interrupted restore keeps the volume busy, until it is aborted
+        finish_interrupted_restore(uuid, context, session).await?;
         detach_volume_of_vm(uuid, volume_uuid, context, session).await?;
     }
 

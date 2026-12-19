@@ -18,6 +18,8 @@ use apistos::api_operation;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::core::processing::tasks::RestoreSource;
+
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
@@ -51,7 +53,9 @@ pub async fn restore_backup_disk_internal(
     let backup_uuid = body.backup_uuid;
     let resp = super::snapshot_restore_v1_0::create_restore_task(
         &virtual_machine_uuid,
-        &body.image_uuid,
+        RestoreSource::Image {
+            image_uuid: body.image_uuid,
+        },
         TaskType::BackupRestore,
         |_, virtual_machine_uuid| {
             format!(

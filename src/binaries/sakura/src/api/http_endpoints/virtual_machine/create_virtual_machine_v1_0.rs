@@ -282,6 +282,8 @@ mod tests {
             secret_uuid: Uuid::new_v4(),
             attached_vm_uuid: None,
             attached_host_uuid: None,
+            restore_backend_id: None,
+            restore_host_uuid: None,
             project_id: "project".to_string(),
         }
     }

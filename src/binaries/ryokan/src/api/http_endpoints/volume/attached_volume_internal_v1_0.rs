@@ -30,7 +30,8 @@ use ainari_api_structs::volume_structs::*;
     description = r###"Confirm, that a sakura-host has opened an attached volume, which is `IN_USE`
 by the virtual machine afterwards. With `initialized` the volume is marked as formatted, so it is
 never formatted again. A repeated confirmation of the same virtual machine is accepted, the
-confirmation of another virtual machine is rejected with `409`."###,
+confirmation of another virtual machine is rejected with `409`. A snapshot-volume, which is
+created, stays `CREATING`."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -42,6 +43,12 @@ pub async fn attached_volume_internal(
     body: Json<VolumeAttachedInternalReq>,
     context: UserContext,
 ) -> Result<Json<VolumeInternalResp>, ErrorResponse> {
+    let volume = volume_table::get_volume(&volume_uuid, &context)
+        .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
+    if volume.is_snapshot {
+        return attached_snapshot(&volume_uuid, &body, &context);
+    }
+
     let change =
         volume_table::finish_attach(&volume_uuid, &body.vm_uuid, body.initialized, &context)
             .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
@@ -87,4 +94,37 @@ fn get_internal(
     let volume = volume_table::get_volume(volume_uuid, context)
         .map_err(|e| map_db_uuid_get_delete_error("volume", volume_uuid, e, Some(context)))?;
     Ok(Json(super::volume_internal_resp(volume)?))
+}
+
+/// Confirms, that a snapshot-volume, which is created, is open on the sakura-host. The change is
+/// repeatable, because the snapshot stays `CREATING`.
+///
+/// # Arguments
+///
+/// * `volume_uuid` - The UUID of the snapshot-volume
+/// * `body` - The confirmation of the sakura-host
+/// * `context` - The user context of the request
+///
+/// # Returns
+///
+/// The snapshot, or `Conflict`, if it is not attached by the virtual_machine.
+fn attached_snapshot(
+    volume_uuid: &Uuid,
+    body: &VolumeAttachedInternalReq,
+    context: &UserContext,
+) -> Result<Json<VolumeInternalResp>, ErrorResponse> {
+    let change = volume_table::finish_attach_snapshot_target(
+        volume_uuid,
+        &body.vm_uuid,
+        body.initialized,
+        context,
+    )
+    .map_err(|e| map_db_uuid_get_delete_error("volume", volume_uuid, e, Some(context)))?;
+    if change == StatusChange::WrongStatus {
+        return Err(ErrorResponse::Conflict(format!(
+            "Snapshot-volume with UUID '{volume_uuid}' is not attached by virtual machine '{}'.",
+            body.vm_uuid
+        )));
+    }
+    get_internal(volume_uuid, context)
 }

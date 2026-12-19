@@ -117,6 +117,14 @@ if [ -z "$KVM_GID" ]; then
 fi
 export KVM_GID
 
+# major number of the device-mapper, whose devices of the LUKS-mappings of the volumes sakura opens.
+# It differs between the hosts, so it is given to docker-compose.
+DM_MAJOR="$(awk '$2 == "device-mapper" {print $1}' /proc/devices)"
+if [ -z "$DM_MAJOR" ]; then
+    echo "The device-mapper is not available, so the volumes can't be opened by sakura."
+fi
+export DM_MAJOR
+
 # ---------------------------------------------------------------------------------------------
 # check that nothing else on the host owns the floating ip-addresses
 # ---------------------------------------------------------------------------------------------

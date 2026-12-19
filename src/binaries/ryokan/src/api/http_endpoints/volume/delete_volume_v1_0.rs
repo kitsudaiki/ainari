@@ -29,8 +29,8 @@ use ainari_api_structs::user_context::UserContext;
     summary = "Delete volume",
     description = r###"Delete a volume from the storage-backend, together with its secret.
 
-A volume, which is used by a virtual machine or busy with another operation, can't be deleted
-(`409`). A failed deletion leaves the volume in the state `DELETING` and can be repeated."###,
+A volume, which is used by a virtual machine or busy with another operation, and a snapshot,
+which is restored right now, can't be deleted (`409`). A failed deletion leaves the volume in the state `DELETING` and can be repeated."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,

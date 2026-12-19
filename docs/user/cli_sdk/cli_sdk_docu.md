@@ -1225,11 +1225,26 @@ end. Only a `READY` snapshot can be restored.
     (`-s <SECRET_UUID>` in the CLI, `secret_uuid` in the SDK), which is used to encrypt the snapshot
     instead. Like a generated secret, it is deleted together with the snapshot.
 
+The snapshot of a virtual machine, whose root-disk is a [volume](#volumes), is no image, but a new
+volume with `is_snapshot` set:
+
+- it has the size of the volume and counts to `max_volume` and `max_volume_size` of the quota
+- it is `CREATING`, while the content of the volume is copied, and `AVAILABLE` at the end
+- it can't be the root-disk of a virtual machine and can't be resized, but deleted like every
+  other volume
+- it is restored with `-v` in the CLI (`volume_uuid` in the API) and only into a virtual machine
+  of the same project with a volume, which is at least as big as the snapshot. A snapshot-image is
+  only restored into a virtual machine with a local disk and vice versa (`400` otherwise).
+- the restore copies the snapshot within the onsen, while the virtual machine still runs, and
+  switches the volume to the copy afterwards. The volume keeps its UUID and name. If the virtual
+  machine can't be booted with the copy, it is booted with its old content again.
+
 === "CLI"
 
     ```bash
     ainarictl task create snapshot_create [-s <SECRET_UUID>] <VIRTUAL_MACHINE_UUID> <SNAPSHOT_NAME>
     ainarictl task create snapshot_restore -i <SNAPSHOT_IMAGE_UUID> <VIRTUAL_MACHINE_UUID>
+    ainarictl task create snapshot_restore -v <SNAPSHOT_VOLUME_UUID> <VIRTUAL_MACHINE_UUID>
     ```
 
     example:
@@ -1261,6 +1276,9 @@ end. Only a `READY` snapshot can be restored.
                                    secret_uuid=secret_uuid)
     task.create_snapshot_restore_task(context, torii_address, virtual_machine_uuid,
                                       snapshot_image_uuid)
+    # virtual machine with a volume as root-disk
+    task.create_snapshot_volume_restore_task(context, torii_address, virtual_machine_uuid,
+                                             snapshot_volume_uuid)
     ```
 
 ## Backups

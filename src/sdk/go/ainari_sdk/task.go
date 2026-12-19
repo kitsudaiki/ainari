@@ -24,9 +24,9 @@ import (
 	"fmt"
 )
 
-// CreateSnapshotSaveTask saves the root-disk of a virtual machine as new snapshot-image. The virtual
-// machine is only paused during the copy, so data, which is still in its memory, is missing in the
-// snapshot. Run `sync` inside the virtual machine right before creating the snapshot. With a
+// CreateSnapshotSaveTask saves the root-disk of a virtual machine as new snapshot-image, or as new
+// snapshot-volume, if the root-disk is a volume. The virtual machine is only paused during the
+// copy, so data, which is still in its memory, is missing in the snapshot. Run `sync` inside the virtual machine right before creating the snapshot. With a
 // secretUuid, the snapshot is encrypted with this already existing secret, instead of a new
 // generated secret. An empty secretUuid generates a new secret.
 func CreateSnapshotSaveTask(context AccessContext, toriiAddress string, name, virtual_machineUuid, secretUuid string) (map[string]interface{}, error) {
@@ -46,6 +46,16 @@ func CreateSnapshotRestoreTask(context AccessContext, toriiAddress string, virtu
 	path := fmt.Sprintf("v1alpha/virtual_machine/%s/snapshot_restore", virtual_machineUuid)
 	jsonBody := map[string]interface{}{
 		"image_uuid": imageUuid,
+	}
+	return SendPost(context, toriiAddress, path, jsonBody)
+}
+
+// CreateSnapshotVolumeRestoreTask resets the volume of a virtual machine, whose root-disk is a
+// volume, to a snapshot-volume of the same project.
+func CreateSnapshotVolumeRestoreTask(context AccessContext, toriiAddress string, virtual_machineUuid, volumeUuid string) (map[string]interface{}, error) {
+	path := fmt.Sprintf("v1alpha/virtual_machine/%s/snapshot_restore", virtual_machineUuid)
+	jsonBody := map[string]interface{}{
+		"volume_uuid": volumeUuid,
 	}
 	return SendPost(context, toriiAddress, path, jsonBody)
 }
