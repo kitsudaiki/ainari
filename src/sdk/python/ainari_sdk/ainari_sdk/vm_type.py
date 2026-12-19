@@ -21,16 +21,18 @@ from .access_context import AccessContext
 def create_vm_type(context: AccessContext,
                    name: str,
                    number_of_cores: int,
-                   amount_of_memory: int) -> dict:
+                   amount_of_memory: int,
+                   disk_size: int) -> dict:
     """
-    Creates a new vm-type, which defines the number of cores and the amount of memory in MiB of
-    a virtual machine. Only admins are allowed to do this.
+    Creates a new vm-type, which defines the number of cores, the amount of memory in MiB and the
+    size of the local root-disk in GiB of a virtual machine. Only admins are allowed to do this.
     """
     path = "/v1alpha/vm_type/admin"
     json_body = {
         "name": name,
         "number_of_cores": number_of_cores,
         "amount_of_memory": amount_of_memory,
+        "disk_size": disk_size,
     }
     return ainari_request.send_post_request(context,
                                             context.hanami_address,
@@ -42,7 +44,8 @@ def update_vm_type(context: AccessContext,
                    vm_type_uuid: str,
                    name: Optional[str] = None,
                    number_of_cores: Optional[int] = None,
-                   amount_of_memory: Optional[int] = None) -> dict:
+                   amount_of_memory: Optional[int] = None,
+                   disk_size: Optional[int] = None) -> dict:
     """
     Updates the values of a vm-type. Only the values, which are not None, are changed. Only admins
     are allowed to do this.
@@ -55,6 +58,8 @@ def update_vm_type(context: AccessContext,
         json_body["number_of_cores"] = number_of_cores
     if amount_of_memory is not None:
         json_body["amount_of_memory"] = amount_of_memory
+    if disk_size is not None:
+        json_body["disk_size"] = disk_size
     return ainari_request.send_put_request(context,
                                            context.hanami_address,
                                            path,

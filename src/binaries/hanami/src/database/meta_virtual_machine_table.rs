@@ -21,6 +21,7 @@ use crate::database::db_handle;
 use crate::database::host_table::HostResources;
 
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_common::enums;
 use ainari_common::objects::*;
 
@@ -40,6 +41,7 @@ table! {
         number_of_cores -> BigInt,
         memory_size -> BigInt,
         disk_size -> BigInt,
+        disk_type -> Varchar,
     }
 }
 
@@ -67,8 +69,11 @@ pub struct MetaVirtualMachineEntry {
     pub number_of_cores: i64,
     /// Memory of the virtual_machine in MiB
     pub memory_size: i64,
-    /// Size of the disk of the virtual_machine in GiB
+    /// Size of the local disk of the virtual_machine in GiB, which is allocated on its host, 0
+    /// for a volume
     pub disk_size: i64,
+    /// Kind of the root-disk of the virtual_machine (see `DiskType`)
+    pub disk_type: String,
 }
 
 /// Adds a new meta virtual_machine to the database.
@@ -81,7 +86,9 @@ pub struct MetaVirtualMachineEntry {
 /// * `virtual_machine_name` - The name of the meta virtual_machine
 /// * `sakura_host_uuid` - The UUID of the Sakura host associated with this virtual_machine
 /// * `proxy_uuid` - The UUID of the proxy associated with this virtual_machine
-/// * `resources` - Cores, memory in MiB and disk-size in GiB of the virtual_machine
+/// * `disk_type` - Kind of the root-disk of the virtual_machine
+/// * `resources` - Cores, memory in MiB and local disk-size in GiB, which are allocated on the
+///   host
 /// * `context` - The user context containing information about the user and project
 ///
 /// # Returns
@@ -91,6 +98,7 @@ pub fn add_new_meta_virtual_machine(
     virtual_machine_name: &str,
     sakura_host_uuid: &Uuid,
     proxy_uuid: &Uuid,
+    disk_type: DiskType,
     resources: &HostResources,
     context: &UserContext,
 ) -> QueryResult<usize> {
@@ -113,6 +121,7 @@ pub fn add_new_meta_virtual_machine(
         number_of_cores: resources.number_of_cores,
         memory_size: resources.memory_size,
         disk_size: resources.disk_space,
+        disk_type: disk_type.to_string(),
     };
 
     add_meta_virtual_machine(meta_virtual_machine.clone())
@@ -476,6 +485,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         hard_delete_meta_virtual_machine(&uuid1);
@@ -556,6 +566,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         let meta_virtual_machine2 = MetaVirtualMachineEntry {
@@ -572,6 +583,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         hard_delete_meta_virtual_machine(&uuid1);
@@ -616,6 +628,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         })
         .unwrap();
 
@@ -658,6 +671,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
         for (vm_uuid, vm_host_uuid) in [
             (kept, host_uuid),
@@ -718,6 +732,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         hard_delete_meta_virtual_machine(&uuid1);
@@ -762,6 +777,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         let meta_virtual_machine2 = MetaVirtualMachineEntry {
@@ -778,6 +794,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         let meta_virtual_machine3 = MetaVirtualMachineEntry {
@@ -794,6 +811,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         hard_delete_meta_virtual_machine(&uuid1);
@@ -836,6 +854,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         let meta_virtual_machine2 = MetaVirtualMachineEntry {
@@ -852,6 +871,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         let meta_virtual_machine3 = MetaVirtualMachineEntry {
@@ -868,6 +888,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 2048,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
         };
 
         hard_delete_meta_virtual_machine(&uuid1);

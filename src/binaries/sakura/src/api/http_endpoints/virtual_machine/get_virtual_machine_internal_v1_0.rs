@@ -45,11 +45,13 @@ pub async fn get_virtual_machine_internal(
         map_db_uuid_get_delete_error("virtual_machine", &virtual_machine_uuid, e, Some(&context))
     })?;
 
+    let disk_type = super::disk_type_of(&virtual_machine_data, &context)?;
     let resp = VirtualMachineResp {
         uuid: *virtual_machine_uuid,
         vm_state: virtual_machine_data.vm_state,
         number_of_cores: virtual_machine_data.number_of_cores,
         memory_size: virtual_machine_data.memory_size,
+        disk_type,
         disk_size: virtual_machine_data.disk_size,
         image_uuid: virtual_machine_data.image_uuid,
         name: virtual_machine_data.name,

@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::database::db_handle;
 
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_common::enums;
 use ainari_common::objects::*;
 use ainari_common::sync::MutexExt;
@@ -35,6 +36,7 @@ table! {
         number_of_cores -> Integer,
         memory_size -> BigInt,
         disk_size -> BigInt,
+        disk_type -> Varchar,
         image_uuid -> Varchar,
         public_key_uuid -> Varchar,
         network_uuid -> Varchar,
@@ -63,7 +65,10 @@ pub struct VirtualMachineEntry {
     pub vm_state: String,
     pub number_of_cores: i32,
     pub memory_size: i64,
+    /// Size of the local root-disk in GiB, 0 for a volume
     pub disk_size: i64,
+    /// Kind of the root-disk of the virtual_machine (see `DiskType`)
+    pub disk_type: String,
     #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
     pub image_uuid: Uuid,
     #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
@@ -84,6 +89,17 @@ pub struct VirtualMachineEntry {
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
     pub updated_at: DateTime<Utc>,
     pub updated_by: String,
+}
+
+impl VirtualMachineEntry {
+    /// Returns the kind of the root-disk of the virtual_machine.
+    ///
+    /// # Returns
+    /// * `Ok(DiskType)` - The kind of the root-disk
+    /// * `Err(String)` - The database contains an unknown value
+    pub fn disk_type(&self) -> Result<DiskType, String> {
+        self.disk_type.parse()
+    }
 }
 
 /// Allowed values of the `vm_state` column of a virtual_machine
@@ -138,8 +154,10 @@ pub struct NewVirtualMachine {
     pub number_of_cores: i32,
     /// Amount of memory in bytes of the new virtual_machine
     pub memory_size: i64,
-    /// Size of the disk in GiB of the new virtual_machine
+    /// Size of the local root-disk in GiB of the new virtual_machine, 0 for a volume
     pub disk_size: i64,
+    /// Kind of the root-disk of the new virtual_machine
+    pub disk_type: DiskType,
     /// Unique identifier of the image of the new virtual_machine
     pub image_uuid: Uuid,
     /// Unique identifier of the public-key of the new virtual_machine
@@ -184,6 +202,7 @@ pub fn add_new_virtual_machine(
         number_of_cores: new_virtual_machine.number_of_cores,
         memory_size: new_virtual_machine.memory_size,
         disk_size: new_virtual_machine.disk_size,
+        disk_type: new_virtual_machine.disk_type.to_string(),
         image_uuid: new_virtual_machine.image_uuid,
         public_key_uuid: new_virtual_machine.public_key_uuid,
         network_uuid: new_virtual_machine.network_uuid,
@@ -564,6 +583,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -674,6 +694,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -697,6 +718,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -748,6 +770,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -791,6 +814,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: DiskType::Local,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -837,6 +861,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -896,6 +921,7 @@ mod tests {
             number_of_cores: 2,
             memory_size: 4096,
             disk_size: 10,
+            disk_type: DiskType::Local,
             image_uuid: Uuid::nil(),
             public_key_uuid: Uuid::nil(),
             network_uuid: Uuid::new_v4(),
@@ -943,6 +969,7 @@ mod tests {
             number_of_cores: 1,
             memory_size: 1024,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -966,6 +993,7 @@ mod tests {
             number_of_cores: 1,
             memory_size: 1024,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -989,6 +1017,7 @@ mod tests {
             number_of_cores: 1,
             memory_size: 1024,
             disk_size: 10,
+            disk_type: "LOCAL".to_string(),
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),

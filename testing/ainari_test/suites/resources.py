@@ -233,7 +233,7 @@ def register_vm_type(ctx, name: str, vm_type_uuid: str):
 def create_vm_type(ctx):
     name = ctx.name("type")
     result = vm_type.create_vm_type(ctx.api, name, ctx.config.number_of_cores,
-                                    ctx.config.memory_size)
+                                    ctx.config.memory_size, ctx.config.disk_size)
     vm_type_uuid = result["uuid"]
     register_vm_type(ctx, name, vm_type_uuid)
     ctx.state["vm_type"] = vm_type_uuid
@@ -241,6 +241,7 @@ def create_vm_type(ctx):
     check_equal(result["name"], name, "name of the vm-type")
     check_equal(result["number_of_cores"], ctx.config.number_of_cores, "cores of the vm-type")
     check_equal(result["amount_of_memory"], ctx.config.memory_size, "memory of the vm-type")
+    check_equal(result["disk_size"], ctx.config.disk_size, "disk-size of the vm-type")
     ctx.log(f"vm-type {vm_type_uuid} ({result['number_of_cores']} cores, "
             f"{result['amount_of_memory']} MiB)")
 
@@ -260,7 +261,7 @@ def get_vm_type(ctx):
 def update_vm_type(ctx):
     # an own vm-type, so the one of the virtual machines keeps its values
     name = ctx.name("type-update")
-    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 1, 512)["uuid"]
+    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 1, 512, 5)["uuid"]
     register_vm_type(ctx, name, vm_type_uuid)
 
     # only the given values are changed
@@ -268,16 +269,21 @@ def update_vm_type(ctx):
     check_equal(result["name"], name, "unchanged name of the vm-type")
     check_equal(result["number_of_cores"], 4, "updated cores of the vm-type")
     check_equal(result["amount_of_memory"], 512, "unchanged memory of the vm-type")
+    check_equal(result["disk_size"], 5, "unchanged disk-size of the vm-type")
 
     new_name = ctx.name("type-updated")
-    result = vm_type.update_vm_type(ctx.api, vm_type_uuid, name=new_name, amount_of_memory=1024)
+    result = vm_type.update_vm_type(ctx.api, vm_type_uuid, name=new_name, amount_of_memory=1024,
+                                    disk_size=20)
     check_equal(result["name"], new_name, "updated name of the vm-type")
     check_equal(result["number_of_cores"], 4, "unchanged cores of the vm-type")
     check_equal(result["amount_of_memory"], 1024, "updated memory of the vm-type")
+    check_equal(result["disk_size"], 20, "updated disk-size of the vm-type")
     check_equal(vm_type.get_vm_type(ctx.api, vm_type_uuid), result, "updated vm-type")
 
     expect_error(ainari_exceptions.BadRequestException, vm_type.update_vm_type, ctx.api,
                  vm_type_uuid, number_of_cores=0)
+    expect_error(ainari_exceptions.BadRequestException, vm_type.update_vm_type, ctx.api,
+                 vm_type_uuid, disk_size=0)
 
     vm_type.delete_vm_type(ctx.api, vm_type_uuid)
     ctx.cleanup.discard(vm_type_uuid)

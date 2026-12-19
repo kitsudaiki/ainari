@@ -17,7 +17,7 @@ use apistos::actix::CreatedJson;
 use apistos::api_operation;
 use validator::Validate;
 
-use super::reserve_virtual_machine_v1_0::{ReserveRequest, reserve};
+use super::reserve_virtual_machine_v1_0::{ReserveRequest, allocated_disk_size, reserve};
 
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::user_context::UserContext;
@@ -29,8 +29,10 @@ use ainari_api_structs::virtual_machine_structs::*;
     description = r###"Reserve a new virtual_machine for another component, for example to restore it
 from a backup.
 
-It works like the reservation of the users, but the number of cores and the memory in MiB are given
-directly instead of a vm-type. With `uuid`, `internal_ip` and `mac_address` the virtual_machine
+It works like the reservation of the users, but the number of cores, the memory in MiB and the size
+of the local root-disk in GiB are given directly instead of a vm-type, so a restored
+virtual_machine gets its original size. With `disk_type` `VOLUME` the disk-size is ignored and no
+local disk-space is allocated. With `uuid`, `internal_ip` and `mac_address` the virtual_machine
 keeps the original values of the backup. A UUID, which is used by an active virtual_machine or by
 another project, or an address, which is already used, is rejected with `409`. The UUID of a
 deleted virtual_machine of the same project can be used again. The values, which are not given,
@@ -56,7 +58,8 @@ pub async fn reserve_virtual_machine_internal(
         network_uuid: body.network_uuid,
         number_of_cores: body.number_of_cores,
         memory_size: body.memory_size,
-        disk_size: body.disk_size,
+        disk_type: body.disk_type,
+        disk_size: allocated_disk_size(body.disk_type, body.disk_size),
         isolated_host: body.isolated_host,
         host_uuid: None,
         internal_ip: body.internal_ip,

@@ -67,7 +67,7 @@ def no_host_choice(ctx):
     # matter
     expect_error(ainari_exceptions.UnauthorizedException,
                  virtual_machine.reserve_virtual_machine, ctx.state["second_user"],
-                 ctx.name("second-on-host"), ctx.state["vm_type"], ctx.config.disk_size,
+                 ctx.name("second-on-host"), ctx.state["vm_type"],
                  str(uuid.uuid4()), host_uuid=ctx.state["hosts"][0]["uuid"])
 
 

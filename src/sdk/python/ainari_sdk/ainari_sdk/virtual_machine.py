@@ -19,7 +19,6 @@ from .access_context import AccessContext
 def reserve_virtual_machine(context: AccessContext,
                             name: str,
                             vm_type_uuid: str,
-                            disk_size: int,
                             network_uuid: str,
                             isolated_host: bool = False,
                             host_uuid: str = None) -> dict:
@@ -27,8 +26,8 @@ def reserve_virtual_machine(context: AccessContext,
     Reserves a new virtual machine on one of the sakura-hosts. The image and the public-key are
     not deployed here, but by the task of create_virtual_machine.
 
-    The number of cores and the memory are taken from the given vm-type. The disk_size is given
-    in GiB. With isolated_host, the virtual machine is only placed on a host, which is isolated
+    The number of cores, the memory and the size of the local root-disk are taken from the given
+    vm-type. With isolated_host, the virtual machine is only placed on a host, which is isolated
     for the project of the user. With host_uuid, an admin places the virtual machine on this
     specific sakura-host, which fails, if the host has not enough free resources.
     """
@@ -36,7 +35,6 @@ def reserve_virtual_machine(context: AccessContext,
     json_body = {
         "name": name,
         "vm_type_uuid": vm_type_uuid,
-        "disk_size": disk_size,
         "network_uuid": network_uuid,
         "isolated_host": isolated_host,
     }

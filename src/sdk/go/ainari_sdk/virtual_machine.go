@@ -26,16 +26,15 @@ import (
 
 // ReserveVirtualMachine reserves a new virtual machine on one of the sakura-hosts. The image and
 // the public-key are not deployed here, but by the task of CreateVirtualMachine. The number of
-// cores and the memory are taken from the vm-type and the diskSize is given in GiB. With
+// cores, the memory and the size of the local root-disk are taken from the vm-type. With
 // isolatedHost, the virtual machine is only placed on a host, which is isolated for the project
 // of the user. With hostUuid, an admin places the virtual machine on this specific sakura-host,
 // which fails, if the host has not enough free resources. An empty hostUuid lets hanami select
 // the host.
-func ReserveVirtualMachine(context AccessContext, name string, vmTypeUuid string, diskSize int64, networkUuid string, isolatedHost bool, hostUuid string) (map[string]interface{}, error) {
+func ReserveVirtualMachine(context AccessContext, name string, vmTypeUuid string, networkUuid string, isolatedHost bool, hostUuid string) (map[string]interface{}, error) {
 	path := "v1alpha/virtual_machine"
 	jsonBody := map[string]interface{}{
 		"vm_type_uuid":  vmTypeUuid,
-		"disk_size":     diskSize,
 		"name":          name,
 		"network_uuid":  networkUuid,
 		"isolated_host": isolatedHost,

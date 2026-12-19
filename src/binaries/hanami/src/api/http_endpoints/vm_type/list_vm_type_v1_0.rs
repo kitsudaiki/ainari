@@ -48,6 +48,7 @@ pub async fn list_vm_type(context: UserContext) -> Result<Json<VmTypeListResp>, 
             name: vm_type.name,
             number_of_cores: vm_type.number_of_cores,
             amount_of_memory: vm_type.amount_of_memory,
+            disk_size: vm_type.disk_size,
         };
 
         resp.vm_types.push(obj);

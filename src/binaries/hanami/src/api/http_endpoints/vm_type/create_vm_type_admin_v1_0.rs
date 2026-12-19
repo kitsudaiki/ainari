@@ -28,8 +28,9 @@ use ainari_api_structs::vm_type_structs::*;
 #[api_operation(
     tag = "vm_type",
     summary = "Create new vm-type",
-    description = r###"Create a new vm-type, which defines the number of cores and the amount of
-memory in MiB of a virtual-machine. This can only be done by an admin."###,
+    description = r###"Create a new vm-type, which defines the number of cores, the amount of
+memory in MiB and the size of a local root-disk in GiB of a virtual-machine. The disk-size is
+not used for virtual-machines with a volume as root-disk. This can only be done by an admin."###,
     error_code = 400,
     error_code = 401,
     error_code = 500
@@ -52,6 +53,7 @@ pub async fn create_vm_type_admin(
         &body.name,
         body.number_of_cores,
         body.amount_of_memory,
+        body.disk_size,
         &context,
     )
     .map_err(|e| {
@@ -72,6 +74,7 @@ pub async fn create_vm_type_admin(
         name: vm_type.name,
         number_of_cores: vm_type.number_of_cores,
         amount_of_memory: vm_type.amount_of_memory,
+        disk_size: vm_type.disk_size,
         created_by: vm_type.created_by,
         created_at: vm_type.created_at,
         updated_by: vm_type.updated_by,

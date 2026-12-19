@@ -46,6 +46,7 @@ pub async fn get_vm_type(
         name: vm_type_data.name,
         number_of_cores: vm_type_data.number_of_cores,
         amount_of_memory: vm_type_data.amount_of_memory,
+        disk_size: vm_type_data.disk_size,
         created_by: vm_type_data.created_by,
         created_at: vm_type_data.created_at,
         updated_by: vm_type_data.updated_by,

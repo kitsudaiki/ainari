@@ -50,6 +50,12 @@ An isolated host (`is_host_isolated`) is only used by the virtual machines of th
 
 Virtual machines with the sakura-host they were scheduled on and the resources they reserve there.
 
+- `disk_type` is the kind of the root-disk: `LOCAL` for a file on the sakura-host, `VOLUME` for a
+  volume of an onsen-host. Existing virtual machines got `LOCAL` by the migration.
+- `disk_size` is the local disk-space, which is allocated on the host: the disk-size of the
+  vm-type for `LOCAL` and `0` for `VOLUME`. The deletion and the migration release exactly this
+  value, so the allocation of the host stays correct.
+
 | field            | type         | is primary | constraints                                       |
 | ---------------- | ------------ | ---------- | ------------------------------------------------- |
 | uuid             | VARCHAR(40)  | x          |                                                   |
@@ -65,6 +71,7 @@ Virtual machines with the sakura-host they were scheduled on and the resources t
 | number_of_cores  | BIGINT       |            | `NOT NULL DEFAULT 0 CHECK (number_of_cores >= 0)` |
 | memory_size      | BIGINT       |            | `NOT NULL DEFAULT 0 CHECK (memory_size >= 0)`     |
 | disk_size        | BIGINT       |            | `NOT NULL DEFAULT 0 CHECK (disk_size >= 0)`       |
+| disk_type        | VARCHAR(16)  |            | `NOT NULL DEFAULT 'LOCAL'`                        |
 
 ## networks
 
@@ -90,8 +97,10 @@ its hosts and no MLS-group.
 
 ## vm_types
 
-Vm-types, which define the number of cores and the amount of memory in MiB of a virtual machine.
-They are not bound to a project, so every user can use them, but only admins can change them.
+Vm-types, which define the number of cores, the amount of memory in MiB and the size of the local
+root-disk in GiB (`disk_size`) of a virtual machine. They are not bound to a project, so every user
+can use them, but only admins can change them. Existing vm-types got a `disk_size` of 5 GiB by the
+migration, which was the default of sakura before.
 
 | field            | type         | is primary | constraints                                        |
 | ---------------- | ------------ | ---------- | -------------------------------------------------- |
@@ -99,6 +108,7 @@ They are not bound to a project, so every user can use them, but only admins can
 | name             | VARCHAR(256) |            |                                                    |
 | number_of_cores  | INTEGER      |            | `NOT NULL DEFAULT 0 CHECK (number_of_cores >= 0)`  |
 | amount_of_memory | BIGINT       |            | `NOT NULL DEFAULT 0 CHECK (amount_of_memory >= 0)` |
+| disk_size        | BIGINT       |            | `NOT NULL DEFAULT 5 CHECK (disk_size > 0)`         |
 | owner_id         | VARCHAR(256) |            |                                                    |
 | project_id       | VARCHAR(256) |            |                                                    |
 | created_at       | VARCHAR(64)  |            |                                                    |

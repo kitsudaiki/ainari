@@ -129,7 +129,10 @@ function freeResources(host: SakuraHostBasicResp) {
     };
 }
 
-/** Checks, if the host has enough free resources for the virtual machine. */
+/**
+ * Checks, if the host has enough free resources for the virtual machine. A virtual machine
+ * without local disk (a volume as root-disk) doesn't depend on the disk of the host.
+ */
 function hasRoom(host: SakuraHostBasicResp): boolean {
     const vm = props.virtual_machine;
     if (!vm) return false;
@@ -137,7 +140,7 @@ function hasRoom(host: SakuraHostBasicResp): boolean {
     return (
         free.cores >= vm.number_of_cores &&
         free.memory >= vm.memory_size &&
-        free.disk >= vm.disk_size
+        (vm.disk_size === 0 || free.disk >= vm.disk_size)
     );
 }
 

@@ -18,18 +18,65 @@ use apistos::ApiComponent;
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::str::FromStr;
 use uuid::Uuid;
 use validator::Validate;
 
+/// Kind of the root-disk of a virtual_machine.
+#[derive(
+    Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq, JsonSchema, ApiComponent,
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DiskType {
+    /// A file on the local disk of the sakura-host with the disk-size of the vm-type
+    #[default]
+    Local,
+    /// A volume, which is stored by an onsen-host and attached over the network
+    Volume,
+}
+
+impl DiskType {
+    /// Value of the disk-type, like it is stored in the database
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DiskType::Local => "LOCAL",
+            DiskType::Volume => "VOLUME",
+        }
+    }
+}
+
+impl std::fmt::Display for DiskType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+impl FromStr for DiskType {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "LOCAL" => Ok(DiskType::Local),
+            "VOLUME" => Ok(DiskType::Volume),
+            _ => Err(format!("'{value}' is not a valid disk-type")),
+        }
+    }
+}
+
+// unknown fields are rejected, so a client, which still sends the removed `disk_size`, gets an
+// error instead of a virtual_machine with the disk-size of the vm-type
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+#[serde(deny_unknown_fields)]
 pub struct VirtualMachineCreateReq {
     #[validate(length(min = 4, max = 127))]
     pub name: String,
-    /// vm-type, which defines the number of cores and the memory of the virtual_machine
+    /// vm-type, which defines the number of cores, the memory and the size of a local root-disk
+    /// of the virtual_machine
     pub vm_type_uuid: Uuid,
-    /// size of the disk of the virtual_machine in GiB
-    #[validate(range(min = 1))]
-    pub disk_size: i64,
+    /// Kind of the root-disk. A volume is not given here, but to the create-call of the
+    /// sakura-host.
+    #[serde(default)]
+    pub disk_type: DiskType,
     pub network_uuid: Uuid,
     /// Place the virtual_machine on a host, which is isolated for the project of the user
     #[serde(default)]
@@ -48,8 +95,11 @@ pub struct VirtualMachineInternalCreateReq {
     pub number_of_cores: i32,
     /// memory of the virtual_machine in bytes
     pub memory_size: i64,
-    /// size of the disk of the virtual_machine in GiB
-    #[validate(range(min = 1))]
+    /// Kind of the root-disk of the virtual_machine
+    #[serde(default)]
+    pub disk_type: DiskType,
+    /// size of the local root-disk of the virtual_machine in GiB, 0 for a volume
+    #[validate(range(min = 0))]
     pub disk_size: i64,
     pub internal_ip: Ipv4Addr,
     pub tap_name: String,
@@ -76,7 +126,11 @@ pub struct VirtualMachineReserveInternalReq {
     /// memory of the virtual_machine in MiB
     #[validate(range(min = 1))]
     pub memory_size: i64,
-    /// size of the disk of the virtual_machine in GiB
+    /// Kind of the root-disk of the virtual_machine
+    #[serde(default)]
+    pub disk_type: DiskType,
+    /// size of the local root-disk of the virtual_machine in GiB. It is ignored for a volume,
+    /// which doesn't use local disk-space.
     #[validate(range(min = 1))]
     pub disk_size: i64,
     /// internal IP-address within the network. Without it, the next free one is used.
@@ -99,7 +153,9 @@ pub struct VirtualMachineResp {
     pub number_of_cores: i32,
     /// memory of the virtual_machine; in bytes from sakura, in MiB from hanami
     pub memory_size: i64,
-    /// size of the disk of the virtual_machine in GiB
+    /// Kind of the root-disk of the virtual_machine
+    pub disk_type: DiskType,
+    /// size of the local root-disk of the virtual_machine in GiB, 0 for a volume
     pub disk_size: i64,
     pub image_uuid: Uuid,
     pub network_uuid: Uuid,
@@ -132,11 +188,51 @@ pub struct VirtualMachineBasicResp {
     pub number_of_cores: i32,
     /// memory of the virtual_machine; in bytes from sakura, in MiB from hanami
     pub memory_size: i64,
-    /// size of the disk of the virtual_machine in GiB
+    /// Kind of the root-disk of the virtual_machine
+    pub disk_type: DiskType,
+    /// size of the local root-disk of the virtual_machine in GiB, 0 for a volume
     pub disk_size: i64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
 pub struct VirtualMachineListResp {
     pub virtual_machines: Vec<VirtualMachineBasicResp>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disk_type_roundtrip() {
+        for disk_type in [DiskType::Local, DiskType::Volume] {
+            // the value in the database and in the api have to be the same
+            let json = serde_json::to_string(&disk_type).unwrap();
+            assert_eq!(json, format!("\"{}\"", disk_type.as_str()));
+            assert_eq!(disk_type.as_str().parse::<DiskType>(), Ok(disk_type));
+        }
+        assert!("local".parse::<DiskType>().is_err());
+        assert_eq!(DiskType::default(), DiskType::Local);
+    }
+
+    #[test]
+    fn create_req_without_disk_size() {
+        let base = serde_json::json!({
+            "name": "my-vm",
+            "vm_type_uuid": Uuid::new_v4(),
+            "network_uuid": Uuid::new_v4(),
+        });
+        let req: VirtualMachineCreateReq = serde_json::from_value(base.clone()).unwrap();
+        assert_eq!(req.disk_type, DiskType::Local);
+
+        let mut with_type = base.clone();
+        with_type["disk_type"] = "VOLUME".into();
+        let req: VirtualMachineCreateReq = serde_json::from_value(with_type).unwrap();
+        assert_eq!(req.disk_type, DiskType::Volume);
+
+        // the disk-size is part of the vm-type now
+        let mut with_size = base;
+        with_size["disk_size"] = 10.into();
+        assert!(serde_json::from_value::<VirtualMachineCreateReq>(with_size).is_err());
+    }
 }

@@ -44,8 +44,8 @@ for production is the second iteration and is planned in
 | Device-name               | The plain device is always `/dev/mapper/ainari-vol-<backend_id>` on every host (by the `backend_id`, so the old object and the copy of a restore never collide), so the config of cloud-hypervisor, which is transferred on live migration, is valid on the target without changes.                                                                                                                                                                                              |
 | Use of a volume           | A volume is the **root-disk** of a VM in this plan. `disk_type` of a VM is `LOCAL` (like today) or `VOLUME`. Additional data-volumes are an open point (section 11).                                                                                                                                                                                                                                  |
 | Size of a local disk      | The size of a local root-disk is part of the **vm-type** in hanami (`disk_size`, like cores and memory), not of the create-request anymore. Hanami sends it with the reservation to the sakura-host.                                                                                                                                                                                       |
-| Disk-space and scheduling | Local disk-space of a sakura-host is only reserved for a **local root-disk**, never for a volume. The reservation in hanami gets only the flag `disk_type` (`local` / `volume`), no size and no volume. For `local` the scheduler checks and allocates cores, memory and the `disk_size` of the vm-type on the sakura-host (in one transaction, like today). For `volume` it **only checks and allocates cores and memory**, so a host with a full disk can still run volume-VMs. |
-| Flow of the VM-creation   | Hanami never gets a disk-size or a volume. For a VM with a volume, the client (SDK, CLI, dashboard) **first creates the volume** with its custom size in ryokan (or selects an existing one), then reserves the VM in hanami with `disk_type = volume` and gives the UUID of the volume to the create-call of the sakura-host. Sakura decides by `is_initialized` of the volume, if the image is written into it (new volume) or if it boots from it (existing volume). |
+| Disk-space and scheduling | Local disk-space of a sakura-host is only reserved for a **local root-disk**, never for a volume. The reservation in hanami gets only the flag `disk_type` (`LOCAL` / `VOLUME`), no size and no volume. For `LOCAL` the scheduler checks and allocates cores, memory and the `disk_size` of the vm-type on the sakura-host (in one transaction, like today). For `VOLUME` it **only checks and allocates cores and memory**, so a host with a full disk can still run volume-VMs. |
+| Flow of the VM-creation   | Hanami never gets a disk-size or a volume. For a VM with a volume, the client (SDK, CLI, dashboard) **first creates the volume** with its custom size in ryokan (or selects an existing one), then reserves the VM in hanami with `disk_type = VOLUME` and gives the UUID of the volume to the create-call of the sakura-host. Sakura decides by `is_initialized` of the volume, if the image is written into it (new volume) or if it boots from it (existing volume). |
 | Exclusive attachment      | A volume is attached to at most one VM. The status-change `AVAILABLE` → `ATTACHING` runs in one transaction in ryokan, so two VMs can never write into the same volume. The only exception is the short overlap during a live migration (section 6), which ryokan tracks with `migration_host_uuid`.                                                                                                   |
 | Owner                     | A volume belongs to a project (`project_id`, `owner_id` like images). It survives the deletion of its VM and is deleted explicitly by the user. A volume, which is attached, can't be deleted (`409`).                                                                                                                                                                                              |
 | Live migration            | Only VMs with `disk_type = VOLUME` are migrated live, VMs with a local disk keep the existing cold migration. Hanami decides it per VM by its `disk_type`. The memory-stream of cloud-hypervisor contains plain data of the guest, so it is never sent unencrypted over the network (section 6).                                                                                                                         |
@@ -399,18 +399,18 @@ hosts of the migration.
 
 - vm-types: `disk_size` in `VmTypeCreateReq`, `VmTypeUpdateReq` and the responses, validated
   (`> 0`) like cores and memory.
-- `VirtualMachineCreateReq`: `disk_size` is **removed**, new field `disk_type` (`local` /
-  `volume`, default `local`). Hanami gets neither a size nor a volume-UUID. The API is
+- `VirtualMachineCreateReq`: `disk_size` is **removed**, new field `disk_type` (`LOCAL` /
+  `VOLUME`, default `LOCAL`). Hanami gets neither a size nor a volume-UUID. The API is
   `v1alpha`, so the field is removed without a compatibility-phase, the CLI, the SDKs and the
   dashboard are changed in the same release.
-- `reserve`: takes the `disk_size` of the vm-type for `local` and `0` for `volume` and sends it
+- `reserve`: takes the `disk_size` of the vm-type for `LOCAL` and `0` for `VOLUME` and sends it
   with `disk_type` to the sakura-host (`VirtualMachineInternalCreateReq`).
 - The internal reservation (`VirtualMachineReserveInternalReq`, used by isekai for the restore)
   keeps its `disk_size` and gets `disk_type`, because a restored VM must get its original size,
   also if its vm-type was changed in between.
 - `select_host` gets the `disk_type`:
-    - `local`: filter and allocate cores, memory and the `disk_size` of the vm-type (like today).
-    - `volume`: filter and allocate **only cores and memory**, the disk-space of the host is
+    - `LOCAL`: filter and allocate cores, memory and the `disk_size` of the vm-type (like today).
+    - `VOLUME`: filter and allocate **only cores and memory**, the disk-space of the host is
       ignored, so also a host with a full local disk is selected.
     - `release_host_resources` (failed reservation, delete-watcher, migration) releases the
       allocated `disk_size` of the meta-virtual-machine, which is `0` for volume-VMs.
@@ -441,7 +441,7 @@ hosts of the migration.
 - Clients (CLI, SDKs, dashboard) orchestrate the creation of a VM with a volume:
   1. `--volume-size <GiB>`: `POST /v1alpha/volume` at ryokan, wait until the volume is
      `AVAILABLE`. `--volume <uuid>`: use the existing volume.
-  2. Reserve the VM at hanami with `disk_type = volume`.
+  2. Reserve the VM at hanami with `disk_type = VOLUME`.
   3. `create` at the sakura-host with `volume_uuid` (and `image_uuid` for a new volume).
   4. If step 2 or 3 fails, a volume, which was created in step 1, is deleted again, an existing
      volume is never deleted.
@@ -509,8 +509,8 @@ allocates local disk-space for local disks and only cores and memory for volume-
 | Step | Content                                                                                                                                                                                       | Depends on | Done when                                                                  |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------- |
 | V4.1 | `vm_types.disk_size` (migration, API, validation), CLI / SDKs / dashboard-field for vm-types                                                                                                   | –          | vm-type with disk-size can be created and updated                           |
-| V4.2 | `VirtualMachineCreateReq`: `disk_size` removed, `disk_type` added; reserve sends the disk-size of the vm-type; sakura: `disk_type` column; CLI / SDKs / dashboard send no disk-size anymore (only `local` yet) | V4.1 | VM-creation works like before, disk has the size of the vm-type |
-| V4.3 | `select_host` and release by `disk_type` (`volume`: only cores and memory), `disk_type` and allocated `disk_size` in the meta-virtual-machines, internal reservation of isekai                   | V4.2       | unit-tests of the scheduler for both cases, release gives back exactly the allocation |
+| V4.2 | `VirtualMachineCreateReq`: `disk_size` removed, `disk_type` added; reserve sends the disk-size of the vm-type; sakura: `disk_type` column; CLI / SDKs / dashboard send no disk-size anymore (only `LOCAL` yet) | V4.1 | VM-creation works like before, disk has the size of the vm-type |
+| V4.3 | `select_host` and release by `disk_type` (`VOLUME`: only cores and memory), `disk_type` and allocated `disk_size` in the meta-virtual-machines, internal reservation of isekai                   | V4.2       | unit-tests of the scheduler for both cases, release gives back exactly the allocation |
 
 ### V5 – sakura: VMs with a volume as root-disk
 
@@ -523,7 +523,7 @@ existing one, which is detached again, when the VM is deleted. The clients orche
 | V5.1 | ryokan: `GET volume/{uuid}/internal`, `attach` / `attached` / `detach` (project-check, exclusive attachment), remove the `#[allow(dead_code)]` of the attach-transitions in `volume_table.rs` | V3.3             | unit-tests: no double attach, wrong project rejected                              |
 | V5.2 | sakura: module `core/volume` with the trait `VolumeConnector`, NFS-connector, LUKS open / close / format (not used yet)                                         | V2.1             | unit-tests of the commands; root-integration-test (`#[ignore]`): cipher-text only in the file |
 | V5.3 | Test-environment: `cryptsetup` / `nfs-common` in the sakura-images, NFS-export in docker-compose and vagrant (the NFS-values in `testing/local_stack/configs/onsen.toml` are already set since V3.5), sakura-config `[volumes]` | V2.2             | a sakura-container can mount the export of the test-onsen; the suite `volumes` of `testing/ainari_test` passes |
-| V5.4 | Create VM with a volume: `volume_uuid` / optional `image_uuid` in the create-request, checks against `disk_type` and `is_initialized`, image into a new volume, boot from an existing one, `DiskConfig` with `direct` | V4.3, V5.1, V5.2, V5.3 | E2E 1 (new volume) and 3 (double use) |
+| V5.4 | Create VM with a volume: `volume_uuid` / optional `image_uuid` in the create-request, checks against `disk_type` and `is_initialized`, image into a new volume, boot from an existing one, `DiskConfig` with `direct`; replaces the `409` of the create-endpoint of sakura for `VOLUME`, which V4.2 added | V4.3, V5.1, V5.2, V5.3 | E2E 1 (new volume) and 3 (double use) |
 | V5.5 | Delete VM detaches the volume (VM-entry only removed after a successful detach)                                                                                | V5.4             | E2E 1 and 2 (volume `AVAILABLE`, reused by a new VM)                               |
 | V5.6 | Restart after a host-restart opens the volumes again                                                                                                            | V5.4             | E2E 6                                                                             |
 | V5.7 | Client-flow in CLI and SDKs (`--volume-size` / `--volume`, cleanup of an own volume on failure)                                                                 | V3.5, V5.4       | CLI-tests for both options and the cleanup                                        |

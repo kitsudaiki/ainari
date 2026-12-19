@@ -14,6 +14,7 @@
 
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
+use diesel::sql_types::Bool;
 use rand::prelude::SliceRandom;
 use uuid::Uuid;
 
@@ -569,7 +570,8 @@ pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), 
 ///
 /// A host is suitable, if for cores, memory and disk the total value minus the used value
 /// is greater or equal to the requested value and its isolation matches the project of the
-/// request (see `HostResources::project_id`). The used values of the selected host are
+/// request (see `HostResources::project_id`). Without requested disk-space, for a
+/// virtual-machine with a volume as root-disk, the disk of the host is not checked at all. The used values of the selected host are
 /// increased by the requested values.
 ///
 /// With project, the isolated hosts already bound to this project are tried first. Only if none
@@ -647,10 +649,17 @@ fn allocate_on_suitable_host(
                 .or(project_id.eq(requested_project.unwrap_or_default())),
         );
 
+        // a virtual_machine without local disk, like one with a volume as root-disk, doesn't
+        // depend on the disk-space of the host, so also a host with a full disk is used for it
+        let without_local_disk = (requested.disk_space == 0).into_sql::<Bool>();
         let has_free_resources = matches_isolation
             .and((number_of_cores - used_number_of_cores).ge(requested.number_of_cores))
             .and((memory_size - amount_of_used_memory).ge(requested.memory_size))
-            .and((disk_space - amount_of_used_disk_space).ge(requested.disk_space));
+            .and(
+                (disk_space - amount_of_used_disk_space)
+                    .ge(requested.disk_space)
+                    .or(without_local_disk),
+            );
 
         let mut suitable_hosts = hosts
             .filter(has_free_resources)
@@ -1039,6 +1048,97 @@ mod tests {
         // deleted hosts are not selected
         let _ = delete_host_admin(&uuid1, &context);
         assert!(allocate_host_resources(&requested, &context).is_err());
+
+        hard_delete_host(&uuid1);
+    }
+
+    #[test]
+    #[serial]
+    fn test_allocate_without_local_disk() {
+        let uuid1 = Uuid::new_v4();
+
+        let context = UserContext {
+            token: "".to_string(),
+            user_id: "test-user".to_string(),
+            project_id: "test-project".to_string(),
+            is_admin: false.to_string(),
+            project_role: ProjectRole::Member.to_string(),
+        };
+
+        hard_delete_host(&uuid1);
+
+        // the cores and the memory are that large, that no other host of the test-database can be
+        // selected, while the disk is small
+        let resources = HostResources {
+            number_of_cores: 1_000_000,
+            memory_size: 1_000_000_000,
+            disk_space: 10,
+            project_id: None,
+        };
+        add_new_host(
+            &uuid1,
+            "Alice",
+            "http://127.0.0.1:11420",
+            None,
+            &resources,
+            &context,
+        )
+        .unwrap();
+
+        let local = |disk_space: i64| HostResources {
+            number_of_cores: 300_000,
+            memory_size: 300_000_000,
+            disk_space,
+            project_id: None,
+        };
+
+        // a local disk fills the disk of the host
+        let Ok(host) = allocate_host_resources(&local(10), &context) else {
+            panic!("no host selected");
+        };
+        assert_eq!(host.amount_of_used_disk_space, 10);
+        assert!(matches!(
+            allocate_host_resources(&local(1), &context),
+            Err(enums::DbError::NotFound)
+        ));
+
+        // a virtual-machine without local disk only needs cores and memory, also on a full disk
+        let Ok(host) = allocate_host_resources(&local(0), &context) else {
+            panic!("no host selected for a virtual-machine without local disk");
+        };
+        assert_eq!(host.uuid, uuid1);
+        assert_eq!(host.used_number_of_cores, 600_000);
+        assert_eq!(host.amount_of_used_disk_space, 10);
+
+        // also an over-allocated disk, like after a smaller disk was registered, is ignored
+        let smaller_disk = HostResources {
+            disk_space: 5,
+            ..resources.clone()
+        };
+        assert!(update_host_resources(&uuid1, &smaller_disk, &context).is_ok());
+        let Ok(host) = allocate_resources_on_host(&uuid1, &local(0)) else {
+            panic!("requested host not selected for a virtual-machine without local disk");
+        };
+        assert_eq!(host.used_number_of_cores, 900_000);
+        assert!(allocate_resources_on_host(&uuid1, &local(1)).is_err());
+
+        // the cores and the memory are still checked
+        assert!(allocate_host_resources(&local(0), &context).is_err());
+
+        // the release gives back exactly the allocation, so the disk stays used by the local one
+        assert!(release_host_resources(&uuid1, &local(0)).is_ok());
+        let Ok(host) = get_host(&uuid1, &context) else {
+            panic!("host not found");
+        };
+        assert_eq!(host.used_number_of_cores, 600_000);
+        assert_eq!(host.amount_of_used_memory, 600_000_000);
+        assert_eq!(host.amount_of_used_disk_space, 10);
+        assert!(release_host_resources(&uuid1, &local(10)).is_ok());
+        let Ok(host) = get_host(&uuid1, &context) else {
+            panic!("host not found");
+        };
+        assert_eq!(host.used_number_of_cores, 300_000);
+        assert_eq!(host.amount_of_used_disk_space, 0);
 
         hard_delete_host(&uuid1);
     }

@@ -40,12 +40,22 @@ pub async fn get_migration_internal(
     let virtual_machine_data =
         super::get_prepared_virtual_machine(&virtual_machine_uuid, &context)?;
 
+    let disk_type = virtual_machine_data.disk_type().map_err(|e| {
+        ainari_api::report_internal_error!(
+            Some(&context),
+            "Invalid disk-type of virtual_machine with UUID '{}' in database: {e}",
+            virtual_machine_data.uuid
+        );
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })?;
+
     Ok(Json(MigrationDescriptionResp {
         uuid: virtual_machine_data.uuid,
         name: virtual_machine_data.name,
         number_of_cores: virtual_machine_data.number_of_cores,
         memory_size: virtual_machine_data.memory_size,
         disk_size: virtual_machine_data.disk_size,
+        disk_type,
         image_uuid: virtual_machine_data.image_uuid,
         public_key_uuid: virtual_machine_data.public_key_uuid,
         network_uuid: virtual_machine_data.network_uuid,

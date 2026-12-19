@@ -66,6 +66,21 @@
                     <p v-if="memoryError" class="error-msg">
                         Amount of memory must be at least 1 MiB
                     </p>
+                    <br />
+                    <div class="field-row">
+                        <label for="vm-type-disk">Disk size (GiB): </label>
+                        <input
+                            id="vm-type-disk"
+                            class="number-input"
+                            v-model.number="form.diskSize"
+                            type="number"
+                            :min="1"
+                            :class="{ invalid_input: diskError }"
+                        />
+                    </div>
+                    <p v-if="diskError" class="error-msg">
+                        Disk size must be at least 1 GiB
+                    </p>
                 </div>
             </div>
 
@@ -107,12 +122,14 @@ const form = reactive({
     name: "",
     numberOfCores: 1,
     amountOfMemory: 1024,
+    diskSize: 10,
 });
 
 const errorPopupMsg = ref<string>("");
 const nameError = ref(false);
 const coresError = ref(false);
 const memoryError = ref(false);
+const diskError = ref(false);
 
 async function handleAccept() {
     nameError.value = form.name.length < 4 || form.name.length > 127;
@@ -120,8 +137,14 @@ async function handleAccept() {
         !Number.isInteger(form.numberOfCores) || form.numberOfCores < 1;
     memoryError.value =
         !Number.isInteger(form.amountOfMemory) || form.amountOfMemory < 1;
+    diskError.value = !Number.isInteger(form.diskSize) || form.diskSize < 1;
 
-    if (nameError.value || coresError.value || memoryError.value) {
+    if (
+        nameError.value ||
+        coresError.value ||
+        memoryError.value ||
+        diskError.value
+    ) {
         return;
     }
     try {
@@ -129,6 +152,7 @@ async function handleAccept() {
             name: form.name,
             number_of_cores: form.numberOfCores,
             amount_of_memory: form.amountOfMemory,
+            disk_size: form.diskSize,
         });
 
         emit("accept");

@@ -65,6 +65,21 @@
                     <p v-if="memoryError" class="error-msg">
                         Amount of memory must be at least 1 MiB
                     </p>
+                    <br />
+                    <div class="field-row">
+                        <label for="vm-type-disk">Disk size (GiB): </label>
+                        <input
+                            id="vm-type-disk"
+                            class="number-input"
+                            v-model.number="form.diskSize"
+                            type="number"
+                            :min="1"
+                            :class="{ invalid_input: diskError }"
+                        />
+                    </div>
+                    <p v-if="diskError" class="error-msg">
+                        Disk size must be at least 1 GiB
+                    </p>
                 </div>
             </div>
 
@@ -108,12 +123,14 @@ const form = reactive({
     name: props.vmType?.name ?? "",
     numberOfCores: props.vmType?.number_of_cores ?? 1,
     amountOfMemory: props.vmType?.amount_of_memory ?? 1,
+    diskSize: props.vmType?.disk_size ?? 1,
 });
 
 const errorPopupMsg = ref<string>("");
 const nameError = ref(false);
 const coresError = ref(false);
 const memoryError = ref(false);
+const diskError = ref(false);
 
 async function handleAccept() {
     if (!props.vmType) return;
@@ -123,8 +140,14 @@ async function handleAccept() {
         !Number.isInteger(form.numberOfCores) || form.numberOfCores < 1;
     memoryError.value =
         !Number.isInteger(form.amountOfMemory) || form.amountOfMemory < 1;
+    diskError.value = !Number.isInteger(form.diskSize) || form.diskSize < 1;
 
-    if (nameError.value || coresError.value || memoryError.value) {
+    if (
+        nameError.value ||
+        coresError.value ||
+        memoryError.value ||
+        diskError.value
+    ) {
         return;
     }
 
@@ -138,6 +161,9 @@ async function handleAccept() {
     }
     if (form.amountOfMemory !== props.vmType.amount_of_memory) {
         body.amount_of_memory = form.amountOfMemory;
+    }
+    if (form.diskSize !== props.vmType.disk_size) {
+        body.disk_size = form.diskSize;
     }
 
     try {

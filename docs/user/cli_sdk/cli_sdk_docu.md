@@ -615,9 +615,9 @@ not together with a virtual machine.
 
 ## VM types
 
-A vm-type defines the number of cores and the amount of memory of a virtual machine, which is
-created with it. The vm-types are shared by all projects, so every user can list them and use them
-for new virtual machines.
+A vm-type defines the number of cores, the amount of memory and the size of the local root-disk of
+a virtual machine, which is created with it. The vm-types are shared by all projects, so every
+user can list them and use them for new virtual machines.
 
 !!! info
 
@@ -630,8 +630,9 @@ for new virtual machines.
     ainarictl vm_type get <VM_TYPE_UUID>
 
     # admin only
-    ainarictl vm_type create -c <NUMBER_OF_CORES> -m <AMOUNT_OF_MEMORY> <NAME>
-    ainarictl vm_type update [-n <NAME>] [-c <NUMBER_OF_CORES>] [-m <AMOUNT_OF_MEMORY>] <VM_TYPE_UUID>
+    ainarictl vm_type create -c <NUMBER_OF_CORES> -m <AMOUNT_OF_MEMORY> -d <DISK_SIZE> <NAME>
+    ainarictl vm_type update [-n <NAME>] [-c <NUMBER_OF_CORES>] [-m <AMOUNT_OF_MEMORY>] \
+        [-d <DISK_SIZE>] <VM_TYPE_UUID>
     ainarictl vm_type delete <VM_TYPE_UUID>
     ```
 
@@ -640,12 +641,13 @@ for new virtual machines.
     example:
 
     ```bash
-    ainarictl vm_type create -c 1 -m 1024 small
+    ainarictl vm_type create -c 1 -m 1024 -d 5 small
 
     ┌──────────────────┬──────────────────────────────────────┐
     │ AMOUNT OF MEMORY │ 1024                                 │
     │ CREATED AT       │ 2026-10-03T16:20:11.512834114Z       │
     │ CREATED BY       │ asdf                                 │
+    │ DISK SIZE        │ 5                                    │
     │ NAME             │ small                                │
     │ NUMBER OF CORES  │ 1                                    │
     │ UPDATED AT       │ 2026-10-03T16:20:11.512834325Z       │
@@ -655,33 +657,35 @@ for new virtual machines.
 
     ainarictl vm_type list
 
-    ┌──────────────────┬────────┬─────────────────┬──────────────────────────────────────┐
-    │ AMOUNT OF MEMORY │  NAME  │ NUMBER OF CORES │                 UUID                 │
-    ├──────────────────┼────────┼─────────────────┼──────────────────────────────────────┤
-    │ 1024             │ small  │ 1               │ 3c1f0d7e-5a2b-4e8f-9d61-7b4a2c9e1f05 │
-    │ 8192             │ large  │ 8               │ a87e42b1-0c3d-4f59-8e16-d2b05f7c4a93 │
-    └──────────────────┴────────┴─────────────────┴──────────────────────────────────────┘
+    ┌──────────────────┬───────────┬────────┬─────────────────┬──────────────────────────────────────┐
+    │ AMOUNT OF MEMORY │ DISK SIZE │  NAME  │ NUMBER OF CORES │                 UUID                 │
+    ├──────────────────┼───────────┼────────┼─────────────────┼──────────────────────────────────────┤
+    │ 1024             │ 5         │ small  │ 1               │ 3c1f0d7e-5a2b-4e8f-9d61-7b4a2c9e1f05 │
+    │ 8192             │ 50        │ large  │ 8               │ a87e42b1-0c3d-4f59-8e16-d2b05f7c4a93 │
+    └──────────────────┴───────────┴────────┴─────────────────┴──────────────────────────────────────┘
     ```
 
-    Memory is given in MiB.
+    Memory is given in MiB, the size of the local root-disk in GiB.
 
 === "Python-SDK"
 
     ```python
     from ainari_sdk import vm_type
 
-    vm_type.list_vm_types(context)    # {"vm_types": [{"uuid": ..., "name": ..., "number_of_cores": ..., "amount_of_memory": ...}]}
+    vm_type.list_vm_types(context)    # {"vm_types": [{"uuid": ..., "name": ..., "number_of_cores": ..., "amount_of_memory": ..., "disk_size": ...}]}
     vm_type.get_vm_type(context, vm_type_uuid)
 
     # admin only
     result = vm_type.create_vm_type(context,
                                     "small",
                                     1,       # number of cores
-                                    1024)    # memory in MiB
+                                    1024,    # memory in MiB
+                                    5)       # local root-disk in GiB
 
     # only the given values are changed
     vm_type.update_vm_type(context, vm_type_uuid, number_of_cores=4)
-    vm_type.update_vm_type(context, vm_type_uuid, name="medium", amount_of_memory=4096)
+    vm_type.update_vm_type(context, vm_type_uuid, name="medium", amount_of_memory=4096,
+                           disk_size=20)
 
     vm_type.delete_vm_type(context, vm_type_uuid)
     ```
@@ -708,11 +712,11 @@ The state of the virtual machine is shown in `vm_state`:
 
 === "CLI"
 
-    `vm create` does both steps, the reservation and the creation. The number of cores and the
-    memory are taken from the [vm-type](#vm-types), the disk is given in GiB.
+    `vm create` does both steps, the reservation and the creation. The number of cores, the
+    memory and the size of the local root-disk are taken from the [vm-type](#vm-types).
 
     ```bash
-    ainarictl vm create -t <VM_TYPE_UUID> -d <DISK_SIZE> \
+    ainarictl vm create -t <VM_TYPE_UUID> \
         -u <NETWORK_UUID> -i <IMAGE_UUID> -k <PUBLIC_KEY_UUID> [--isolated_host] \
         [--host <HOST_UUID>] <NAME>
     ```
@@ -727,7 +731,7 @@ The state of the virtual machine is shown in `vm_state`:
     example:
 
     ```bash
-    ainarictl vm create -t 3c1f0d7e-5a2b-4e8f-9d61-7b4a2c9e1f05 -d 5 \
+    ainarictl vm create -t 3c1f0d7e-5a2b-4e8f-9d61-7b4a2c9e1f05 \
         -u 1769874d-07e4-4bea-a11f-3ea09caa9ef4 \
         -i 0fefb138-6077-489a-930c-afad9c5c54bf \
         -k bd9f3a6b-df8f-42cc-803b-21f997feea96 \
@@ -737,6 +741,7 @@ The state of the virtual machine is shown in `vm_state`:
     │ CREATED AT      │ 2026-09-26T20:03:37.596527148Z                                      │
     │ CREATED BY      │ asdf                                                                │
     │ DISK SIZE       │ 5                                                                   │
+    │ DISK TYPE       │ LOCAL                                                               │
     │ IMAGE UUID      │ 0fefb138-6077-489a-930c-afad9c5c54bf                                │
     │ INTERNAL IP     │ 192.168.200.2                                                       │
     │ MEMORY SIZE     │ 1024                                                                │
@@ -763,7 +768,6 @@ The state of the virtual machine is shown in `vm_state`:
     reserved = virtual_machine.reserve_virtual_machine(context,
                                                        "my-vm",
                                                        vm_type_uuid,
-                                                       5,        # disk in GiB
                                                        network_uuid,
                                                        isolated_host=False,
                                                        host_uuid=None)   # admin only
@@ -836,6 +840,7 @@ The state of the virtual machine is shown in `vm_state`:
     #     "vm_state": "RUNNING",
     #     "number_of_cores": 1,
     #     "memory_size": 1024,
+    #     "disk_type": "LOCAL",
     #     "disk_size": 5,
     #     "image_uuid": "0fefb138-6077-489a-930c-afad9c5c54bf",
     #     "network_uuid": "1769874d-07e4-4bea-a11f-3ea09caa9ef4",

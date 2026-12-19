@@ -47,12 +47,14 @@ pub async fn list_virtual_machine_internal(
     };
 
     for virtual_machine in virtual_machines {
+        let disk_type = super::disk_type_of(&virtual_machine, &context)?;
         let obj = VirtualMachineBasicResp {
             uuid: virtual_machine.uuid,
             name: virtual_machine.name,
             proxy_address: String::new(),
             number_of_cores: virtual_machine.number_of_cores,
             memory_size: virtual_machine.memory_size,
+            disk_type,
             disk_size: virtual_machine.disk_size,
         };
 

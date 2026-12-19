@@ -44,7 +44,7 @@
                         :class="{ invalid_input: vmTypeError }"
                     >
                         <option value="" disabled>
-                            Select a vm-type (name | cores | memory in MiB)
+                            Select a vm-type (name | cores | memory in MiB | disk in GiB)
                         </option>
                         <option
                             v-for="vmType in vmTypes"
@@ -52,7 +52,8 @@
                             :value="vmType.uuid"
                         >
                             {{ vmType.name }} | {{ vmType.number_of_cores }} |
-                            {{ vmType.amount_of_memory }}
+                            {{ vmType.amount_of_memory }} |
+                            {{ vmType.disk_size }}
                         </option>
                     </select>
                 </div>
@@ -61,22 +62,6 @@
                         No vm-types available. An admin has to create one first.
                     </template>
                     <template v-else>A vm-type must be selected</template>
-                </p>
-                <br />
-                <div class="field-row">
-                    <label for="diskSize">Disk size (GiB): </label>
-                    <input
-                        class="number-input"
-                        id="diskSize"
-                        v-model.number="form.disk_size"
-                        type="number"
-                        :min="1"
-                        :disabled="reservedVirtualMachine !== null"
-                        :class="{ invalid_input: diskError }"
-                    />
-                </div>
-                <p v-if="diskError" class="error-msg">
-                    Disk size must be at least 1 GiB
                 </p>
                 <br />
                 <div class="field-row">
@@ -223,7 +208,6 @@ const emit = defineEmits<{
 const errorPopupMsg = ref<string>("");
 const nameError = ref(false);
 const vmTypeError = ref(false);
-const diskError = ref(false);
 const networkError = ref(false);
 const imageError = ref(false);
 const publicKeyError = ref(false);
@@ -237,10 +221,8 @@ const selectedPublicKeyUuid = ref<string>("");
 
 const form = reactive({
     name: "",
-    // defines the number of cores and the memory
+    // defines the number of cores, the memory and the disk-size
     vm_type_uuid: "",
-    // in GiB
-    disk_size: 10,
     network_uuid: "",
     // place the virtual machine only on a host, which is isolated for the project
     isolated_host: false,
@@ -282,7 +264,6 @@ async function fetchSelectableResources() {
 async function handleAccept() {
     nameError.value = form.name.length < 4;
     vmTypeError.value = form.vm_type_uuid === "";
-    diskError.value = form.disk_size < 1;
     networkError.value = form.network_uuid === "";
     imageError.value = selectedImageUuid.value === "";
     publicKeyError.value = selectedPublicKeyUuid.value === "";
@@ -290,7 +271,6 @@ async function handleAccept() {
     if (
         nameError.value ||
         vmTypeError.value ||
-        diskError.value ||
         networkError.value ||
         imageError.value ||
         publicKeyError.value
@@ -304,7 +284,6 @@ async function handleAccept() {
             reservedVirtualMachine.value = await hanami.reserveVirtualMachine({
                 name: form.name,
                 vm_type_uuid: form.vm_type_uuid,
-                disk_size: form.disk_size,
                 network_uuid: form.network_uuid,
                 isolated_host: form.isolated_host,
             });

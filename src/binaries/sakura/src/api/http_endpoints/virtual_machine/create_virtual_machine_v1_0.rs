@@ -30,6 +30,7 @@ use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::get_image;
 
@@ -55,6 +56,22 @@ pub async fn create_virtual_machine(
     // validate incoming json
     body.validate()
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
+
+    // the attachment of volumes follows with the volume-support of sakura
+    let reserved = virtual_machine_table::get_virtual_machine(&virtual_machine_uuid, &context)
+        .map_err(|e| {
+            map_db_uuid_get_delete_error(
+                "virtual_machine",
+                &virtual_machine_uuid,
+                e,
+                Some(&context),
+            )
+        })?;
+    if super::disk_type_of(&reserved, &context)? == DiskType::Volume {
+        return Err(ErrorResponse::Conflict(
+            "Virtual_machines with a volume as root-disk are not supported yet.".to_string(),
+        ));
+    }
 
     let task_uuid = Uuid::new_v4();
     let task_type = TaskType::VirtualMachineCreate;

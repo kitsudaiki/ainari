@@ -28,6 +28,9 @@ pub struct VmTypeCreateReq {
     /// memory of the vm-type in MiB
     #[validate(range(min = 1))]
     pub amount_of_memory: i64,
+    /// size of the local root-disk of the virtual_machines of the vm-type in GiB
+    #[validate(range(min = 1))]
+    pub disk_size: i64,
 }
 
 /// Only the values, which are set, are updated.
@@ -40,6 +43,9 @@ pub struct VmTypeUpdateReq {
     /// memory of the vm-type in MiB
     #[validate(range(min = 1))]
     pub amount_of_memory: Option<i64>,
+    /// size of the local root-disk of the virtual_machines of the vm-type in GiB
+    #[validate(range(min = 1))]
+    pub disk_size: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
@@ -49,6 +55,8 @@ pub struct VmTypeResp {
     pub number_of_cores: i32,
     /// memory of the vm-type in MiB
     pub amount_of_memory: i64,
+    /// size of the local root-disk of the virtual_machines of the vm-type in GiB
+    pub disk_size: i64,
     pub created_at: DateTime<Utc>,
     pub created_by: String,
     pub updated_at: DateTime<Utc>,
@@ -62,6 +70,8 @@ pub struct VmTypeBasicResp {
     pub number_of_cores: i32,
     /// memory of the vm-type in MiB
     pub amount_of_memory: i64,
+    /// size of the local root-disk of the virtual_machines of the vm-type in GiB
+    pub disk_size: i64,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]

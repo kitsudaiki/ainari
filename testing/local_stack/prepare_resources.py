@@ -250,7 +250,6 @@ def reserve_and_create_virtual_machine(context,
     reserved = virtual_machine.reserve_virtual_machine(context,
                                                        name,
                                                        vm_type_uuid,
-                                                       DISK_SIZE,
                                                        network_uuid)
     virtual_machine_data = {
         "name": name,
@@ -379,7 +378,8 @@ def main() -> int:
     vm_type_data = vm_type.create_vm_type(context,
                                           f"local-stack-test-{test_id}",
                                           NUMBER_OF_CORES,
-                                          MEMORY_SIZE)
+                                          MEMORY_SIZE,
+                                          DISK_SIZE)
     vm_type_uuid = vm_type_data["uuid"]
     log(f"vm-type: {vm_type_uuid}")
 

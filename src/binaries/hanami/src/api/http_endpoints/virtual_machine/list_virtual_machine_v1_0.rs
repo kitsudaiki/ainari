@@ -77,12 +77,21 @@ pub async fn list_virtual_machine(
             ErrorResponse::InternalError("Internal Error".to_string())
         })?;
 
+        let disk_type = virtual_machine.disk_type.parse().map_err(|e| {
+            ainari_api::report_internal_error!(
+                Some(&context),
+                "Invalid disk-type of virtual_machine with UUID '{uuid}': {e}"
+            );
+            ErrorResponse::InternalError("Internal Error".to_string())
+        })?;
+
         let obj = VirtualMachineBasicResp {
             uuid,
             name: virtual_machine.name.clone(),
             proxy_address: proxy_resp.address,
             number_of_cores,
             memory_size: virtual_machine.memory_size,
+            disk_type,
             disk_size: virtual_machine.disk_size,
         };
 

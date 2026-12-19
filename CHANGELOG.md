@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
       backup, so backups of older versions can't be restored anymore. `SetQuota` of the Go-SDK
       has two new parameters.
+    - the size of the local root-disk is part of the vm-type now (`disk_size`, required at its
+      creation) and was removed from `POST /v1alpha/virtual_machine` of hanami, which rejects it
+      with `400`. Existing vm-types got 5 GiB. `ainarictl vm create` has no `-d` anymore,
+      `ReserveVirtualMachine` (Go) and `reserve_virtual_machine` (Python) have no disk-size, and
+      `CreateVmType` / `create_vm_type` need it.
 
 ### Added
 
@@ -36,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       the quota-dialog of the dashboard
     - `ainarictl volume create|list|get|resize|delete` and the matching functions of the Go- and
       Python-SDK
+    - `disk_size` of the vm-types (`ainarictl vm_type create|update -d`) and `disk_type` (`LOCAL`
+      or `VOLUME`) of the virtual machines in hanami and sakura. A virtual machine with
+      `disk_type` `VOLUME` only allocates cores and memory on its host, so it is also placed on a
+      host with a full disk. Its creation on the sakura-host follows with the attachment of
+      volumes.
 
 ### Changed
 

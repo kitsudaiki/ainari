@@ -28,6 +28,8 @@ use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::virtual_machine_structs::DiskType;
 use validator::Validate;
 
 /// Request of an admin to move a virtual_machine to another sakura-host
@@ -74,8 +76,10 @@ pub struct MigrationDescriptionResp {
     pub number_of_cores: i32,
     /// Memory in bytes
     pub memory_size: i64,
-    /// Size of the disk in GiB
+    /// Size of the local root-disk in GiB, 0 for a volume
     pub disk_size: i64,
+    /// Kind of the root-disk
+    pub disk_type: DiskType,
     pub image_uuid: Uuid,
     pub public_key_uuid: Uuid,
     pub network_uuid: Uuid,

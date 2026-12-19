@@ -28,6 +28,7 @@
                         <th>Name</th>
                         <th>Number of Cores</th>
                         <th>Amount of Memory</th>
+                        <th>Disk Size</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -37,6 +38,7 @@
                         <td>{{ vmType.name }}</td>
                         <td>{{ vmType.number_of_cores }}</td>
                         <td>{{ vmType.amount_of_memory }} MiB</td>
+                        <td>{{ vmType.disk_size }} GiB</td>
                         <td>
                             <!-- Dropdown menu -->
                             <div

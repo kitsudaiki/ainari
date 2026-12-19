@@ -30,7 +30,9 @@ use ainari_api_structs::virtual_machine_structs::*;
     summary = "Reserve new virtual_machine",
     description = r###"Reserve a new virtual_machine on this host,
 
-so its resources are blocked, before the create-task is queued."###,
+so its resources are blocked, before the create-task is queued. A local root-disk needs a
+`disk_size` of at least 1 GiB, a volume as root-disk a `disk_size` of 0, because it doesn't use
+local disk-space (`400` otherwise)."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -44,6 +46,18 @@ pub async fn reserve_virtual_machine_internal(
     // validate incoming json
     body.validate()
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
+
+    // only a local root-disk uses disk-space of the host
+    let valid_disk_size = match body.disk_type {
+        DiskType::Local => body.disk_size >= 1,
+        DiskType::Volume => body.disk_size == 0,
+    };
+    if !valid_disk_size {
+        return Err(ErrorResponse::BadRequest(format!(
+            "Invalid input: disk_size {} doesn't match the disk_type {}",
+            body.disk_size, body.disk_type
+        )));
+    }
 
     // a predefined UUID, for example of a restored virtual_machine, must not be in use
     let virtual_machine_uuid = match body.uuid {
@@ -70,6 +84,7 @@ pub async fn reserve_virtual_machine_internal(
         number_of_cores: body.number_of_cores,
         memory_size: body.memory_size,
         disk_size: body.disk_size,
+        disk_type: body.disk_type,
         image_uuid: empty_image_uuid,
         public_key_uuid: empty_public_key_uuid,
         network_uuid: body.network_uuid,
@@ -96,12 +111,14 @@ pub async fn reserve_virtual_machine_internal(
         map_db_uuid_get_delete_error("virtual_machine", &virtual_machine_uuid, e, Some(&context))
     })?;
 
+    let disk_type = super::disk_type_of(&virtual_machine_data, &context)?;
     let resp = VirtualMachineResp {
         uuid: virtual_machine_uuid,
         name: virtual_machine_data.name,
         vm_state: virtual_machine_data.vm_state,
         number_of_cores: virtual_machine_data.number_of_cores,
         memory_size: virtual_machine_data.memory_size,
+        disk_type,
         disk_size: virtual_machine_data.disk_size,
         image_uuid: virtual_machine_data.image_uuid,
         network_uuid: virtual_machine_data.network_uuid,
@@ -144,6 +161,7 @@ mod tests {
             network_uuid: Uuid::new_v4(),
             number_of_cores: 2,
             memory_size: 1 << 30,
+            disk_type: DiskType::Local,
             disk_size: 10,
             internal_ip: Ipv4Addr::new(10, 0, 0, 5),
             tap_name: "tap-test".to_string(),
@@ -193,6 +211,40 @@ mod tests {
             .unwrap()
             .0;
         assert_eq!(resp.uuid, vm);
+
+        hard_delete(&vm);
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn test_reserve_disk_type() {
+        // a volume doesn't use local disk-space, a local root-disk needs it
+        let request_with = |disk_type, disk_size| VirtualMachineInternalCreateReq {
+            disk_type,
+            disk_size,
+            ..request(Some(Uuid::new_v4()))
+        };
+        for (disk_type, disk_size) in [(DiskType::Local, 0), (DiskType::Volume, 10)] {
+            let result = reserve_virtual_machine_internal(
+                Json(request_with(disk_type, disk_size)),
+                context(),
+            )
+            .await;
+            assert!(matches!(result, Err(ErrorResponse::BadRequest(_))));
+        }
+
+        let req = request_with(DiskType::Volume, 0);
+        let vm = req.uuid.unwrap();
+        let resp = reserve_virtual_machine_internal(Json(req), context())
+            .await
+            .unwrap()
+            .0;
+        assert_eq!(resp.disk_type, DiskType::Volume);
+        assert_eq!(resp.disk_size, 0);
+        let Ok(stored) = virtual_machine_table::get_virtual_machine(&vm, &context()) else {
+            panic!("reserved virtual_machine not found");
+        };
+        assert_eq!(stored.disk_type(), Ok(DiskType::Volume));
 
         hard_delete(&vm);
     }

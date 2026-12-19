@@ -31,7 +31,6 @@ import (
 
 var (
 	virtual_machineVmTypeUuid    string
-	virtual_machineDiskSize      int64
 	virtual_machineNetworkUuid   string
 	virtual_machineImageUuid     string
 	virtual_machinePublicKeyUuid string
@@ -41,7 +40,7 @@ var (
 )
 
 var createVirtualMachineCmd = &cobra.Command{
-	Use:   "create -t VM_TYPE_UUID -d DISK_SIZE -u NETWORK_UUID -i IMAGE_UUID -k PUBLIC_KEY_UUID [--isolated_host] [--host HOST_UUID] NAME",
+	Use:   "create -t VM_TYPE_UUID -u NETWORK_UUID -i IMAGE_UUID -k PUBLIC_KEY_UUID [--isolated_host] [--host HOST_UUID] NAME",
 	Short: "Create a new virtual machine.",
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -56,7 +55,6 @@ var createVirtualMachineCmd = &cobra.Command{
 		content, err := ainari_sdk.ReserveVirtualMachine(context,
 			virtual_machineName,
 			virtual_machineVmTypeUuid,
-			virtual_machineDiskSize,
 			virtual_machineNetworkUuid,
 			virtual_machineIsolatedHost,
 			virtual_machineHostUuid)
@@ -276,15 +274,13 @@ func Init_VirtualMachine_Commands(rootCmd *cobra.Command) {
 	rootCmd.AddCommand(virtual_machineCmd)
 
 	virtual_machineCmd.AddCommand(createVirtualMachineCmd)
-	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineVmTypeUuid, "vm_type", "t", "", "UUID of the vm-type, which defines the cores and memory of the virtual machine (mandatory)")
-	createVirtualMachineCmd.Flags().Int64VarP(&virtual_machineDiskSize, "disk", "d", 0, "Size of the disk in GiB of the virtual machine (mandatory)")
+	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineVmTypeUuid, "vm_type", "t", "", "UUID of the vm-type, which defines the cores, memory and disk-size of the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineNetworkUuid, "network", "u", "", "UUID of the network of the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineImageUuid, "image", "i", "", "UUID of the image of the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().StringVarP(&virtual_machinePublicKeyUuid, "public_key", "k", "", "UUID of the public-key, which is deployed in the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().BoolVar(&virtual_machineIsolatedHost, "isolated_host", false, "Place the virtual machine only on a host, which is isolated for the project")
 	createVirtualMachineCmd.Flags().StringVar(&virtual_machineHostUuid, "host", "", "UUID of the sakura-host, which runs the virtual machine (admin only, fails without enough free resources on it)")
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("vm_type"))
-	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("disk"))
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("network"))
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("image"))
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("public_key"))

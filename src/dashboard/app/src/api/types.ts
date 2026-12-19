@@ -223,13 +223,16 @@ export interface QuotaResp extends QuotaBasicResp {
 // virtual-machine (hanami)
 //=============================================================================
 
+/** Mirror of `virtual_machine_structs::DiskType`. */
+export type DiskType = "LOCAL" | "VOLUME";
+
 /** Mirror of `virtual_machine_structs::VirtualMachineCreateReq`. */
 export interface VirtualMachineCreateReq {
     name: string;
-    /** vm-type, which defines the number of cores and the memory */
+    /** vm-type, which defines the number of cores, the memory and the local disk-size */
     vm_type_uuid: string;
-    /** disk-size in GiB */
-    disk_size: number;
+    /** kind of the root-disk, `LOCAL` by default */
+    disk_type?: DiskType;
     network_uuid: string;
     /** place the virtual machine on a host, which is isolated for the project */
     isolated_host?: boolean;
@@ -244,7 +247,8 @@ export interface VirtualMachineBasicResp {
     number_of_cores: number;
     /** memory in MiB */
     memory_size: number;
-    /** disk-size in GiB */
+    disk_type: DiskType;
+    /** size of the local root-disk in GiB, 0 for a volume */
     disk_size: number;
 }
 
@@ -266,7 +270,8 @@ export interface VirtualMachineResp {
     number_of_cores: number;
     /** memory in MiB */
     memory_size: number;
-    /** disk-size in GiB */
+    disk_type: DiskType;
+    /** size of the local root-disk in GiB, 0 for a volume */
     disk_size: number;
     image_uuid: string;
     network_uuid: string;
@@ -323,6 +328,8 @@ export interface VmTypeCreateReq {
     number_of_cores: number;
     /** memory in MiB */
     amount_of_memory: number;
+    /** size of the local root-disk in GiB */
+    disk_size: number;
 }
 
 /**

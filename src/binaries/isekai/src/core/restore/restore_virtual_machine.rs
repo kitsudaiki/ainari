@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use ainari_api_structs::exports::HanamiVirtualMachineExport;
 use ainari_api_structs::task_structs::TaskBackupRestoreReq;
-use ainari_api_structs::virtual_machine_structs::VirtualMachineReserveInternalReq;
+use ainari_api_structs::virtual_machine_structs::{DiskType, VirtualMachineReserveInternalReq};
 use ainari_clients::exports::export_project_networks;
 use ainari_clients::image::delete_image;
 use ainari_clients::virtual_machine::{
@@ -255,6 +255,8 @@ impl<'a> Restorer<'a> {
             network_uuid: *network_uuid,
             number_of_cores,
             memory_size: backup.memory_size,
+            // the restore of virtual_machines with a volume follows with the volume-support of isekai
+            disk_type: DiskType::Local,
             disk_size: backup.disk_size,
             internal_ip: keep_addresses.then_some(backup.internal_ip),
             mac_address: keep_addresses.then(|| backup.mac_address.clone()),

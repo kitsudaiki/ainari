@@ -133,6 +133,7 @@ fn imported_entry(
         number_of_cores: description.number_of_cores,
         memory_size: description.memory_size,
         disk_size: description.disk_size,
+        disk_type: description.disk_type.to_string(),
         image_uuid: description.image_uuid,
         public_key_uuid: description.public_key_uuid,
         network_uuid: description.network_uuid,
