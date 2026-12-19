@@ -1,0 +1,191 @@
+// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+
+//     http://www.apache.org/licenses/LICENSE-2.0
+
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+use apistos::ApiComponent;
+use chrono::{DateTime, Utc};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::str::FromStr;
+use uuid::Uuid;
+use validator::Validate;
+
+use crate::storage_structs::StorageBackendType;
+
+/// Maximum size of a single volume in GiB, which is also the limit of the validation of the
+/// requests (it has to be a literal there)
+pub const MAX_VOLUME_SIZE: u64 = 65536;
+
+/// State of a volume in ryokan. Only a volume with the state `AVAILABLE` can be attached, resized
+/// or deleted.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, ApiComponent)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum VolumeStatus {
+    /// The volume is created in the storage-backend of the onsen
+    Creating,
+    /// The volume exists and is not used by a virtual_machine
+    Available,
+    /// The volume is attached by a sakura-host
+    Attaching,
+    /// The volume is the disk of a virtual_machine
+    InUse,
+    /// The volume is detached by a sakura-host
+    Detaching,
+    /// The volume is grown in the storage-backend of the onsen
+    Resizing,
+    /// A snapshot is restored into the volume
+    Restoring,
+    /// The volume is deleted. A failed deletion stays in this state and can be repeated.
+    Deleting,
+    /// The volume is broken and can only be deleted
+    Error,
+}
+
+impl VolumeStatus {
+    /// Value of the status, like it is stored in the database
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            VolumeStatus::Creating => "CREATING",
+            VolumeStatus::Available => "AVAILABLE",
+            VolumeStatus::Attaching => "ATTACHING",
+            VolumeStatus::InUse => "IN_USE",
+            VolumeStatus::Detaching => "DETACHING",
+            VolumeStatus::Resizing => "RESIZING",
+            VolumeStatus::Restoring => "RESTORING",
+            VolumeStatus::Deleting => "DELETING",
+            VolumeStatus::Error => "ERROR",
+        }
+    }
+}
+
+impl std::fmt::Display for VolumeStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_str())
+    }
+}
+
+impl FromStr for VolumeStatus {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "CREATING" => Ok(VolumeStatus::Creating),
+            "AVAILABLE" => Ok(VolumeStatus::Available),
+            "ATTACHING" => Ok(VolumeStatus::Attaching),
+            "IN_USE" => Ok(VolumeStatus::InUse),
+            "DETACHING" => Ok(VolumeStatus::Detaching),
+            "RESIZING" => Ok(VolumeStatus::Resizing),
+            "RESTORING" => Ok(VolumeStatus::Restoring),
+            "DELETING" => Ok(VolumeStatus::Deleting),
+            "ERROR" => Ok(VolumeStatus::Error),
+            _ => Err(format!("'{value}' is not a valid volume-status")),
+        }
+    }
+}
+
+/// Request to create a new, empty volume
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct VolumeCreateReq {
+    #[validate(length(min = 4, max = 127))]
+    pub name: String,
+    /// Size of the volume in GiB
+    #[validate(range(min = 1, max = 65536))]
+    pub size: u64,
+}
+
+/// Request to grow a volume
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct VolumeResizeReq {
+    /// New size of the volume in GiB, which must be bigger than the current size
+    #[validate(range(min = 1, max = 65536))]
+    pub size: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeResp {
+    pub uuid: Uuid,
+    pub name: String,
+    /// Size of the volume in GiB
+    pub size: u64,
+    pub volume_status: VolumeStatus,
+    /// Type of the storage-backend, which stores the volume
+    pub backend_type: StorageBackendType,
+    /// True, if the volume was already formatted by a sakura-host
+    pub is_initialized: bool,
+    /// True, if the volume is a snapshot of the root-disk of a virtual_machine
+    pub is_snapshot: bool,
+    /// Virtual_machine, which uses the volume as disk
+    pub attached_vm_uuid: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+    pub created_by: String,
+    pub updated_at: DateTime<Utc>,
+    pub updated_by: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeBasicResp {
+    pub uuid: Uuid,
+    pub name: String,
+    /// Size of the volume in GiB
+    pub size: u64,
+    pub volume_status: VolumeStatus,
+    pub is_snapshot: bool,
+    /// Virtual_machine, which uses the volume as disk
+    pub attached_vm_uuid: Option<Uuid>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeListResp {
+    pub volumes: Vec<VolumeBasicResp>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn volume_status_roundtrip() {
+        for volume_status in [
+            VolumeStatus::Creating,
+            VolumeStatus::Available,
+            VolumeStatus::Attaching,
+            VolumeStatus::InUse,
+            VolumeStatus::Detaching,
+            VolumeStatus::Resizing,
+            VolumeStatus::Restoring,
+            VolumeStatus::Deleting,
+            VolumeStatus::Error,
+        ] {
+            // the value in the database and in the api have to be the same
+            let json = serde_json::to_string(&volume_status).unwrap();
+            assert_eq!(json, format!("\"{}\"", volume_status.as_str()));
+            assert_eq!(
+                volume_status.as_str().parse::<VolumeStatus>(),
+                Ok(volume_status)
+            );
+        }
+        assert!("READY".parse::<VolumeStatus>().is_err());
+    }
+
+    #[test]
+    fn volume_create_req_validation() {
+        let req = |size| VolumeCreateReq {
+            name: "volume".to_string(),
+            size,
+        };
+        assert!(req(1).validate().is_ok());
+        assert!(req(MAX_VOLUME_SIZE).validate().is_ok());
+        assert!(req(0).validate().is_err());
+        assert!(req(MAX_VOLUME_SIZE + 1).validate().is_err());
+    }
+}

@@ -122,6 +122,8 @@ mod tests {
                     max_secret: 1,
                     max_network: 1,
                     max_floating_ip: 1,
+                    max_volume: 1,
+                    max_volume_size: 1,
                 },
             },
             force: false,

@@ -112,17 +112,9 @@ pub async fn import_project_internal(
             // the backup is only protected by the passphrase of the user, so only an admin can
             // overwrite the quota, otherwise a user could raise the quota of the own project
             if is_admin {
-                let quota = &project.quota;
-                quota_table::set_quota(
-                    &project_id,
-                    quota.max_virtual_machine,
-                    quota.max_image,
-                    quota.max_secret,
-                    quota.max_network,
-                    quota.max_floating_ip,
-                    &context,
-                )
-                .map_err(|e| map_db_id_get_delete_error("quota", &project_id, e, Some(&context)))?;
+                quota_table::set_quota(&project_id, &project.quota, &context).map_err(|e| {
+                    map_db_id_get_delete_error("quota", &project_id, e, Some(&context))
+                })?;
             }
 
             Ok(Json(MikoProjectImportResp {
@@ -168,6 +160,8 @@ mod tests {
                 max_secret: limit + 2,
                 max_network: limit + 3,
                 max_floating_ip: limit + 4,
+                max_volume: limit + 5,
+                max_volume_size: limit + 6,
             },
         }
     }

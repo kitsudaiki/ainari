@@ -28,6 +28,7 @@ pub mod backup;
 pub mod image;
 pub mod onsen_host;
 pub mod project;
+pub mod volume;
 
 /// Returns the endpoint of the omamori, requested from the miko.
 async fn get_omamori_endpoint() -> Result<Endpoint, ErrorResponse> {

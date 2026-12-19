@@ -36,6 +36,11 @@ pub struct QuotaExport {
     pub max_network: i32,
     #[validate(range(min = 0))]
     pub max_floating_ip: i32,
+    #[validate(range(min = 0))]
+    pub max_volume: i32,
+    /// maximum size of all volumes together in GiB
+    #[validate(range(min = 0))]
+    pub max_volume_size: i32,
 }
 
 /// Project with its quota, like it is exported from miko into a backup. Users and their

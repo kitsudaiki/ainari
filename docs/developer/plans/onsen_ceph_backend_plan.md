@@ -54,11 +54,11 @@ New file `src/binaries/onsen/src/backend/ceph.rs`:
 
 - `FileBackend`: the existing file-operations on `file_location`.
 - `VolumeBackend`:
-  - `create` → `rbd create --size <MiB> <pool>/<uuid>`
-  - `delete` → `rbd rm`, a not existing image is no error
-  - `resize` → `rbd resize` (only grow)
-  - `info` → `rbd info --format json` / `rbd du`
-  - `connection` → `VolumeConnection::Rbd { monitors, pool, image, client_name }`
+    - `create` → `rbd create --size <MiB> <pool>/<uuid>`
+    - `delete` → `rbd rm`, a not existing image is no error
+    - `resize` → `rbd resize` (only grow)
+    - `info` → `rbd info --format json` / `rbd du`
+    - `connection` → `VolumeConnection::Rbd { monitors, pool, image, client_name }`
 - `GET /v1alpha/backend/internal` reports `CEPH` and the free capacity of the pool
   (`ceph df --format json`).
 
@@ -73,9 +73,9 @@ Rbd { monitors: Vec<String>, pool: String, image: String, client_name: String },
 ## 4. Changes in sakura
 
 - New connector `core/volume/rbd.rs` for `VolumeConnector`:
-  - `open` → `rbd map --id <client_name> -m <monitors> <pool>/<image>`, returns `/dev/rbdX`;
-    an already mapped image is reused (`rbd showmapped --format json`).
-  - `close` → `rbd unmap`.
+    - `open` → `rbd map --id <client_name> -m <monitors> <pool>/<image>`, returns `/dev/rbdX`;
+      an already mapped image is reused (`rbd showmapped --format json`).
+    - `close` → `rbd unmap`.
 - The LUKS-part, the device-name `/dev/mapper/ainari-vol-<uuid>` and the live migration stay
   unchanged, because they only see the block-device of the connector.
 - Config `sakura.toml`, section `[volumes]`: `ceph_conf_path` and `ceph_keyring_path`.

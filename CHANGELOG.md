@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING-CHANGES
+
+- shared volumes in onsen (#1194):
+    - the quota of a project has the new limits `max_volume` and `max_volume_size`, which are
+      required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
+      backup, so backups of older versions can't be restored anymore. `SetQuota` of the Go-SDK
+      has two new parameters.
+
 ### Added
 
 - shared volumes in onsen (#1194):
@@ -19,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - onsen registers its `backend_type` and `supports_volumes` at ryokan, which stores them in the
       new columns of the table `hosts` and shows them in the host-admin-API, `ainarictl onsen_host`
       and the host-overview of the dashboard
+    - volumes as new resource of ryokan with the table `volumes` and the endpoints to create,
+      list, get, count, resize (only grow) and delete volumes under `/v1alpha/volume`. Every
+      volume gets its own secret in omamori and is stored on a random onsen-host, which supports
+      volumes and is no backup-target.
+    - quota of the volumes of a project in miko: `max_volume` (default `10`) and
+      `max_volume_size` (size of all volumes in GiB, default `100`), also in the CLI, the SDKs and
+      the quota-dialog of the dashboard
+    - `ainarictl volume create|list|get|resize|delete` and the matching functions of the Go- and
+      Python-SDK
 
 ### Changed
 
@@ -27,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       configured in `[storage.local]`. The old `storage.location` is deprecated, but still read.
     - the directory `volumes` within the storage-location of onsen is reserved for the volumes and
       can't be accessed over the file-API anymore
+    - a project with volumes can't be deleted, an onsen-host with volumes can neither be deleted
+      nor be marked as backup-target
 
 ## v0.24.0
 

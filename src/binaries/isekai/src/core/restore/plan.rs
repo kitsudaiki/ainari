@@ -713,6 +713,8 @@ mod tests {
             max_secret: max,
             max_network: max,
             max_floating_ip: max,
+            max_volume: max,
+            max_volume_size: max,
         }
     }
 

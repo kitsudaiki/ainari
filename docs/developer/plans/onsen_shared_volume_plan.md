@@ -235,14 +235,14 @@ The registration at ryokan (`core/ryokan_interaction.rs`) additionally sends `ba
 - The attachment is only allowed for the project of the volume, so a user can't attach the volume of
   another project to their VM.
 - Snapshot-volumes:
-  - can't be the root-disk of a VM (`409` on create), so a snapshot never changes;
-  - can only be attached by the snapshot-tasks of sakura, as write-target while the snapshot is
-    created and **read-only** (`attach/internal` with `read_only: true`) for a restore;
-  - can't be resized;
-  - are listed with `is_snapshot` in `GET /v1alpha/volume` and can be deleted by the user like
-    every other volume;
-  - count to `max_volume` and `max_volume_size` of the quota, which is checked immediately at the
-    registration, like the image-quota for image-snapshots.
+    - can't be the root-disk of a VM (`409` on create), so a snapshot never changes;
+    - can only be attached by the snapshot-tasks of sakura, as write-target while the snapshot is
+      created and **read-only** (`attach/internal` with `read_only: true`) for a restore;
+    - can't be resized;
+    - are listed with `is_snapshot` in `GET /v1alpha/volume` and can be deleted by the user like
+      every other volume;
+    - count to `max_volume` and `max_volume_size` of the quota, which is checked immediately at the
+      registration, like the image-quota for image-snapshots.
 - Delete: `DELETING` → onsen-delete → secret in omamori deleted → entry removed. A failed delete
   stays `DELETING` and can be repeated.
 - `get_project_resource_count_internal` counts the volumes, so a project with volumes can't be
@@ -311,14 +311,14 @@ volume is never left in `IN_USE` without a VM.
   | finish                     | image `READY`                                                                  | volume `AVAILABLE` (`status/internal`), `is_initialized = true`                                                                            |
   | failure                    | image is deleted                                                               | volume is set to `ERROR` and deleted (onsen + secret)                                                                                      |
 
-  - `snapshot_save_v1_0` decides by the `disk_type` of the VM, the request (`TaskSnapshotSaveReq`
-    with `name` and `secret_uuid`) and the response stay the same. `SnapshotKind` gets the variant
-    `Volume { volume_uuid }` beside `Image { image_uuid }`.
-  - The plain data only exists in the two mapper-devices on the sakura-host of the VM, both volumes
-    stay encrypted in the storage (R4). The snapshot gets its own secret, so deleting the source
-    volume or its secret doesn't affect the snapshot.
-  - The copy is crash-consistent like today (pause without flush of the guest), the hint to run
-    `sync` before stays in the API-description.
+    - `snapshot_save_v1_0` decides by the `disk_type` of the VM, the request (`TaskSnapshotSaveReq`
+      with `name` and `secret_uuid`) and the response stay the same. `SnapshotKind` gets the variant
+      `Volume { volume_uuid }` beside `Image { image_uuid }`.
+    - The plain data only exists in the two mapper-devices on the sakura-host of the VM, both volumes
+      stay encrypted in the storage (R4). The snapshot gets its own secret, so deleting the source
+      volume or its secret doesn't affect the snapshot.
+    - The copy is crash-consistent like today (pause without flush of the guest), the hint to run
+      `sync` before stays in the API-description.
 - **Restore** (`snapshot_restore_v1_0`) of a volume-VM accepts only a snapshot-volume of the same
   project (an image-snapshot is rejected with `400`, and vice versa for local VMs). The content of
   the snapshot is **not** copied into the volume of the VM. Instead the snapshot is copied within
@@ -342,24 +342,24 @@ volume is never left in `IN_USE` without a VM.
      with it, `restore/finish/internal { success: false }` → ryokan deletes the copy and the cloned
      secret and clears `restore_*`. The VM runs with its old content like before.
 
-  - "Boot successful" means, that cloud-hypervisor booted the VM (`boot_vm`), like for all other
-    boots. A broken guest-OS is not detected without a guest-agent; the snapshot still exists, so
-    the restore can be repeated.
-  - Crash of sakura or ryokan in between: the `restore_*`-columns are the persistent state. After
-    a restart of sakura (`restart_after_host_restart.rs`) a VM, whose volume still has `restore_*`
-    set, is rolled back (step 5), because the switch was not confirmed. A failed deletion of the old
-    object in step 4 is repeated, it never touches the data of the VM.
-  - The copy has the same LUKS-volume-key as the snapshot, because onsen copies the encrypted file
-    as it is. With its cloned secret, the lifecycles of both are independent (deleting the snapshot
-    doesn't affect the restored volume). A re-encryption of the copy (`cryptsetup reencrypt`) is not
-    done, because both belong to the same project.
-  - The copy is not counted to the quota, because it replaces the old object. The onsen-host must
-    have enough free space for the time of the restore, otherwise the restore is rejected with `409`
-    before the VM is shut down. The duration of the copy is accepted for the local backend.
+    - "Boot successful" means, that cloud-hypervisor booted the VM (`boot_vm`), like for all other
+      boots. A broken guest-OS is not detected without a guest-agent; the snapshot still exists, so
+      the restore can be repeated.
+    - Crash of sakura or ryokan in between: the `restore_*`-columns are the persistent state. After
+      a restart of sakura (`restart_after_host_restart.rs`) a VM, whose volume still has `restore_*`
+      set, is rolled back (step 5), because the switch was not confirmed. A failed deletion of the old
+      object in step 4 is repeated, it never touches the data of the VM.
+    - The copy has the same LUKS-volume-key as the snapshot, because onsen copies the encrypted file
+      as it is. With its cloned secret, the lifecycles of both are independent (deleting the snapshot
+      doesn't affect the restored volume). A re-encryption of the copy (`cryptsetup reencrypt`) is not
+      done, because both belong to the same project.
+    - The copy is not counted to the quota, because it replaces the old object. The onsen-host must
+      have enough free space for the time of the restore, otherwise the restore is rejected with `409`
+      before the VM is shut down. The duration of the copy is accepted for the local backend.
 - isekai-backups (`save_backup_disk`, `restore_backup_disk`): work on the mapper-device instead of
-  the file; `qemu-img` handles both. Restore writes into the volume, which must be big enough. It should use the same
-  switch-flow as the snapshot-restore later (write into a new object, switch on success), which is
-  part of the isekai-support in step V8.4.
+  the file; `qemu-img` handles both. Restore writes into the volume, which must be big enough. It
+  should use the same switch-flow as the snapshot-restore later (write into a new object, switch
+  on success), which is part of the isekai-support in step V8.4.
 - `restart_after_host_restart.rs`: open the volumes of all VMs again (NFS-mount, map, LUKS-open with
   the secret of omamori), before the VMs are started. This needs a token, so it uses the same
   mechanism as today for the image-download after a restart.
@@ -409,11 +409,11 @@ hosts of the migration.
   keeps its `disk_size` and gets `disk_type`, because a restored VM must get its original size,
   also if its vm-type was changed in between.
 - `select_host` gets the `disk_type`:
-  - `local`: filter and allocate cores, memory and the `disk_size` of the vm-type (like today).
-  - `volume`: filter and allocate **only cores and memory**, the disk-space of the host is
-    ignored, so also a host with a full local disk is selected.
-  - `release_host_resources` (failed reservation, delete-watcher, migration) releases the
-    allocated `disk_size` of the meta-virtual-machine, which is `0` for volume-VMs.
+    - `local`: filter and allocate cores, memory and the `disk_size` of the vm-type (like today).
+    - `volume`: filter and allocate **only cores and memory**, the disk-space of the host is
+      ignored, so also a host with a full local disk is selected.
+    - `release_host_resources` (failed reservation, delete-watcher, migration) releases the
+      allocated `disk_size` of the meta-virtual-machine, which is `0` for volume-VMs.
 - Cold migration of a local VM: the target host needs free disk-space like today. A volume-VM
   (cold or live) only needs free cores and memory on the target.
 - `core/migration/job.rs`: new variant `LiveMigration` with the steps of section 6.5. The network
@@ -520,9 +520,9 @@ existing one, which is detached again, when the VM is deleted. The clients orche
 
 | Step | Content                                                                                                                                                       | Depends on       | Done when                                                                        |
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------- |
-| V5.1 | ryokan: `GET volume/{uuid}/internal`, `attach` / `attached` / `detach` (project-check, exclusive attachment)                                                     | V3.3             | unit-tests: no double attach, wrong project rejected                              |
+| V5.1 | ryokan: `GET volume/{uuid}/internal`, `attach` / `attached` / `detach` (project-check, exclusive attachment), remove the `#[allow(dead_code)]` of the attach-transitions in `volume_table.rs` | V3.3             | unit-tests: no double attach, wrong project rejected                              |
 | V5.2 | sakura: module `core/volume` with the trait `VolumeConnector`, NFS-connector, LUKS open / close / format (not used yet)                                         | V2.1             | unit-tests of the commands; root-integration-test (`#[ignore]`): cipher-text only in the file |
-| V5.3 | Test-environment: `cryptsetup` / `nfs-common` in the sakura-images, NFS-export in docker-compose and vagrant, sakura-config `[volumes]`                        | V2.2             | a sakura-container can mount the export of the test-onsen                         |
+| V5.3 | Test-environment: `cryptsetup` / `nfs-common` in the sakura-images, NFS-export in docker-compose and vagrant (the NFS-values in `testing/local_stack/configs/onsen.toml` are already set since V3.5), sakura-config `[volumes]` | V2.2             | a sakura-container can mount the export of the test-onsen; the suite `volumes` of `testing/ainari_test` passes |
 | V5.4 | Create VM with a volume: `volume_uuid` / optional `image_uuid` in the create-request, checks against `disk_type` and `is_initialized`, image into a new volume, boot from an existing one, `DiskConfig` with `direct` | V4.3, V5.1, V5.2, V5.3 | E2E 1 (new volume) and 3 (double use) |
 | V5.5 | Delete VM detaches the volume (VM-entry only removed after a successful detach)                                                                                | V5.4             | E2E 1 and 2 (volume `AVAILABLE`, reused by a new VM)                               |
 | V5.6 | Restart after a host-restart opens the volumes again                                                                                                            | V5.4             | E2E 6                                                                             |
@@ -536,7 +536,7 @@ rolled back to its old volume, so no data is lost.
 
 | Step | Content                                                                                                                                       | Depends on | Done when                                                                                   |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
-| V6.1 | ryokan: `volume/snapshot/internal`, `status/internal`, rules of snapshot-volumes (no root-disk, read-only attachment, no resize, quota)        | V5.1       | unit-tests of all rules                                                                     |
+| V6.1 | ryokan: `volume/snapshot/internal`, `status/internal`, rules of snapshot-volumes (no root-disk, read-only attachment, quota; no resize is already done in V3.4) | V5.1       | unit-tests of all rules                                                                     |
 | V6.2 | sakura: snapshot-save of volume-VMs (`SnapshotKind::Volume`)                                                                                   | V5.4, V6.1 | E2E 8 (save part): snapshot is a new volume with `is_snapshot`, encrypted                     |
 | V6.3 | ryokan: `restore/internal` (copy in onsen, cloned secret, `restore_*`) and `restore/finish/internal` (switch in one transaction, then delete of the old object) | V2.3, V6.1 | unit-tests: switch keeps UUID and name, failure leaves the volume unchanged, second restore `409` |
 | V6.4 | sakura: restore of volume-VMs with switch and rollback, rollback after a restart of sakura                                                     | V6.2, V6.3 | E2E 8 (restore part), 9 and 10                                                                |
@@ -550,7 +550,7 @@ memory-stream. Hanami decides by `disk_type`, if a VM is migrated live.
 | Step | Content                                                                                                                                 | Depends on | Done when                                                              |
 | ---- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------- |
 | V7.1 | Cold migration of volume-VMs: only the seed-image is transferred, attach on the target after the detach on the source, no disk-space on the target | V5.5 | cold migration of a volume-VM in vagrant, file still there |
-| V7.2 | ryokan: `migration/internal`, `migration/finish/internal`, `force_detach/admin`                                                          | V5.1       | unit-tests: second host only during a migration                         |
+| V7.2 | ryokan: `migration/internal`, `migration/finish/internal`, `force_detach/admin`, remove the `#[allow(dead_code)]` of the migration-transitions in `volume_table.rs` | V5.1       | unit-tests: second host only during a migration                         |
 | V7.3 | sakura: TLS-channel for the migration-stream (unix-socket ↔ internal API ↔ unix-socket), one-time migration-token, standalone            | –          | test with a dummy-stream over the channel, rejected without valid token |
 | V7.4 | sakura: steps `prepare_live`, `send_live`, finish and rollback as tasks of the VM                                                        | V7.2, V7.3 | manual live migration over the internal endpoints in vagrant            |
 | V7.5 | hanami: job-variant `LiveMigration`, flag `live` in `migrate_virtual_machine_admin`, CLI / SDKs                                          | V4.3, V7.4 | E2E 4 and 5                                                             |
@@ -562,10 +562,11 @@ and the attach- and live-migration-flows for developers. Isekai can back up and 
 
 | Step | Content                                                                                                         | Depends on | Done when                                         |
 | ---- | --------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------- |
-| V8.1 | Dashboard: volume-tab, disk-selection in the VM-create-dialog, snapshot-volumes                                  | V5.7, V6.4 | manual test of the dialogs                         |
+| V8.1 | Dashboard: volume-tab, disk-selection in the VM-create-dialog, snapshot-volumes, usage of the volume-quota in the overview of the project (`overview.vue`) | V5.7, V6.4 | manual test of the dialogs                         |
 | V8.2 | Operator: `onsen.backend` in the `Ainari`-CRD (local with PVC and NFS-address), zarf                             | V2.4       | operator-tests with envtest                        |
-| V8.3 | Docs: architecture, user-docs for volumes, sequence-diagrams `volume_attach.md` and `vm_live_migration.md`       | V7.5       | docs build without warnings                        |
+| V8.3 | Docs: architecture, user-docs for volumes, sequence-diagrams `volume_attach.md` and `vm_live_migration.md`, regenerate the OpenAPI-files of `docs/user/rest_api/` (onsen, ryokan, miko) with `scripts/collect-api-specs.sh` | V7.5       | docs build without warnings, `make lint-docs` passes |
 | V8.4 | isekai: backup and restore of volume-VMs (restore with the switch-flow of V6.4)                                  | V6.4       | backup and restore of a project with a volume-VM   |
+| V8.5 | ryokan: setup for http-tests of the endpoints with mocked miko, omamori and onsen; http-tests of the volume-endpoints (resize: grow, shrink `400`, attached `409`; create: quota `409`, cleanup after a failed create in onsen; delete: attached `409`) | V3.4       | the http-tests run in the CI without a running stack |
 
 After V5 the requirements R2, R4–R9 and the local part of R1 are fulfilled, after V7 also R3. The
 second backend of R1 (Ceph) is the next iteration
@@ -635,4 +636,7 @@ second backend of R1 (Ceph) is the next iteration
   Because only cipher-text is stored, this is accepted for the test-backend; Kerberos (`sec=krb5p`)
   is not planned.
 - **Online resize** of an attached volume (`cryptsetup resize` + `vm.resize-disk`).
+- **Quota of another project**: like for images, the volume-quota is read from miko for the
+  project of the token. An admin, who creates or resizes a volume of another project, is checked
+  against the quota of the own project instead of the one of the volume.
 - **Ceph** as second backend: [onsen_ceph_backend_plan.md](onsen_ceph_backend_plan.md).

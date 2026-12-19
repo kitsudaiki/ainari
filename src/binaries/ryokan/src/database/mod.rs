@@ -16,6 +16,7 @@ pub mod backup_table;
 pub mod db_handle;
 pub mod host_table;
 pub mod image_table;
+pub mod volume_table;
 
 /// Opens the database of the service and applies all pending migrations of the
 /// `migrations`-directory, which create and update the database-tables.

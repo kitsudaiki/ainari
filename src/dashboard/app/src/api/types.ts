@@ -200,6 +200,10 @@ export interface QuotaSetReq {
     max_secret: number;
     max_network: number;
     max_floating_ip: number;
+    /** maximum number of volumes, including the snapshot-volumes */
+    max_volume: number;
+    /** maximum size of all volumes together in GiB */
+    max_volume_size: number;
 }
 
 /** Mirror of `quota_structs::QuotaBasicResp`. */

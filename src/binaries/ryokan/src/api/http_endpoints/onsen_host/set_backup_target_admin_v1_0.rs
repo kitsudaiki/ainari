@@ -33,8 +33,8 @@ use ainari_api_structs::user_context::UserContext;
     description = r###"Set, if an onsen-host is a backup-target.
 
 A backup-target only stores backups and is never used for normal images or snapshots. A host can
-only be marked as backup-target, while no images or snapshots are stored on it, and the mark can
-only be removed, while no backups are stored on it anymore. This can only be done by an admin."###,
+only be marked as backup-target, while no images, snapshots or volumes are stored on it, and the
+mark can only be removed, while no backups are stored on it anymore. This can only be done by an admin."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -70,8 +70,8 @@ pub async fn set_backup_target_admin(
         .map_err(|e| map_db_uuid_get_delete_error("onsen-host", &host_uuid, e, Some(&context)))?;
     if !changed && body.is_backup_target {
         return Err(ErrorResponse::Conflict(format!(
-            "Onsen-host with UUID '{}' can not be marked as backup-target, because images or \
-             snapshots are stored on it.",
+            "Onsen-host with UUID '{}' can not be marked as backup-target, because images, \
+             snapshots or volumes are stored on it.",
             *host_uuid
         )));
     }

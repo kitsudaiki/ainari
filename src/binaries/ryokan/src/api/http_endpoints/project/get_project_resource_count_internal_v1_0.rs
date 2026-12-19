@@ -19,6 +19,7 @@ use actix_web::web::Path;
 use apistos::api_operation;
 
 use crate::database::image_table;
+use crate::database::volume_table;
 
 use ainari_api::common_functions::*;
 use ainari_api::errors::ErrorResponse;
@@ -28,7 +29,7 @@ use ainari_api_structs::user_context::UserContext;
 #[api_operation(
     tag = "project",
     summary = "Count resources of project (internal)",
-    description = r###"Count the images of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin."###,
+    description = r###"Count the images and volumes of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin."###,
     error_code = 401,
     error_code = 500
 )]
@@ -48,6 +49,15 @@ pub async fn get_project_resource_count_internal(
         ErrorResponse::InternalError("Internal Error".to_string())
     })?;
     resource_counts.insert("image".to_string(), number);
+
+    let number = volume_table::count_volumes_of_project(&project_id).map_err(|e| {
+        ainari_api::report_internal_error!(
+            Some(&context),
+            "Failed to count the volumes of project '{project_id}' in database: {e}"
+        );
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })?;
+    resource_counts.insert("volume".to_string(), number);
 
     Ok(Json(ProjectResourceCountInternalResp { resource_counts }))
 }
