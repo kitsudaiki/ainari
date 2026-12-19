@@ -15,9 +15,15 @@
 mod command_rules;
 mod regex_rules;
 
+use std::os::unix::fs::PermissionsExt;
+use std::process::Stdio;
+
 use log::LevelFilter;
 
+use tokio::io::AsyncWriteExt;
+use tokio::net::UnixListener;
 use tokio::process::Command;
+use tokio_stream::wrappers::UnixListenerStream;
 use tonic::{Request, Response, Status, transport::Server};
 
 #[allow(clippy::result_large_err)]
@@ -82,7 +88,7 @@ impl NekoRootWrapper for Checker {
         );
 
         // Execute via Tokio async Command (bypasses shell expansion)
-        match Command::new(&req.command).args(&req.args).output().await {
+        match run_command(&req.command, &req.args, &req.stdin).await {
             Ok(output) => {
                 let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
                 let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -107,11 +113,79 @@ impl NekoRootWrapper for Checker {
     }
 }
 
+/// Runs a command and writes the given data into its standard-input.
+///
+/// cryptsetup waits for udev to create the device-nodes of a new mapping, but there is no udev
+/// within a container, so it creates the nodes itself.
+///
+/// # Arguments
+///
+/// * `cmd` - Command to execute
+/// * `args` - Arguments of the command
+/// * `stdin` - Data for the standard-input of the command, which can be empty
+///
+/// # Returns
+///
+/// The output of the finished command, or the error, if it could not be executed.
+async fn run_command(
+    cmd: &str,
+    args: &[String],
+    stdin: &[u8],
+) -> std::io::Result<std::process::Output> {
+    let mut command = Command::new(cmd);
+    command
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if cmd == "cryptsetup" {
+        command.env("DM_DISABLE_UDEV", "1");
+    }
+
+    let mut child = command.spawn()?;
+    if let Some(mut child_stdin) = child.stdin.take() {
+        child_stdin.write_all(stdin).await?;
+        // closing the pipe ends the input, like `--key-file=-` of cryptsetup expects it
+        drop(child_stdin);
+    }
+    child.wait_with_output().await
+}
+
+/// Default path of the unix-socket of the neko
+const DEFAULT_SOCKET_PATH: &str = "/run/ainari/neko/neko.sock";
+
+/// Creates the unix-socket of the neko, which only the owner and its group can use.
+///
+/// The path is read from `NEKO_SOCKET_PATH`. With `NEKO_SOCKET_GID` the socket is given to this
+/// group, like the one of the user of sakura, so this service can use it, but no other one.
+///
+/// # Returns
+///
+/// The listener on the socket, or the error, if it could not be created.
+fn bind_socket() -> Result<UnixListener, Box<dyn std::error::Error>> {
+    let socket_path =
+        std::env::var("NEKO_SOCKET_PATH").unwrap_or_else(|_| DEFAULT_SOCKET_PATH.to_string());
+    if let Some(parent) = std::path::Path::new(&socket_path).parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    // a socket of an earlier run would block the new one
+    let _ = std::fs::remove_file(&socket_path);
+
+    let listener = UnixListener::bind(&socket_path)?;
+    std::fs::set_permissions(&socket_path, std::fs::Permissions::from_mode(0o660))?;
+    if let Ok(gid) = std::env::var("NEKO_SOCKET_GID") {
+        std::os::unix::fs::chown(&socket_path, None, Some(gid.parse()?))?;
+    }
+
+    log::info!("Root wrapper daemon active on {socket_path}");
+    Ok(listener)
+}
+
 /// Entrypoint of the neko.
 ///
 /// Small daemon, which runs with root-privileges and executes a fixed set of commands on behalf of
-/// the other services, so those do not have to run privileged themselves. It only listens on the
-/// loopback-interface, so it is not reachable from outside of the host.
+/// the other services, so those do not have to run privileged themselves. It only listens on a
+/// unix-socket, so only the processes, which are allowed to open the socket-file, can use it.
 ///
 /// # Returns
 ///
@@ -121,14 +195,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
     log::set_max_level(LevelFilter::Info);
 
-    let addr = "127.0.0.1:54515".parse()?;
+    let listener = bind_socket()?;
     let daemon = Checker;
-
-    log::info!("Root wrapper daemon active on {}", addr);
 
     Server::builder()
         .add_service(NekoRootWrapperServer::new(daemon))
-        .serve(addr)
+        .serve_with_incoming(UnixListenerStream::new(listener))
         .await?;
 
     Ok(())

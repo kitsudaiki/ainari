@@ -59,6 +59,9 @@ pub struct Config {
     /// Resources of the host, which are not available for virtual machines.
     #[serde(default)]
     pub host: Host,
+    /// Configuration of the volumes, which are attached as disks of the virtual machines.
+    #[serde(default)]
+    pub volumes: Volumes,
     /// Configuration for database-related parameters.
     pub database: ainari_config::Database,
     /// Configuration for Miko endpoint parameters.
@@ -96,6 +99,38 @@ pub struct Host {
     /// Disk-space in GiB, which is reserved for the host
     #[serde(default)]
     pub reserved_disk: u64,
+}
+
+/// Configuration of the volumes, which are stored by the onsen-hosts and attached as disks of the
+/// virtual machines. The privileged steps of the attachment are executed by the neko.
+#[derive(Debug, Deserialize)]
+pub struct Volumes {
+    /// Directory, below which the NFS-exports of the onsen-hosts are mounted. It has to be the
+    /// same as `NEKO_VOLUME_PATH` of the neko.
+    #[serde(default = "default_volume_mount_path")]
+    pub mount_path: String,
+    /// Path of the unix-socket of the neko, which executes the privileged commands
+    #[serde(default = "default_neko_socket_path")]
+    pub neko_socket_path: String,
+}
+
+impl Default for Volumes {
+    fn default() -> Self {
+        Self {
+            mount_path: default_volume_mount_path(),
+            neko_socket_path: default_neko_socket_path(),
+        }
+    }
+}
+
+/// Default directory, below which the NFS-exports are mounted
+fn default_volume_mount_path() -> String {
+    "/var/lib/ainari/sakura/volumes".to_owned()
+}
+
+/// Default path of the unix-socket of the neko
+fn default_neko_socket_path() -> String {
+    "/run/ainari/neko/neko.sock".to_owned()
 }
 
 /// Configuration of the hypervisor, which runs the virtual machines.

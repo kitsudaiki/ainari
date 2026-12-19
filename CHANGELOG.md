@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       with `400`. Existing vm-types got 5 GiB. `ainarictl vm create` has no `-d` anymore,
       `ReserveVirtualMachine` (Go) and `reserve_virtual_machine` (Python) have no disk-size, and
       `CreateVmType` / `create_vm_type` need it.
+    - neko listens on the unix-socket `NEKO_SOCKET_PATH` instead of `127.0.0.1:54515`, and
+      `ReserveVirtualMachine` / `CreateVirtualMachine` of the Go-SDK have a new parameter for the
+      disk-type and the volume
 
 ### Added
 
@@ -44,8 +47,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `disk_size` of the vm-types (`ainarictl vm_type create|update -d`) and `disk_type` (`LOCAL`
       or `VOLUME`) of the virtual machines in hanami and sakura. A virtual machine with
       `disk_type` `VOLUME` only allocates cores and memory on its host, so it is also placed on a
-      host with a full disk. Its creation on the sakura-host follows with the attachment of
-      volumes.
+      host with a full disk.
+    - virtual machines with a volume as root-disk: sakura attaches the volume in ryokan, mounts the
+      NFS-export of its onsen-host, maps its file to a loop-device and opens it with LUKS. A new
+      volume is formatted and gets the image, a used volume boots the virtual machine with its
+      content. Deleting the virtual machine detaches its volume, which stays.
+    - internal endpoints of ryokan to get, attach, confirm and detach a volume
+    - neko executes the privileged steps of the volumes for sakura with the new rules for mount,
+      losetup, cryptsetup and chown of its allow-list. The key of LUKS is only given over stdin.
+    - `ainarictl vm create --volume_size <GiB>` / `--volume <uuid>`, `CreateFullVirtualMachine`
+      (Go) and `create_full_virtual_machine` (Python), which remove an own volume again, if the
+      virtual machine can't be created
+    - section `[volumes]` in the config of sakura, the containers `neko`, `neko-2` and `nfs` in the
+      docker-compose setup and the e2e-tests of the virtual machines with a volume
 
 ### Changed
 

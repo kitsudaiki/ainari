@@ -14,3 +14,4 @@
 
 pub mod processing;
 pub mod virtual_machine;
+pub mod volume;

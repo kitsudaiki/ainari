@@ -21,6 +21,7 @@ use ainari_common::error::AinariError;
 use super::shutdown_gracefully;
 use super::start_ch_virtual_machine::start_vm;
 use super::{connect_to_vmm, mark_error_on_failure};
+use crate::core::processing::task_session::TaskSession;
 
 /// Reboots a running cloud-hypervisor virtual_machine
 ///
@@ -67,7 +68,8 @@ async fn reboot_vm(uuid: &Uuid, context: &UserContext) -> Result<(), AinariError
     // to the disk, so it is shut down gracefully and started again instead.
     log::info!("Reboot VM {uuid}");
     shutdown_gracefully(uuid, &client, state).await?;
-    start_vm(uuid, context).await?;
+    // the volume of a running virtual_machine stays open, so no job-session is needed
+    start_vm(uuid, context, &TaskSession::default()).await?;
     log::info!("VM {uuid} rebooted");
 
     Ok(())

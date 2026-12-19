@@ -37,6 +37,7 @@ table! {
         memory_size -> BigInt,
         disk_size -> BigInt,
         disk_type -> Varchar,
+        volume_uuid -> Nullable<Varchar>,
         image_uuid -> Varchar,
         public_key_uuid -> Varchar,
         network_uuid -> Varchar,
@@ -69,6 +70,11 @@ pub struct VirtualMachineEntry {
     pub disk_size: i64,
     /// Kind of the root-disk of the virtual_machine (see `DiskType`)
     pub disk_type: String,
+    /// Volume, which is the root-disk, if `disk_type` is `VOLUME`
+    #[diesel(serialize_as = DbOptUuid, deserialize_as = DbOptUuid)]
+    pub volume_uuid: Option<Uuid>,
+    /// Image, which was installed as root-disk. It is the nil-UUID, if the virtual_machine boots
+    /// from a volume, which was already used before.
     #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
     pub image_uuid: Uuid,
     #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
@@ -203,6 +209,7 @@ pub fn add_new_virtual_machine(
         memory_size: new_virtual_machine.memory_size,
         disk_size: new_virtual_machine.disk_size,
         disk_type: new_virtual_machine.disk_type.to_string(),
+        volume_uuid: None,
         image_uuid: new_virtual_machine.image_uuid,
         public_key_uuid: new_virtual_machine.public_key_uuid,
         network_uuid: new_virtual_machine.network_uuid,
@@ -321,16 +328,18 @@ pub fn list_virtual_machines(context: &UserContext) -> QueryResult<Vec<VirtualMa
         .load(&mut *conn)
 }
 
-/// Sets the image and the public-key of a reserved virtual_machine
+/// Sets the image, the public-key and the volume of a reserved virtual_machine
 ///
-/// A virtual_machine is reserved without an image and without a public-key. Both are chosen, when
-/// the virtual_machine is really created, and are stored here, so the task, which creates it, can
-/// read them from the database.
+/// A virtual_machine is reserved without an image, a public-key and a volume. They are chosen,
+/// when the virtual_machine is really created, and are stored here, so the task, which creates it,
+/// can read them from the database.
 ///
 /// # Arguments
 /// * `virtual_machine_uuid` - Unique identifier of the virtual_machine to update
-/// * `new_image_uuid` - Unique identifier of the image of the virtual_machine
+/// * `new_image_uuid` - Unique identifier of the image of the virtual_machine, the nil-UUID for a
+///   volume, which was already used before
 /// * `new_public_key_uuid` - Unique identifier of the public-key of the virtual_machine
+/// * `new_volume_uuid` - Volume, which is the root-disk, or None for a local root-disk
 /// * `context` - User context containing authentication information
 ///
 /// # Returns
@@ -340,6 +349,7 @@ pub fn set_virtual_machine_image(
     virtual_machine_uuid: &Uuid,
     new_image_uuid: &Uuid,
     new_public_key_uuid: &Uuid,
+    new_volume_uuid: Option<&Uuid>,
     context: &UserContext,
 ) -> Result<(), enums::DbError> {
     // observers without admin-privileges are only allowed to read
@@ -357,6 +367,7 @@ pub fn set_virtual_machine_image(
         .set((
             image_uuid.eq(new_image_uuid.to_string()),
             public_key_uuid.eq(new_public_key_uuid.to_string()),
+            volume_uuid.eq(new_volume_uuid.map(Uuid::to_string)),
             updated_at.eq(Utc::now().to_rfc3339()),
             updated_by.eq(context.user_id.clone()),
         ))
@@ -584,6 +595,7 @@ mod tests {
             memory_size: 4096,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -695,6 +707,7 @@ mod tests {
             memory_size: 4096,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -719,6 +732,7 @@ mod tests {
             memory_size: 4096,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -771,6 +785,7 @@ mod tests {
             memory_size: 4096,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -862,6 +877,7 @@ mod tests {
             memory_size: 4096,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -970,6 +986,7 @@ mod tests {
             memory_size: 1024,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -994,6 +1011,7 @@ mod tests {
             memory_size: 1024,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),
@@ -1018,6 +1036,7 @@ mod tests {
             memory_size: 1024,
             disk_size: 10,
             disk_type: "LOCAL".to_string(),
+            volume_uuid: None,
             image_uuid: Uuid::new_v4(),
             public_key_uuid: Uuid::new_v4(),
             network_uuid: Uuid::new_v4(),

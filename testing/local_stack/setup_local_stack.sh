@@ -74,8 +74,25 @@ remove_nat_rules() {
 echo "Cleaning up a previous setup ..."
 ip link delete veth-host > /dev/null 2>&1 || true
 
+# The LUKS-mappings, loop-devices and NFS-mounts of the volumes are objects of the kernel of the
+# host, which neko created, so they survive the containers and are removed here.
+cleanup_volumes() {
+    for mapping in /dev/mapper/ainari-vol-*; do
+        [ -e "$mapping" ] && dmsetup remove "$(basename "$mapping")" > /dev/null 2>&1
+    done
+    for mount_dir in "$PROJECT_DIR"/temporary_files/local/sakura*_volumes/*; do
+        [ -d "$mount_dir" ] || continue
+        losetup --list --noheadings --output NAME,BACK-FILE | while read -r device file; do
+            case "$file" in "$mount_dir"/*) losetup --detach "$device" ;; esac
+        done
+        umount --lazy "$mount_dir" > /dev/null 2>&1 || true
+    done
+    return 0
+}
+
 if [ "$1" == "--down" ]; then
-    docker compose down --remove-orphans
+    docker compose down --remove-orphans --volumes
+    cleanup_volumes
     if [ -n "$DEFAULT_IF" ]; then
         remove_nat_rules "$DEFAULT_IF"
     fi
@@ -83,7 +100,13 @@ if [ "$1" == "--down" ]; then
     exit 0
 fi
 
-docker compose down --remove-orphans > /dev/null 2>&1 || true
+docker compose down --remove-orphans --volumes > /dev/null 2>&1 || true
+cleanup_volumes
+
+# the container 'nfs' exports the volumes of onsen with the NFS-server of the kernel
+if ! modprobe nfsd; then
+    echo "The kernel-module 'nfsd' could not be loaded, so the volumes are not available."
+fi
 
 # /dev/kvm belongs to a group, whose id differs between hosts. Sakura runs as a normal user, so
 # it needs that group to open the virtual machines.

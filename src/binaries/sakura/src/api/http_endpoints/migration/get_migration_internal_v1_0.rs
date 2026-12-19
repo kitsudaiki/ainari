@@ -56,6 +56,7 @@ pub async fn get_migration_internal(
         memory_size: virtual_machine_data.memory_size,
         disk_size: virtual_machine_data.disk_size,
         disk_type,
+        volume_uuid: virtual_machine_data.volume_uuid,
         image_uuid: virtual_machine_data.image_uuid,
         public_key_uuid: virtual_machine_data.public_key_uuid,
         network_uuid: virtual_machine_data.network_uuid,

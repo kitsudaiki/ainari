@@ -1,0 +1,31 @@
+# Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
+#
+# Licensed under the Apache License, Version 2.0 (the "License")
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# NFS-server of the local docker-compose-setup, which exports the volumes of onsen to the
+# sakura-hosts. In a real deployment, the onsen-host itself exports the directory, which is set up
+# by the deployer. The kernel-NFS-server needs a privileged container and the module 'nfsd' on the
+# host. Only for testing.
+FROM debian:13.7-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends nfs-kernel-server && \
+    apt-get clean autoclean && \
+    apt-get autoremove --yes
+
+COPY dockerfiles/files/start_nfs.sh /usr/local/bin/start_nfs.sh
+RUN chmod +x /usr/local/bin/start_nfs.sh
+
+CMD ["/usr/local/bin/start_nfs.sh"]

@@ -377,8 +377,9 @@ pub async fn create_virtual_machine_task(
 
     let body = VirtualMachineCreateTaskReq {
         vm_uuid: *virtual_machine_uuid,
-        image_uuid: *image_uuid,
+        image_uuid: Some(*image_uuid),
         public_key_uuid: *public_key_uuid,
+        volume_uuid: None,
     };
 
     let response = client

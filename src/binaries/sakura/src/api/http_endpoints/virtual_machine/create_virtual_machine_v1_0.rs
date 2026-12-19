@@ -31,8 +31,10 @@ use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
 use ainari_api_structs::virtual_machine_structs::DiskType;
+use ainari_api_structs::volume_structs::{VolumeInternalResp, VolumeStatus};
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::get_image;
+use ainari_clients::volume_attachment::get_volume_internal;
 
 #[api_operation(
     tag = "task",
@@ -41,7 +43,15 @@ use ainari_clients::image::get_image;
 
 The image and the public-key of the request are stored on the reserved
 virtual_machine, before the task is queued. The image must have the status `READY`, so an image,
-which is still uploaded or encrypted, is rejected."###,
+which is still uploaded or encrypted, is rejected.
+
+The request has to match the disk-type of the reservation (`400` otherwise):
+
+- `LOCAL`: `image_uuid` is required, `volume_uuid` must be empty.
+- `VOLUME`: `volume_uuid` is required. The volume must be `AVAILABLE`, no snapshot (`409`) and of
+  the project of the user (`404`). A new volume, which was never used, requires `image_uuid`,
+  which is written into it. A volume, which was already used, requires an empty `image_uuid`,
+  because the virtual_machine boots from its content."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -57,7 +67,6 @@ pub async fn create_virtual_machine(
     body.validate()
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
 
-    // the attachment of volumes follows with the volume-support of sakura
     let reserved = virtual_machine_table::get_virtual_machine(&virtual_machine_uuid, &context)
         .map_err(|e| {
             map_db_uuid_get_delete_error(
@@ -67,11 +76,7 @@ pub async fn create_virtual_machine(
                 Some(&context),
             )
         })?;
-    if super::disk_type_of(&reserved, &context)? == DiskType::Volume {
-        return Err(ErrorResponse::Conflict(
-            "Virtual_machines with a volume as root-disk are not supported yet.".to_string(),
-        ));
-    }
+    let disk_type = super::disk_type_of(&reserved, &context)?;
 
     let task_uuid = Uuid::new_v4();
     let task_type = TaskType::VirtualMachineCreate;
@@ -80,25 +85,45 @@ pub async fn create_virtual_machine(
         .await
         .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
 
+    // the volume is only checked here, it is attached by the task
+    let volume = match (disk_type, &body.volume_uuid) {
+        (DiskType::Volume, Some(volume_uuid)) => Some(
+            get_volume_internal(
+                &endpoints.ryokan,
+                &context.token,
+                &config::INTERNAL_API_KEY,
+                volume_uuid,
+                config::CONFIG.skip_tls_verification,
+            )
+            .await
+            .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?,
+        ),
+        _ => None,
+    };
+    check_root_disk(disk_type, &body, volume.as_ref())?;
+
     // check if the image exist and is ready, so an image, which is still uploaded or encrypted,
     // is rejected before the task is queued
-    let image_resp = get_image(
-        &endpoints.ryokan,
-        &context.token,
-        &config::INTERNAL_API_KEY,
-        &body.image_uuid,
-        config::CONFIG.skip_tls_verification,
-    )
-    .await
-    .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
-    super::reject_image_not_ready(&image_resp)?;
+    if let Some(image_uuid) = &body.image_uuid {
+        let image_resp = get_image(
+            &endpoints.ryokan,
+            &context.token,
+            &config::INTERNAL_API_KEY,
+            image_uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await
+        .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
+        super::reject_image_not_ready(&image_resp)?;
+    }
 
-    // the virtual_machine was reserved without an image and without a public-key, so both are
+    // the virtual_machine was reserved without an image, a public-key and a volume, so they are
     // stored now, before the task, which creates the virtual_machine, reads them again
     virtual_machine_table::set_virtual_machine_image(
         &virtual_machine_uuid,
-        &body.image_uuid,
+        &body.image_uuid.unwrap_or_else(Uuid::nil),
         &body.public_key_uuid,
+        volume.as_ref().map(|volume| &volume.uuid),
         &context,
     )
     .map_err(|e| {
@@ -170,4 +195,159 @@ pub async fn create_virtual_machine(
     };
 
     Ok(CreatedJson(resp))
+}
+
+/// Checks the root-disk of the request against the disk-type of the reservation.
+///
+/// # Arguments
+/// * `disk_type` - Disk-type of the reserved virtual_machine
+/// * `body` - The request
+/// * `volume` - The volume of the request, which was read from ryokan
+///
+/// # Returns
+/// * `Ok(())` - The request matches the reservation
+/// * `Err(ErrorResponse::BadRequest)` - Image or volume don't match the disk-type
+/// * `Err(ErrorResponse::Conflict)` - The volume can't be used as root-disk
+fn check_root_disk(
+    disk_type: DiskType,
+    body: &VirtualMachineCreateTaskReq,
+    volume: Option<&VolumeInternalResp>,
+) -> Result<(), ErrorResponse> {
+    let bad_request = |msg: &str| Err(ErrorResponse::BadRequest(format!("Invalid input: {msg}")));
+    match disk_type {
+        DiskType::Local => {
+            if body.volume_uuid.is_some() {
+                return bad_request("a virtual_machine with a local disk can't have a volume");
+            }
+            if body.image_uuid.is_none() {
+                return bad_request("a virtual_machine with a local disk requires an image");
+            }
+            Ok(())
+        }
+        DiskType::Volume => {
+            let Some(volume) = volume else {
+                return bad_request(
+                    "a virtual_machine with the disk-type VOLUME requires a volume",
+                );
+            };
+            if volume.is_snapshot {
+                return Err(ErrorResponse::Conflict(format!(
+                    "Volume '{}' is a snapshot, which can't be the disk of a virtual_machine.",
+                    volume.uuid
+                )));
+            }
+            if volume.volume_status != VolumeStatus::Available {
+                return Err(ErrorResponse::Conflict(format!(
+                    "Volume '{}' is {} and not AVAILABLE.",
+                    volume.uuid, volume.volume_status
+                )));
+            }
+            match (volume.is_initialized, body.image_uuid.is_some()) {
+                (false, false) => bad_request("a new volume requires an image, which is installed"),
+                (true, true) => bad_request(
+                    "the volume was already used, so the virtual_machine boots from its content \
+                     and no image can be given",
+                ),
+                _ => Ok(()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ainari_api_structs::storage_structs::StorageBackendType;
+
+    fn request(image: bool, volume: bool) -> VirtualMachineCreateTaskReq {
+        VirtualMachineCreateTaskReq {
+            vm_uuid: Uuid::new_v4(),
+            image_uuid: image.then(Uuid::new_v4),
+            public_key_uuid: Uuid::new_v4(),
+            volume_uuid: volume.then(Uuid::new_v4),
+        }
+    }
+
+    fn volume(status: VolumeStatus, is_initialized: bool) -> VolumeInternalResp {
+        VolumeInternalResp {
+            uuid: Uuid::new_v4(),
+            backend_id: Uuid::new_v4(),
+            name: "volume".to_string(),
+            host_uuid: Uuid::new_v4(),
+            backend_type: StorageBackendType::Local,
+            size: 10,
+            volume_status: status,
+            is_initialized,
+            is_snapshot: false,
+            secret_uuid: Uuid::new_v4(),
+            attached_vm_uuid: None,
+            attached_host_uuid: None,
+            project_id: "project".to_string(),
+        }
+    }
+
+    fn is_bad_request(result: Result<(), ErrorResponse>) -> bool {
+        matches!(result, Err(ErrorResponse::BadRequest(_)))
+    }
+
+    fn is_conflict(result: Result<(), ErrorResponse>) -> bool {
+        matches!(result, Err(ErrorResponse::Conflict(_)))
+    }
+
+    #[test]
+    fn test_local_root_disk() {
+        assert!(check_root_disk(DiskType::Local, &request(true, false), None).is_ok());
+        assert!(is_bad_request(check_root_disk(
+            DiskType::Local,
+            &request(false, false),
+            None
+        )));
+        assert!(is_bad_request(check_root_disk(
+            DiskType::Local,
+            &request(true, true),
+            None
+        )));
+    }
+
+    #[test]
+    fn test_volume_root_disk() {
+        let new = volume(VolumeStatus::Available, false);
+        let used = volume(VolumeStatus::Available, true);
+
+        // a new volume gets an image, a used one boots from its content
+        assert!(check_root_disk(DiskType::Volume, &request(true, true), Some(&new)).is_ok());
+        assert!(check_root_disk(DiskType::Volume, &request(false, true), Some(&used)).is_ok());
+        assert!(is_bad_request(check_root_disk(
+            DiskType::Volume,
+            &request(false, true),
+            Some(&new)
+        )));
+        assert!(is_bad_request(check_root_disk(
+            DiskType::Volume,
+            &request(true, true),
+            Some(&used)
+        )));
+
+        // a volume is required
+        assert!(is_bad_request(check_root_disk(
+            DiskType::Volume,
+            &request(true, false),
+            None
+        )));
+
+        // a volume in use and a snapshot can't be the root-disk
+        let in_use = volume(VolumeStatus::InUse, true);
+        assert!(is_conflict(check_root_disk(
+            DiskType::Volume,
+            &request(false, true),
+            Some(&in_use)
+        )));
+        let mut snapshot = volume(VolumeStatus::Available, true);
+        snapshot.is_snapshot = true;
+        assert!(is_conflict(check_root_disk(
+            DiskType::Volume,
+            &request(false, true),
+            Some(&snapshot)
+        )));
+    }
 }

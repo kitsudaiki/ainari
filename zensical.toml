@@ -51,6 +51,7 @@ nav = [
     ] },
     { "Configuration" = [
       "deployer/config/sakura_config.md",
+      "deployer/config/neko_config.md",
       "deployer/config/hanami_config.md",
       "deployer/config/miko_config.md",
       "deployer/config/ryokan_config.md",

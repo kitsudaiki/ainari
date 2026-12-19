@@ -134,6 +134,7 @@ fn imported_entry(
         memory_size: description.memory_size,
         disk_size: description.disk_size,
         disk_type: description.disk_type.to_string(),
+        volume_uuid: description.volume_uuid,
         image_uuid: description.image_uuid,
         public_key_uuid: description.public_key_uuid,
         network_uuid: description.network_uuid,

@@ -38,6 +38,7 @@ for production is the second iteration and is planned in
 | Backend-abstraction       | Onsen gets two traits: `FileBackend` (the existing file-API for images, snapshots, backups) and `VolumeBackend` (create, delete, resize, info, connection-info of a volume). The config selects exactly one backend per onsen-instance with `[storage] backend = "local"`. A new backend only implements the traits, adds a config-section and a variant of `VolumeConnection`, the REST-API of onsen stays the same. The traits must not contain anything NFS-specific, so the Ceph-backend of the second iteration fits in without changes.        |
 | Volumes of the local backend | Sparse files `<storage.location>/volumes/<backend_id>.img` on the local disk of the onsen-host, which are exported read-write over **NFS** by the onsen-host and mounted by the sakura-hosts. The export itself (`/etc/exports`) is configured by the deployer, not by onsen, so onsen doesn't need root-permissions. Primarily for testing: the onsen-host is a single point of failure and the performance is limited, which is accepted for this iteration.                                                                                                       |
 | One onsen, one backend    | A ryokan-host-entry gets the backend-type and the capability `supports_volumes`, which the onsen sends on registration. Volumes are only placed on hosts with this capability, which are no backup-targets.                                                                                                                                                                                       |
+| Privileged steps          | Sakura stays unprivileged. The NFS-mount, the loop-device, LUKS and the `chown` of the mapping for the hypervisor are executed by the root-wrapper **neko** (`src/binaries/neko`) as sidecar of sakura, which only runs the commands of its allow-list. Neko is only reachable over a unix-socket of the group of sakura, and the key is only given over stdin. |
 | Encryption                | LUKS2 on the sakura-host, never in onsen. Ryokan generates a secret per volume in omamori (like for images). Sakura gets it with the token of the user at the attachment, gives it to `cryptsetup` over stdin (`--key-file=-`), never writes it to a disk and never sends it to onsen. Onsen and the storage only see the cipher-text.                                                                 |
 | LUKS-format               | The volume is formatted by the **first sakura-host**, which attaches it, not by onsen, because onsen must never know the key. Ryokan tracks `is_initialized`; sakura only formats, when ryokan says `false` **and** `cryptsetup isLuks` fails, so an existing volume is never formatted again by mistake.                                                                                             |
 | PBKDF                     | The passphrase is a random 256-bit key, so `--pbkdf pbkdf2 --pbkdf-force-iterations 1000` is enough and avoids the ~1 GiB memory and the seconds of argon2id on every attachment (important during a live migration).                                                                                                                                                                              |
@@ -87,8 +88,8 @@ onsen.
 - `disk_size` stays: for `LOCAL` it is the value of the vm-type, which hanami sends on reservation,
   for `VOLUME` it is `0` (the size belongs to the volume in ryokan), so it always matches the
   disk-space, which hanami allocated on the host.
-- `image_uuid` becomes optional for a VM, which boots from an existing volume (R9). The column is
-  already nullable, only `VirtualMachineEntry` and the responses have to be changed.
+- `image_uuid` is the nil-UUID for a VM, which boots from an existing volume (R9), like for a
+  reserved VM, so the entry and the responses keep their type.
 - `root_disk_path` is `/dev/mapper/ainari-vol-<backend_id>` for volumes.
 
 ### 3.3 hanami – tables `vm_types` and meta-virtual-machines
@@ -360,9 +361,11 @@ volume is never left in `IN_USE` without a VM.
   the file; `qemu-img` handles both. Restore writes into the volume, which must be big enough. It
   should use the same switch-flow as the snapshot-restore later (write into a new object, switch
   on success), which is part of the isekai-support in step V8.4.
-- `restart_after_host_restart.rs`: open the volumes of all VMs again (NFS-mount, map, LUKS-open with
-  the secret of omamori), before the VMs are started. This needs a token, so it uses the same
-  mechanism as today for the image-download after a restart.
+- `restart_after_host_restart.rs`: the LUKS-mappings, loop-devices and mounts are objects of the
+  kernel, so they survive a restart of sakura or neko and are used again. After a reboot of the
+  host they are gone and can only be opened with the key, which needs the token of a user, but
+  sakura has no own identity. So such a VM is marked `STOPPED` and the start-task of its user
+  opens the volume again (section 11).
 - Cold migration (`migration/transfer.rs`): for `VOLUME` only the seed-image is transferred, the
   target attaches the volume, after the source detached it.
 - Host-resources: only VMs with a local root-disk use disk-space of the host. The reported
@@ -426,16 +429,19 @@ hosts of the migration.
 
 ## 8. Deployment and other parts of the repo
 
-- `dockerfiles/{debian_based,nix_based}`: sakura needs `cryptsetup` and `nfs-common`; the
-  NFS-server (`nfs-kernel-server`) runs on the onsen-host and is set up by the deployer, not in
-  the onsen-image (only the test-setup brings its own). Sakura needs the
-  device-mapper and loop-devices in its container (`/dev/mapper`, `/dev/loop-control`, already
-  privileged because of cloud-hypervisor).
+- `dockerfiles/{debian_based,nix_based}`: new image of neko with `cryptsetup`, `nfs-common` and
+  `losetup`, which runs as root with `CAP_SYS_ADMIN`. Its mounts below `volumes.mount_path` reach
+  sakura by mount-propagation (`rshared` / `rslave`), the devices of the mappings over
+  `/dev/mapper`, so sakura itself stays unprivileged. The NFS-server (`nfs-kernel-server`) runs on
+  the onsen-host and is set up by the deployer, not in the onsen-image (only the test-setup brings
+  its own). The export needs `no_root_squash`, because neko opens the files as root.
 - `example_configs/ainari/onsen.toml`, `sakura.toml` (new section `[volumes]` with
   `mount_path`), config-docs in `docs/deployer/config/`.
-- `docker-compose.yml`: onsen with local backend and NFS-export. A kernel-NFS-server in a
-  container needs privileges, so the live-migration-tests run in the vagrant-setup
-  (`docs/developer/local_testing/vagrant_setup.md`) with two sakura-hosts.
+- `docker-compose.yml`: the privileged container `nfs` (local Dockerfile with
+  `nfs-kernel-server`, needs the module `nfsd` on the host) exports the volumes of onsen, and every
+  sakura-host gets a neko-container in its network-namespace. The live-migration-tests also run
+  in the vagrant-setup (`docs/developer/local_testing/vagrant_setup.md`), which uses the operator,
+  so its neko-sidecar and NFS-server follow with V8.2.
 - `deploy/operator`: `Ainari`-CRD gets `onsen.backend` (only `local` with its PVC and the
   NFS-address in this iteration), so the field doesn't have to be changed for Ceph later.
 - Clients (CLI, SDKs, dashboard) orchestrate the creation of a VM with a volume:
@@ -522,7 +528,7 @@ existing one, which is detached again, when the VM is deleted. The clients orche
 | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | -------------------------------------------------------------------------------- |
 | V5.1 | ryokan: `GET volume/{uuid}/internal`, `attach` / `attached` / `detach` (project-check, exclusive attachment), remove the `#[allow(dead_code)]` of the attach-transitions in `volume_table.rs` | V3.3             | unit-tests: no double attach, wrong project rejected                              |
 | V5.2 | sakura: module `core/volume` with the trait `VolumeConnector`, NFS-connector, LUKS open / close / format (not used yet)                                         | V2.1             | unit-tests of the commands; root-integration-test (`#[ignore]`): cipher-text only in the file |
-| V5.3 | Test-environment: `cryptsetup` / `nfs-common` in the sakura-images, NFS-export in docker-compose and vagrant (the NFS-values in `testing/local_stack/configs/onsen.toml` are already set since V3.5), sakura-config `[volumes]` | V2.2             | a sakura-container can mount the export of the test-onsen; the suite `volumes` of `testing/ainari_test` passes |
+| V5.3 | Test-environment: neko-image (debian) with `cryptsetup` / `nfs-common`, neko-containers and NFS-container in docker-compose (the vagrant-setup follows with the operator in V8.2), sakura-config `[volumes]` | V2.2             | a sakura-container can mount the export of the test-onsen; the suite `volumes` of `testing/ainari_test` passes |
 | V5.4 | Create VM with a volume: `volume_uuid` / optional `image_uuid` in the create-request, checks against `disk_type` and `is_initialized`, image into a new volume, boot from an existing one, `DiskConfig` with `direct`; replaces the `409` of the create-endpoint of sakura for `VOLUME`, which V4.2 added | V4.3, V5.1, V5.2, V5.3 | E2E 1 (new volume) and 3 (double use) |
 | V5.5 | Delete VM detaches the volume (VM-entry only removed after a successful detach)                                                                                | V5.4             | E2E 1 and 2 (volume `AVAILABLE`, reused by a new VM)                               |
 | V5.6 | Restart after a host-restart opens the volumes again                                                                                                            | V5.4             | E2E 6                                                                             |
@@ -563,7 +569,7 @@ and the attach- and live-migration-flows for developers. Isekai can back up and 
 | Step | Content                                                                                                         | Depends on | Done when                                         |
 | ---- | --------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------- |
 | V8.1 | Dashboard: volume-tab, disk-selection in the VM-create-dialog, snapshot-volumes, usage of the volume-quota in the overview of the project (`overview.vue`) | V5.7, V6.4 | manual test of the dialogs                         |
-| V8.2 | Operator: `onsen.backend` in the `Ainari`-CRD (local with PVC and NFS-address), zarf                             | V2.4       | operator-tests with envtest                        |
+| V8.2 | Operator: `onsen.backend` in the `Ainari`-CRD (local with PVC and NFS-address), zarf; neko as privileged sidecar of sakura (socket, mount-propagation, `/dev/mapper`), nix-based neko-image and its build in the CI, NFS-server on the onsen-machine of the vagrant-setup | V2.4       | operator-tests with envtest                        |
 | V8.3 | Docs: architecture, user-docs for volumes, sequence-diagrams `volume_attach.md` and `vm_live_migration.md`, regenerate the OpenAPI-files of `docs/user/rest_api/` (onsen, ryokan, miko) with `scripts/collect-api-specs.sh` | V7.5       | docs build without warnings, `make lint-docs` passes |
 | V8.4 | isekai: backup and restore of volume-VMs (restore with the switch-flow of V6.4)                                  | V6.4       | backup and restore of a project with a volume-VM   |
 | V8.5 | ryokan: setup for http-tests of the endpoints with mocked miko, omamori and onsen; http-tests of the volume-endpoints (resize: grow, shrink `400`, attached `409`; create: quota `409`, cleanup after a failed create in onsen; delete: attached `409`) | V3.4       | the http-tests run in the CI without a running stack |
@@ -619,6 +625,11 @@ second backend of R1 (Ceph) is the next iteration
 
 - **Data-volumes**: additional volumes beside the root-disk (hot-plug with `vm.add-disk` of
   cloud-hypervisor). The data-model already allows it with a separate attachment-table later.
+- **Identity of sakura**: after a reboot of a sakura-host, its volume-VMs stay `STOPPED`, until
+  their users start them again, because sakura has no token of its own to read the keys of the
+  volumes. An identity of the sakura-hosts in miko would allow to start them automatically.
+- **Device-mapper in docker-compose**: sakura gets the devices with the major number 253, which is
+  the one of the device-mapper on most hosts, but not on all of them.
 - **Fencing**: when a sakura-host dies, its volumes stay `IN_USE`. `force_detach/admin` releases
   them, but the admin must make sure, that the host is really off, otherwise two hosts write into
   the same volume. Automatic fencing comes with the Ceph-backend (blocklisting of the dead host).
@@ -640,3 +651,77 @@ second backend of R1 (Ceph) is the next iteration
   project of the token. An admin, who creates or resizes a volume of another project, is checked
   against the quota of the own project instead of the one of the volume.
 - **Ceph** as second backend: [onsen_ceph_backend_plan.md](onsen_ceph_backend_plan.md).
+
+## 12. Status of the implementation
+
+State at the end of the first implementation-session, so a new session can continue from here.
+
+### Done
+
+- V1 and V2 (onsen), V3 (ryokan, miko, clients) and V4 (hanami) are committed (`24ca9ef5` to
+  `d19d843c`).
+- V5 (sakura) is implemented, but **not committed yet**. It has to be reviewed and committed by
+  the human, before V6 starts.
+- `make lint-docs` passes, the plans have no lint-errors anymore.
+
+### Implemented differently than written above
+
+- The values of `disk_type` are `LOCAL` / `VOLUME`, like all other enums of the API.
+  `VirtualMachineCreateReq` rejects unknown fields, so a client, which still sends `disk_size`,
+  gets `400`.
+- The quota-functions of miko take the struct `QuotaExport` instead of single values.
+- ryokan:
+    - the quota is checked within the transaction of the insert or resize of a volume
+    - a volume, whose creation in onsen failed, is removed again (onsen, secret, entry)
+    - `attach/internal`, `attached/internal` and `detach/internal` accept the repetition of the
+      same virtual machine, so a failed task of sakura can be repeated
+    - snapshot-volumes can't be resized already (rule of V6.1)
+- sakura:
+    - its own host-UUID is taken from the registration at hanami (`hanami_interaction::host_uuid`)
+    - the delete- and the start-task have a job-session now, because they call ryokan and omamori
+    - `ainari_clients::virtual_machine::create_virtual_machine` takes the request-struct
+    - the create-endpoint returned `409` for `VOLUME` in V4, which V5.4 replaced
+- neko (section 2, "Privileged steps") was extended: unix-socket instead of `127.0.0.1:54515`,
+  `stdin` in the proto, rules for `mkdir`, `mount`, `umount`, `losetup`, `cryptsetup` and `chown`.
+- The CLI-flags are `--volume_size` and `--volume`, like the other flags with `_`.
+
+### Not verified yet
+
+- Nothing of V5 ran on a real stack: no image was built, no NFS-mount, no LUKS-mapping and no
+  boot of a volume-VM. First thing to do with a running local stack:
+    - `make up local` builds the new images `neko` and `nfs` and needs the module `nfsd`
+    - the ignored test `test_luks_volume_with_neko` of `sakura/src/core/volume/nfs.rs` needs a
+      running neko with root-privileges
+    - the suite `volumes` of `testing/ainari_test` covers E2E 1, 2 and 3 (without checking a file
+      within the volume, which would need ssh over a floating ip-address)
+- Possible problems: the device-cgroup-rule `b 253:*` of sakura in docker-compose, the
+  mount-propagation of `temporary_files/local/sakura*_volumes`, `DM_DISABLE_UDEV` of cryptsetup
+  in the neko-container and the uid/gid `1000` of the user `ainari` (`NEKO_SOCKET_GID`).
+
+### Next steps
+
+- V6 (snapshots of volume-VMs), afterwards V7 and V8. V8.2 also contains the vagrant-setup
+  of the volumes now (neko-sidecar in the operator, nix-based neko-image, NFS-server).
+- The OpenAPI-files of `docs/user/rest_api/` are only regenerated at the end of the feature (V8.3).
+
+### Hints for the work
+
+- The tests of a service need its config, because the services read it at the first access. Like
+  the CI, a copy of the example-config with the database in a temporary directory works:
+
+    ```bash
+    d=$(mktemp -d)
+    sed "s#/etc/ainari/#$d/#g" example_configs/ainari/sakura.toml > $d/sakura.toml
+    INTERNAL_API_KEY=k SAKURA_REGISTRATION_KEY=k ONSEN_REGISTRATION_KEY=k \
+        CONFIG_FILE=$d/sakura.toml cargo test -p sakura -- --test-threads=1
+    ```
+
+    - miko needs `token_signing_key.pem` of `example_configs/ainari/` next to its config
+    - ryokan only needs `sqlite.file_path` replaced
+- `cargo test -p ainari_clients` doesn't compile alone (features of `awc`), only together with a
+  service, like `cargo test -p ainari_clients -p onsen`.
+- `cargo clippy --workspace --all-targets --all-features --exclude torii-ebpf` checks everything,
+  which can be compiled without the eBPF-toolchain.
+- The Python-SDK is checked with `flake8 src/sdk/python` like in the CI. The changed e2e-suites
+  are checked with `flake8 --max-line-length 99 <files>`, because `backups.py` and
+  `migration.py` already have longer lines.

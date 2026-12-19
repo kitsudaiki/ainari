@@ -13,6 +13,7 @@
 // limitations under the License.
 
 use std::fs;
+use std::io::{Seek, SeekFrom};
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Command;
@@ -29,11 +30,13 @@ use uuid::Uuid;
 
 use ainari_api::error_mapping::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::*;
 use ainari_clients::public_key::get_public_key;
 use ainari_clients::secret::get_secret_payload;
 use ainari_clients::storage;
+use ainari_clients::volume_attachment::{attach_volume, confirm_volume_attached};
 use ainari_common::config::Endpoints;
 use ainari_common::error::AinariError;
 use ainari_common::functions::create_directory;
@@ -41,8 +44,10 @@ use ainari_files::file_encryption::decrypt_file;
 
 use crate::config;
 use crate::core::processing::task_session::TaskSession;
+use crate::core::volume::{self, OpenedVolume};
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::{VirtualMachineEntry, VirtualMachineState};
+use crate::hanami_interaction::host_uuid;
 
 /// Handle of a running cloud-hypervisor virtual_machine
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,16 +116,33 @@ async fn create_and_boot_vm(
 
     // prepare disks of the virtual_machine
     let (vm_dir, temp_dir) = prepare_directories(&virtual_machine_data.uuid).await?;
-    let root_disk_path = download_and_convert_image(
-        &endpoints,
-        &virtual_machine_data.image_uuid,
-        &temp_dir,
-        &vm_dir,
-        virtual_machine_data.disk_size,
-        context,
-        session,
-    )
-    .await?;
+    let disk_type = virtual_machine_data
+        .disk_type()
+        .map_err(|e| AinariError::internal(format!("Invalid disk-type of VM {uuid}: {e}")))?;
+    let root_disk_path = match disk_type {
+        DiskType::Local => {
+            download_and_convert_image(
+                &endpoints,
+                &virtual_machine_data.image_uuid,
+                &temp_dir,
+                &vm_dir,
+                virtual_machine_data.disk_size,
+                context,
+                session,
+            )
+            .await?
+        }
+        DiskType::Volume => {
+            prepare_volume(
+                &endpoints,
+                &virtual_machine_data,
+                &temp_dir,
+                context,
+                session,
+            )
+            .await?
+        }
+    };
     let seed_path = create_seed_file(
         &vm_dir,
         &virtual_machine_data.uuid,
@@ -374,11 +396,14 @@ fn build_vm_config(
         // writable root-disk and read-only cloud-init seed-image. cloud-hypervisor doesn't detect
         // the format of the images anymore, so it is set explicitly. Both are raw-images, the
         // root-disk is converted by qemu-img and the seed-image is an ISO-image of cloud-localds.
+        // A volume is opened with direct-io, so no data of it stays in the page-cache of this
+        // host, which is required, when the virtual_machine is moved to another host.
         disks: Some(vec![
             DiskConfig {
                 path: Some(root_disk_path.to_owned()),
                 readonly: Some(false),
                 image_type: Some(ImageType::Raw),
+                direct: is_volume(virtual_machine_data).then_some(true),
                 ..Default::default()
             },
             DiskConfig {
@@ -390,6 +415,211 @@ fn build_vm_config(
         ]),
         ..Default::default()
     }
+}
+
+/// Checks, if the root-disk of a virtual_machine is a volume.
+///
+/// # Arguments
+/// * `virtual_machine_data` - Database-entry of the virtual_machine
+///
+/// # Returns
+/// True, if the root-disk is a volume.
+fn is_volume(virtual_machine_data: &VirtualMachineEntry) -> bool {
+    virtual_machine_data.disk_type() == Ok(DiskType::Volume)
+}
+
+/// Attaches and opens the volume of a virtual_machine and installs the image into a new volume.
+///
+/// The volume is only confirmed as attached and initialized in ryokan, after the image was
+/// written, so a volume, whose installation failed, gets the image again, when it is used by the
+/// next virtual_machine.
+///
+/// # Arguments
+/// * `endpoints` - Endpoints of the other components
+/// * `virtual_machine_data` - Database-entry of the virtual_machine
+/// * `temp_dir` - Directory for the intermediate image-files
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(String)` with the path of the device of the opened volume
+/// * `Err(AinariError)` with an appropriate error on failure
+async fn prepare_volume(
+    endpoints: &Endpoints,
+    virtual_machine_data: &VirtualMachineEntry,
+    temp_dir: &str,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<String, AinariError> {
+    let uuid = virtual_machine_data.uuid;
+    let volume_uuid = virtual_machine_data
+        .volume_uuid
+        .ok_or_else(|| AinariError::internal(format!("VM {uuid} has no volume")))?;
+    let opened = attach_and_open_volume(endpoints, &uuid, &volume_uuid, context, session).await?;
+
+    // a new volume gets the image, a used one already contains the system of the virtual_machine
+    if !virtual_machine_data.image_uuid.is_nil() {
+        let image_path = download_image(
+            endpoints,
+            &virtual_machine_data.image_uuid,
+            temp_dir,
+            context,
+            session,
+        )
+        .await?;
+        let result = write_image_to_device(&image_path, &opened.device_path);
+        let _ = fs::remove_file(&image_path);
+        result?;
+    }
+
+    confirm_volume_attached(
+        &endpoints.ryokan,
+        &session.token(context).await?,
+        &config::INTERNAL_API_KEY,
+        &volume_uuid,
+        &uuid,
+        true,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+
+    Ok(opened.device_path)
+}
+
+/// Attaches a volume to a virtual_machine of this host in ryokan and opens it with its key.
+///
+/// It is used by the creation and by the start of a virtual_machine, whose volume is not open
+/// anymore, like after a restart of the host. A volume, which is already attached by the
+/// virtual_machine on this host, is accepted again by ryokan.
+///
+/// # Arguments
+/// * `endpoints` - Endpoints of the other components
+/// * `vm_uuid` - Unique identifier of the virtual_machine
+/// * `volume_uuid` - Unique identifier of the volume
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(OpenedVolume)` with the opened volume
+/// * `Err(AinariError)` with an appropriate error on failure
+pub(super) async fn attach_and_open_volume(
+    endpoints: &Endpoints,
+    vm_uuid: &Uuid,
+    volume_uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<OpenedVolume, AinariError> {
+    let token = session.token(context).await?;
+    let attachment = attach_volume(
+        &endpoints.ryokan,
+        &token,
+        &config::INTERNAL_API_KEY,
+        volume_uuid,
+        vm_uuid,
+        &host_uuid()?,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+
+    // the key is only kept in memory and given to the neko over stdin
+    let key = get_secret_payload(
+        &endpoints.omamori,
+        &token,
+        &attachment.volume.secret_uuid,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await?;
+    volume::open_volume(&attachment, &key).await
+}
+
+/// Writes an image into the device of a volume.
+///
+/// The volume has to be at least as big as the virtual size of the image. A bigger volume keeps
+/// the rest of its space, which the guest uses by growing its partition with cloud-init.
+///
+/// # Arguments
+/// * `image_path` - Path of the decrypted qcow2-image
+/// * `device_path` - Path of the device of the opened volume
+///
+/// # Returns
+/// * `Ok(())` on success
+/// * `Err(AinariError)` if the volume is too small or the conversion failed
+fn write_image_to_device(image_path: &str, device_path: &str) -> Result<(), AinariError> {
+    let image_size = image_virtual_size(image_path)?;
+    let device_size = device_size(device_path)?;
+    if image_size > device_size {
+        return Err(AinariError::InvalidInput(format!(
+            "The volume has {device_size} bytes, but the image needs {image_size} bytes."
+        )));
+    }
+
+    // the device exists already, so qemu-img must not create the target
+    super::run_command(
+        "qemu-img",
+        &[
+            "convert",
+            "-n",
+            "-f",
+            "qcow2",
+            "-O",
+            "raw",
+            image_path,
+            device_path,
+        ],
+    )
+}
+
+/// Reads the virtual size of a qcow2-image.
+///
+/// # Arguments
+/// * `image_path` - Path of the image
+///
+/// # Returns
+/// * `Ok(u64)` with the size in bytes
+/// * `Err(AinariError)` if qemu-img failed or returned no size
+fn image_virtual_size(image_path: &str) -> Result<u64, AinariError> {
+    let output = Command::new("qemu-img")
+        .args(["info", "--output=json", "-f", "qcow2", image_path])
+        .output()
+        .map_err(|e| AinariError::internal(format!("Failed to execute qemu-img process: {e}")))?;
+    if !output.status.success() {
+        return Err(AinariError::internal(format!(
+            "qemu-img info failed with exit status: {}",
+            output.status
+        )));
+    }
+    parse_virtual_size(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Reads the virtual size out of the json-output of `qemu-img info`.
+///
+/// # Arguments
+/// * `info` - The json-output
+///
+/// # Returns
+/// * `Ok(u64)` with the size in bytes
+/// * `Err(AinariError)` if the output contains no size
+fn parse_virtual_size(info: &str) -> Result<u64, AinariError> {
+    serde_json::from_str::<serde_json::Value>(info)
+        .ok()
+        .and_then(|info| info.get("virtual-size")?.as_u64())
+        .ok_or_else(|| AinariError::internal("qemu-img info returned no virtual size".to_string()))
+}
+
+/// Reads the size of a block-device.
+///
+/// # Arguments
+/// * `device_path` - Path of the device
+///
+/// # Returns
+/// * `Ok(u64)` with the size in bytes
+/// * `Err(AinariError)` if the device can't be read
+fn device_size(device_path: &str) -> Result<u64, AinariError> {
+    let mut device = fs::File::open(device_path)
+        .map_err(|e| AinariError::internal(format!("Failed to open {device_path}: {e}")))?;
+    device
+        .seek(SeekFrom::End(0))
+        .map_err(|e| AinariError::internal(format!("Failed to read size of {device_path}: {e}")))
 }
 
 /// Creates the directories for the files of a virtual_machine
@@ -544,6 +774,39 @@ async fn download_and_convert_image(
     context: &UserContext,
     session: &TaskSession,
 ) -> Result<String, AinariError> {
+    let local_file_path = download_image(endpoints, image_uuid, temp_dir, context, session).await?;
+    let local_converted_file_path = format!("{target_dir}/boot_disk");
+
+    // convert image into raw boot-disk and delete decrypted file again
+    let convert_result = convert_image(&local_file_path, &local_converted_file_path, disk_size);
+    let _ = fs::remove_file(&local_file_path);
+    if let Err(e) = convert_result {
+        let _ = fs::remove_file(&local_converted_file_path);
+        return Err(e);
+    }
+
+    Ok(local_converted_file_path)
+}
+
+/// Downloads an image from onsen and decrypts it
+///
+/// # Arguments
+/// * `endpoints` - Endpoints of the other components
+/// * `image_uuid` - Unique identifier of the image to download
+/// * `temp_dir` - Directory for the encrypted and decrypted image-files
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(String)` with the path of the decrypted image on success, which the caller removes
+/// * `Err(AinariError)` with an appropriate error on failure
+async fn download_image(
+    endpoints: &Endpoints,
+    image_uuid: &Uuid,
+    temp_dir: &str,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<String, AinariError> {
     // get image information
     let image_resp = get_image(
         &endpoints.ryokan,
@@ -557,7 +820,6 @@ async fn download_and_convert_image(
     // create file-paths
     let local_file_path = format!("{temp_dir}/{}", image_resp.uuid);
     let local_encrypted_file_path = format!("{local_file_path}_encrypted");
-    let local_converted_file_path = format!("{target_dir}/boot_disk");
 
     // download encrypted image
     storage::download_file(
@@ -594,15 +856,7 @@ async fn download_and_convert_image(
         return Err(e);
     }
 
-    // convert image into raw boot-disk and delete decrypted file again
-    let convert_result = convert_image(&local_file_path, &local_converted_file_path, disk_size);
-    let _ = fs::remove_file(&local_file_path);
-    if let Err(e) = convert_result {
-        let _ = fs::remove_file(&local_converted_file_path);
-        return Err(e);
-    }
-
-    Ok(local_converted_file_path)
+    Ok(local_file_path)
 }
 
 /// Converts a qcow2-image into a raw-image and increases its size by the given disk-size
@@ -637,6 +891,14 @@ fn convert_image(input_path: &str, output_path: &str, disk_size: i64) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_virtual_size() {
+        let info = r#"{"virtual-size": 2361393152, "filename": "image", "format": "qcow2"}"#;
+        assert_eq!(parse_virtual_size(info).ok(), Some(2361393152));
+        assert!(parse_virtual_size("{}").is_err());
+        assert!(parse_virtual_size("not json").is_err());
+    }
 
     #[test]
     fn test_instance_id() {

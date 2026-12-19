@@ -13,8 +13,8 @@
 # limitations under the License.
 
 """
-Volumes, which are stored by an onsen-host with support of volumes. Only their management is
-tested here, the attachment by a virtual machine follows with the sakura-part of the volumes.
+Volumes, which are stored by an onsen-host with support of volumes, and virtual machines, whose
+root-disk is a volume.
 """
 
 import uuid
@@ -22,13 +22,16 @@ import uuid
 from ainari_sdk import ainari_exceptions
 from ainari_sdk import host
 from ainari_sdk import quota
+from ainari_sdk import virtual_machine
 from ainari_sdk import volume
 
 from ainari_test.checks import (check, check_equal, check_in, check_not_in, expect_error,
                                 exists)
 from ainari_test.framework import Suite
+from ainari_test.waiting import wait_for_vm_state, wait_until
 
-suite = Suite("volumes", "creation, resize and deletion of volumes")
+suite = Suite("volumes", "volumes and virtual machines with a volume as root-disk",
+              depends=("hosts", "resources"))
 
 
 @suite.test("an onsen-host supports volumes", provides=("volume_host",))
@@ -112,3 +115,105 @@ def delete_volume(ctx):
     check_not_in(volume_uuid,
                  [entry["uuid"] for entry in volume.list_volumes(ctx.api)["volumes"]],
                  "deleted volume in list")
+
+
+def create_volume_vm(ctx, suffix: str, image_uuid=None, volume_size=None,
+                     volume_uuid=None) -> str:
+    """
+    Creates a virtual machine with a volume as root-disk, registers it for the cleanup and
+    returns its uuid.
+    """
+    name = ctx.name(suffix)
+    reserved = virtual_machine.create_full_virtual_machine(
+        ctx.api, name, ctx.state["vm_type"], ctx.state["network"], image_uuid,
+        ctx.state["public_key"], volume_size=volume_size, volume_uuid=volume_uuid)
+    vm_uuid = reserved["uuid"]
+    ctx.cleanup.add("virtual_machine", vm_uuid, name,
+                    lambda: virtual_machine.delete_virtual_machine(ctx.api, vm_uuid),
+                    lambda: exists(virtual_machine.get_virtual_machine, ctx.api, vm_uuid))
+    ctx.log(f"{name}: {vm_uuid}")
+    return vm_uuid
+
+
+def delete_volume_vm(ctx, vm_uuid: str, volume_uuid: str) -> dict:
+    """
+    Deletes a virtual machine with a volume and waits, until its volume is detached again.
+    """
+    virtual_machine.delete_virtual_machine(ctx.api, vm_uuid)
+    ctx.cleanup.discard(vm_uuid)
+
+    def detached():
+        data = volume.get_volume(ctx.api, volume_uuid)
+        return data if data["volume_status"] == "AVAILABLE" else None
+
+    return wait_until(detached, ctx.config.delete_timeout, f"volume {volume_uuid} detached")
+
+
+@suite.test("virtual machine with a new volume",
+            requires=("volume_host", "network", "vm_type", "image", "public_key"),
+            provides=("volume_vm",))
+def vm_with_new_volume(ctx):
+    vm_uuid = create_volume_vm(ctx, "volume-vm", image_uuid=ctx.state["image"],
+                               volume_size=ctx.config.disk_size)
+    vm_data = wait_for_vm_state(ctx.api, vm_uuid, "RUNNING", ctx.config.vm_create_timeout)
+    check_equal(vm_data["disk_type"], "VOLUME", "disk-type of the virtual machine")
+    check_equal(vm_data["disk_size"], 0, "local disk of the virtual machine")
+
+    # the volume was created by the client with the name of the virtual machine
+    root_name = f"{ctx.name('volume-vm')}-root"
+    volumes = [entry for entry in volume.list_volumes(ctx.api)["volumes"]
+               if entry["name"] == root_name]
+    check_equal(len(volumes), 1, "number of root-volumes of the virtual machine")
+    volume_uuid = volumes[0]["uuid"]
+    ctx.cleanup.add("volume", volume_uuid, root_name,
+                    lambda: volume.delete_volume(ctx.api, volume_uuid),
+                    lambda: exists(volume.get_volume, ctx.api, volume_uuid))
+
+    data = volume.get_volume(ctx.api, volume_uuid)
+    check_equal(data["volume_status"], "IN_USE", "status of the root-volume")
+    check_equal(data["attached_vm_uuid"], vm_uuid, "virtual machine of the root-volume")
+    check_equal(data["is_initialized"], True, "initialization of the root-volume")
+    ctx.state["volume_vm"] = (vm_uuid, volume_uuid)
+
+
+@suite.test("volume can't be used by a second virtual machine", requires=("volume_vm",))
+def second_vm_rejected(ctx):
+    _, volume_uuid = ctx.state["volume_vm"]
+    expect_error(ainari_exceptions.ConflictException,
+                 virtual_machine.create_full_virtual_machine, ctx.api,
+                 ctx.name("second-volume-vm"), ctx.state["vm_type"], ctx.state["network"],
+                 None, ctx.state["public_key"], volume_uuid=volume_uuid)
+    check_equal(volume.get_volume(ctx.api, volume_uuid)["volume_status"], "IN_USE",
+                "status of the root-volume after the rejection")
+
+
+@suite.test("deleted virtual machine releases its volume", requires=("volume_vm",),
+            provides=("released_volume",))
+def vm_deletion_releases_volume(ctx):
+    vm_uuid, volume_uuid = ctx.state["volume_vm"]
+    data = delete_volume_vm(ctx, vm_uuid, volume_uuid)
+    check_equal(data["attached_vm_uuid"], None, "virtual machine of the released volume")
+    check_equal(data["is_initialized"], True, "initialization of the released volume")
+    ctx.state["released_volume"] = volume_uuid
+
+
+@suite.test("used volume boots a new virtual machine", requires=("released_volume",))
+def vm_with_used_volume(ctx):
+    volume_uuid = ctx.state["released_volume"]
+
+    # the content of a used volume is never overwritten by an image
+    expect_error(ainari_exceptions.BadRequestException,
+                 virtual_machine.create_full_virtual_machine, ctx.api,
+                 ctx.name("image-on-used-volume"), ctx.state["vm_type"], ctx.state["network"],
+                 ctx.state["image"], ctx.state["public_key"], volume_uuid=volume_uuid)
+    wait_until(lambda: volume.get_volume(ctx.api, volume_uuid)["volume_status"] == "AVAILABLE",
+               ctx.config.delete_timeout, f"volume {volume_uuid} available")
+
+    vm_uuid = create_volume_vm(ctx, "reused-volume-vm", volume_uuid=volume_uuid)
+    wait_for_vm_state(ctx.api, vm_uuid, "RUNNING", ctx.config.vm_create_timeout)
+    check_equal(volume.get_volume(ctx.api, volume_uuid)["attached_vm_uuid"], vm_uuid,
+                "virtual machine of the reused volume")
+
+    delete_volume_vm(ctx, vm_uuid, volume_uuid)
+    volume.delete_volume(ctx.api, volume_uuid)
+    ctx.cleanup.discard(volume_uuid)

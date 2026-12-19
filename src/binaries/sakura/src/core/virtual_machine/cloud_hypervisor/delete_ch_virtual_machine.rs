@@ -22,10 +22,15 @@ use uuid::Uuid;
 
 use ainari_api::error_mapping::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_clients::endpoints::get_endpoints;
+use ainari_clients::volume_attachment::{detach_volume, get_volume_internal};
 use ainari_common::enums::DbError;
 use ainari_common::error::AinariError;
 
 use super::{vm_directory, vm_serial_log_path, vm_socket_path, vm_temp_directory};
+use crate::config;
+use crate::core::processing::task_session::TaskSession;
+use crate::core::volume;
 use crate::database::virtual_machine_table;
 
 /// Deletes a cloud-hypervisor virtual_machine completely from this host
@@ -35,9 +40,14 @@ use crate::database::virtual_machine_table;
 /// the end it is removed from the database. The database-entry is removed last, because hanami
 /// watches it to know, when the virtual_machine is really gone.
 ///
+/// A volume, which is the root-disk, is not deleted, but closed and detached, so it can be used
+/// by another virtual_machine. If the detachment fails, the database-entry stays, so the task can
+/// be repeated and the volume is never left attached to a virtual_machine, which doesn't exist.
+///
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to delete
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token to detach the volume
 ///
 /// # Returns
 /// * `Ok(())` if the virtual_machine was deleted or was already deleted before
@@ -45,11 +55,12 @@ use crate::database::virtual_machine_table;
 pub async fn delete_ch_virtual_machine(
     uuid: &Uuid,
     context: &UserContext,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
     // a virtual_machine, which is not in the database anymore, was already deleted by an earlier
     // task, so there is nothing left to do
-    match virtual_machine_table::get_virtual_machine(uuid, context) {
-        Ok(_) => {}
+    let virtual_machine_data = match virtual_machine_table::get_virtual_machine(uuid, context) {
+        Ok(virtual_machine_data) => virtual_machine_data,
         Err(DbError::NotFound) => {
             log::warn!("VM {uuid} is already deleted, so there is nothing to delete.");
             return Ok(());
@@ -61,17 +72,84 @@ pub async fn delete_ch_virtual_machine(
                 e,
             ));
         }
-    }
+    };
 
     log::info!("Start deletion of VM {uuid}");
 
     remove_vm_from_host(uuid).await?;
+    if let Some(volume_uuid) = &virtual_machine_data.volume_uuid {
+        detach_volume_of_vm(uuid, volume_uuid, context, session).await?;
+    }
 
     virtual_machine_table::delete_virtual_machine(uuid, context)
         .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
 
     log::info!("VM {uuid} deleted");
 
+    Ok(())
+}
+
+/// Closes the volume of a deleted virtual_machine on this host and detaches it in ryokan.
+///
+/// A volume, which doesn't exist anymore or isn't attached by the virtual_machine anymore, was
+/// already detached by an earlier try. A volume, which is attached by another virtual_machine, is
+/// not touched.
+///
+/// # Arguments
+/// * `vm_uuid` - Unique identifier of the virtual_machine
+/// * `volume_uuid` - Unique identifier of the volume
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(())` if the volume is detached
+/// * `Err(AinariError)` if the volume could not be closed or detached
+async fn detach_volume_of_vm(
+    vm_uuid: &Uuid,
+    volume_uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
+    let endpoints =
+        get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
+    let token = session.token(context).await?;
+    let volume = match get_volume_internal(
+        &endpoints.ryokan,
+        &token,
+        &config::INTERNAL_API_KEY,
+        volume_uuid,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
+    {
+        Ok(volume) => volume,
+        Err(AinariError::NotFound(_)) => {
+            log::warn!("Volume {volume_uuid} of VM {vm_uuid} doesn't exist anymore.");
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
+    if volume
+        .attached_vm_uuid
+        .is_some_and(|attached| attached != *vm_uuid)
+    {
+        log::warn!("Volume {volume_uuid} is attached by another VM, so it is not detached.");
+        return Ok(());
+    }
+
+    log::info!("Detach volume {volume_uuid} of VM {vm_uuid}");
+    volume::close_volume(&volume.host_uuid, &volume.backend_id).await?;
+    if volume.attached_vm_uuid.is_some() {
+        detach_volume(
+            &endpoints.ryokan,
+            &token,
+            &config::INTERNAL_API_KEY,
+            volume_uuid,
+            vm_uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await?;
+    }
     Ok(())
 }
 

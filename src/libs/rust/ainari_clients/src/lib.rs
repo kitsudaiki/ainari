@@ -39,6 +39,7 @@ pub mod token_session;
 pub mod virtual_machine;
 pub mod virtual_machine_migration;
 pub mod volume;
+pub mod volume_attachment;
 
 use actix_web::dev::{Decompress, Payload};
 use awc::error::SendRequestError;

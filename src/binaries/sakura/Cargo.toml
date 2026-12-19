@@ -46,6 +46,10 @@ bytes = "1"
 uuid = { version = "1.23.1", features = ["serde", "fast-rng", "v4"] }
 # hypervisor
 cloud-hypervisor-client = "0.6.0"
+# uid and gid of the process, which get the devices of the volumes
+rustix = { version = "1", features = ["process"] }
+# connection to the neko, which executes the privileged steps of the volumes
+tonic = "0.14"
 # compression of the files of a virtual_machine during its migration
 zstd = { version = "0.14", default-features = false }
 

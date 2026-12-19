@@ -12,9 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+pub mod attach_volume_internal_v1_0;
+pub mod attached_volume_internal_v1_0;
 pub mod create_volume_v1_0;
 pub mod delete_volume_v1_0;
+pub mod detach_volume_internal_v1_0;
 pub mod get_volume_count_v1_0;
+pub mod get_volume_internal_v1_0;
 pub mod get_volume_v1_0;
 pub mod list_volume_v1_0;
 pub mod resize_volume_v1_0;
@@ -29,6 +33,7 @@ use crate::database::volume_table::{self, VolumeEntry, VolumeLimits};
 use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::storage_structs::StorageBackendType;
+use ainari_api_structs::storage_structs::VolumeConnection;
 use ainari_api_structs::user_context::UserContext;
 use ainari_api_structs::volume_structs::*;
 use ainari_clients::quota::get_quota;
@@ -109,6 +114,35 @@ fn volume_resp(volume: VolumeEntry) -> Result<VolumeResp, ErrorResponse> {
     })
 }
 
+/// Converts a volume from the database into the internal response for the sakura-hosts.
+///
+/// # Arguments
+///
+/// * `volume` - The volume from the database
+///
+/// # Returns
+///
+/// * `Ok(VolumeInternalResp)` - The volume as internal response
+/// * `Err(ErrorResponse::InternalError)` - If the database contains an unknown status or type
+fn volume_internal_resp(volume: VolumeEntry) -> Result<VolumeInternalResp, ErrorResponse> {
+    let resp = volume_resp(volume.clone())?;
+    Ok(VolumeInternalResp {
+        uuid: volume.uuid,
+        backend_id: volume.backend_id,
+        name: volume.name,
+        host_uuid: volume.host_uuid,
+        backend_type: resp.backend_type,
+        size: resp.size,
+        volume_status: resp.volume_status,
+        is_initialized: volume.is_initialized,
+        is_snapshot: volume.is_snapshot,
+        secret_uuid: volume.secret_uuid,
+        attached_vm_uuid: volume.attached_vm_uuid,
+        attached_host_uuid: volume.attached_host_uuid,
+        project_id: volume.project_id,
+    })
+}
+
 /// Reads a volume from the database and converts it into the response of the api.
 ///
 /// # Arguments
@@ -124,6 +158,35 @@ fn get_volume_resp(volume_uuid: &Uuid, context: &UserContext) -> Result<VolumeRe
     let volume = volume_table::get_volume(volume_uuid, context)
         .map_err(|e| map_db_uuid_get_delete_error("volume", volume_uuid, e, Some(context)))?;
     volume_resp(volume)
+}
+
+/// Requests from the onsen-host of a volume, how a sakura-host connects to it.
+///
+/// # Arguments
+///
+/// * `volume` - The volume
+/// * `context` - The user context of the request
+///
+/// # Returns
+///
+/// * `Ok(VolumeConnection)` - The connection-information of the volume
+/// * `Err(ErrorResponse)` - If the host or the onsen failed
+async fn volume_connection(
+    volume: &VolumeEntry,
+    context: &UserContext,
+) -> Result<VolumeConnection, ErrorResponse> {
+    let host = host_table::get_host(&volume.host_uuid, context).map_err(|e| {
+        map_db_uuid_get_delete_error("onsen-host", &volume.host_uuid, e, Some(context))
+    })?;
+    volume::get_volume_connection(
+        &host.address,
+        &context.token,
+        &config::INTERNAL_API_KEY,
+        &volume.backend_id,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(context)))
 }
 
 /// Requests the limits of the quota for the volumes of the project of the context from the miko.

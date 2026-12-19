@@ -20,7 +20,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::storage_structs::StorageBackendType;
+use crate::storage_structs::{StorageBackendType, VolumeConnection};
 
 /// Maximum size of a single volume in GiB, which is also the limit of the validation of the
 /// requests (it has to be a literal there)
@@ -147,6 +147,62 @@ pub struct VolumeBasicResp {
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
 pub struct VolumeListResp {
     pub volumes: Vec<VolumeBasicResp>,
+}
+
+/// Volume with the values, which a sakura-host needs to check and attach it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct VolumeInternalResp {
+    pub uuid: Uuid,
+    /// Name of the volume in the storage-backend, which is part of the name of its LUKS-mapping
+    pub backend_id: Uuid,
+    pub name: String,
+    /// Onsen-host, which stores the volume
+    pub host_uuid: Uuid,
+    pub backend_type: StorageBackendType,
+    /// Size of the volume in GiB
+    pub size: u64,
+    pub volume_status: VolumeStatus,
+    /// True, if the volume was already formatted by a sakura-host
+    pub is_initialized: bool,
+    pub is_snapshot: bool,
+    /// Secret in the omamori, which is the passphrase of the LUKS-encryption
+    pub secret_uuid: Uuid,
+    /// Virtual_machine, which uses the volume
+    pub attached_vm_uuid: Option<Uuid>,
+    /// Sakura-host, which has the volume open
+    pub attached_host_uuid: Option<Uuid>,
+    pub project_id: String,
+}
+
+/// Request of a sakura-host to attach a volume to a virtual_machine.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeAttachInternalReq {
+    /// Virtual_machine, which uses the volume as disk
+    pub vm_uuid: Uuid,
+    /// Sakura-host, which opens the volume
+    pub sakura_host_uuid: Uuid,
+}
+
+/// Everything, which a sakura-host needs to open a volume.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct VolumeAttachInternalResp {
+    pub volume: VolumeInternalResp,
+    /// How the sakura-host reaches the volume in the storage-backend
+    pub connection: VolumeConnection,
+}
+
+/// Confirmation of a sakura-host, that a volume is open and used by the virtual_machine.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeAttachedInternalReq {
+    pub vm_uuid: Uuid,
+    /// True, if the sakura-host has formatted the volume with LUKS
+    pub initialized: bool,
+}
+
+/// Request of a sakura-host to detach a volume from a virtual_machine, after it closed it.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeDetachInternalReq {
+    pub vm_uuid: Uuid,
 }
 
 #[cfg(test)]

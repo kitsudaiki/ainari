@@ -195,6 +195,8 @@ services:
       - ONSEN_REGISTRATION_KEY=${ONSEN_REGISTRATION_KEY:-local-onsen-registration-key}
     volumes:
       - ./testing/local_stack/configs/onsen.toml:/etc/ainari/onsen.toml:ro
+      # the volumes are exported by the container 'nfs'
+      - onsen-volumes:/tmp/onsen/volumes
     # only the version, the ready-status and the openapi-spec are reachable over the public port,
     # the internal endpoints with the files are only reachable within the docker-network
     ports:
@@ -205,6 +207,23 @@ services:
     networks:
       ainari-net:
         ipv4_address: 172.30.0.5
+
+  # NFS-server, which exports the volumes of onsen to the sakura-hosts, like the onsen-host does it
+  # in a real deployment. The kernel-NFS-server needs a privileged container and the module 'nfsd'
+  # on the host.
+  nfs:
+    image: ainari/nfs:local
+    build:
+      context: .
+      dockerfile: dockerfiles/debian_based/Dockerfile_nfs
+    container_name: nfs
+    restart: unless-stopped
+    privileged: true
+    volumes:
+      - onsen-volumes:/exports/volumes
+    networks:
+      ainari-net:
+        ipv4_address: 172.30.0.12
 
   # second onsen, which is marked as backup-target, so it only stores the backups of isekai and
   # never normal images. The image is built once by onsen.
@@ -428,13 +447,50 @@ services:
     devices:
       - "/dev/kvm:/dev/kvm"
       - "/dev/net/tun:/dev/net/tun"
+    # the devices of the LUKS-mappings of the volumes, which neko creates on the host. Their major
+    # number is the one of the device-mapper, which is 253 on most hosts.
+    device_cgroup_rules:
+      - "b 253:* rwm"
     volumes:
       - ./testing/local_stack/configs/sakura.toml:/etc/ainari/sakura.toml:ro
+      # socket of neko, the mounts of the volumes and the devices of their LUKS-mappings, which
+      # neko creates
+      - neko-socket:/run/ainari/neko
+      - ./temporary_files/local/sakura_volumes:/var/lib/ainari/sakura/volumes:rslave
+      - /dev/mapper:/dev/mapper:rslave
     depends_on:
       - miko
       - hanami
       - ryokan
       - torii-vmm
+      - neko
+
+  # root-wrapper of sakura, which mounts the NFS-exports and opens the volumes with LUKS. It is the
+  # only privileged container next to sakura and shares its network-namespace, so it reaches the
+  # NFS-server like sakura. Its mounts propagate over the shared directory to sakura.
+  neko:
+    image: ainari/neko:local
+    build:
+      context: .
+      dockerfile: dockerfiles/debian_based/Dockerfile_services
+      target: neko
+      args:
+        CARGO_PROFILE: local
+    container_name: neko
+    restart: unless-stopped
+    privileged: true
+    network_mode: "service:torii-vmm-netns"
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      # group of the user 'ainari' of sakura, which is allowed to use the socket
+      - NEKO_SOCKET_GID=1000
+      - NEKO_VOLUME_PATH=/var/lib/ainari/sakura/volumes
+    volumes:
+      - /dev:/dev
+      - neko-socket:/run/ainari/neko
+      - ./temporary_files/local/sakura_volumes:/var/lib/ainari/sakura/volumes:rshared
+    depends_on:
+      - torii-vmm-netns
 
   # tls-termination of the external api of sakura, which the proxies of torii-public forward the
   # clients to. It shares the network-namespace of sakura, like the nginx-sidecar in kubernetes.
@@ -518,13 +574,39 @@ services:
     devices:
       - "/dev/kvm:/dev/kvm"
       - "/dev/net/tun:/dev/net/tun"
+    device_cgroup_rules:
+      - "b 253:* rwm"
     volumes:
       - ./testing/local_stack/configs/sakura_2.toml:/etc/ainari/sakura.toml:ro
+      - neko-2-socket:/run/ainari/neko
+      - ./temporary_files/local/sakura_2_volumes:/var/lib/ainari/sakura/volumes:rslave
+      - /dev/mapper:/dev/mapper:rslave
     depends_on:
       - miko
       - hanami
       - ryokan
       - torii-vmm-2
+      - neko-2
+
+  # root-wrapper of sakura-2, like neko
+  neko-2:
+    # the image is built once by neko
+    image: ainari/neko:local
+    pull_policy: never
+    container_name: neko-2
+    restart: unless-stopped
+    privileged: true
+    network_mode: "service:torii-vmm-2-netns"
+    environment:
+      - RUST_LOG=${RUST_LOG:-info}
+      - NEKO_SOCKET_GID=1000
+      - NEKO_VOLUME_PATH=/var/lib/ainari/sakura/volumes
+    volumes:
+      - /dev:/dev
+      - neko-2-socket:/run/ainari/neko
+      - ./temporary_files/local/sakura_2_volumes:/var/lib/ainari/sakura/volumes:rshared
+    depends_on:
+      - torii-vmm-2-netns
 
   # tls-termination of the external api of sakura-2, like sakura-tls
   sakura-2-tls:
@@ -559,3 +641,10 @@ networks:
 # The setup keeps no state on purpose: every run of testing/local_stack/setup_local_stack.sh starts with
 # empty databases, so a test never sees the virtual machines of a previous run. The databases and
 # the boot-disks live in the containers and are gone with them.
+
+# The volumes of onsen and the sockets of the neko-containers. Like all other data of the setup,
+# they are removed by 'docker compose down -v'.
+volumes:
+  onsen-volumes:
+  neko-socket:
+  neko-2-socket:

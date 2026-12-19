@@ -36,7 +36,9 @@ use crate::core::virtual_machine::cloud_hypervisor::restore_ch_virtual_machine::
 use crate::core::virtual_machine::cloud_hypervisor::save_ch_virtual_machine::{
     save_backup_disk, save_snapshot_image,
 };
-use crate::core::virtual_machine::cloud_hypervisor::start_ch_virtual_machine::start_ch_virtual_machine;
+use crate::core::virtual_machine::cloud_hypervisor::start_ch_virtual_machine::{
+    start_ch_virtual_machine, start_ch_virtual_machine_in_session,
+};
 use crate::core::virtual_machine::cloud_hypervisor::stop_ch_virtual_machine::stop_ch_virtual_machine;
 use crate::database::task_table;
 use crate::database::virtual_machine_table::{self, VirtualMachineState};
@@ -191,6 +193,8 @@ impl TaskVariant {
         matches!(
             self,
             TaskVariant::CloudHypervisorVirtualMachineCreate(_)
+                | TaskVariant::CloudHypervisorVirtualMachineDelete(_)
+                | TaskVariant::CloudHypervisorVirtualMachineStart(_)
                 | TaskVariant::CloudHypervisorVirtualMachineSnapshot(_)
                 | TaskVariant::CloudHypervisorVirtualMachineRestore(_)
                 | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
@@ -343,7 +347,7 @@ impl Task {
                 handle_vm_creation(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineDelete(task_info) => {
-                handle_vm_deletion(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_deletion(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineSnapshot(task_info) => {
                 handle_vm_snapshot(&self.resouce_uuid, task_info, session).await
@@ -352,7 +356,7 @@ impl Task {
                 handle_vm_restore(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineStart(task_info) => {
-                handle_vm_start(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_start(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineStop(task_info) => {
                 handle_vm_stop(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
@@ -418,17 +422,15 @@ async fn handle_vm_creation(
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to delete
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to delete the virtual machine
+/// * `session` - Job-session of the task, which provides a valid token to detach the volume
 async fn handle_vm_deletion(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
     task_info: &mut CloudHypervisorVirtualMachineDeleteInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    delete_ch_virtual_machine(virtual_machine_uuid, &task_info.context).await
+    delete_ch_virtual_machine(virtual_machine_uuid, &task_info.context, session).await
 }
 
 /// Handles the task, which saves the root-disk of the virtual_machine as snapshot or as disk of a
@@ -594,17 +596,15 @@ async fn handle_vm_restore(
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to start
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to start the virtual machine
+/// * `session` - Job-session of the task, which provides a valid token to open the volume again
 async fn handle_vm_start(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
     task_info: &mut CloudHypervisorVirtualMachinePowerInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    start_ch_virtual_machine(virtual_machine_uuid, &task_info.context).await
+    start_ch_virtual_machine_in_session(virtual_machine_uuid, &task_info.context, session).await
 }
 
 /// Handles the task, which shuts down the virtual_machine.
@@ -709,11 +709,7 @@ mod tests {
                 context: context(),
             },
         );
-        assert!(create.needs_session());
-        assert!(snapshot.needs_session());
-        assert!(import.needs_session());
-
-        // tasks, which only act locally, don't
+        // start and delete open and detach the volume of a virtual_machine over ryokan
         let start = TaskVariant::CloudHypervisorVirtualMachineStart(
             CloudHypervisorVirtualMachinePowerInfo {
                 vm_uuid,
@@ -724,11 +720,24 @@ mod tests {
         let delete = TaskVariant::CloudHypervisorVirtualMachineDelete(
             CloudHypervisorVirtualMachineDeleteInfo {
                 vm_uuid,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        assert!(create.needs_session());
+        assert!(snapshot.needs_session());
+        assert!(import.needs_session());
+        assert!(start.needs_session());
+        assert!(delete.needs_session());
+
+        // tasks, which only act locally, don't
+        let stop = TaskVariant::CloudHypervisorVirtualMachineStop(
+            CloudHypervisorVirtualMachinePowerInfo {
+                vm_uuid,
                 description,
                 context: context(),
             },
         );
-        assert!(!start.needs_session());
-        assert!(!delete.needs_session());
+        assert!(!stop.needs_session());
     }
 }

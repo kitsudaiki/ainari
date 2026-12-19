@@ -18,13 +18,17 @@ use uuid::Uuid;
 
 use ainari_api::error_mapping::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_clients::endpoints::get_endpoints;
 use ainari_common::error::AinariError;
 
-use super::create_ch_virtual_machine::spawn_vmm_with_vm;
+use super::create_ch_virtual_machine::{attach_and_open_volume, spawn_vmm_with_vm};
 use super::vmm_exited;
 use super::{connect_to_vmm, mark_error_on_failure, set_vm_state};
+use crate::config;
+use crate::core::processing::task_session::TaskSession;
+use crate::core::volume;
 use crate::database::virtual_machine_table;
-use crate::database::virtual_machine_table::VirtualMachineState;
+use crate::database::virtual_machine_table::{VirtualMachineEntry, VirtualMachineState};
 
 /// Boots a stopped cloud-hypervisor virtual_machine again
 ///
@@ -45,7 +49,28 @@ pub async fn start_ch_virtual_machine(
     uuid: &Uuid,
     context: &UserContext,
 ) -> Result<(), AinariError> {
-    let result = start_vm(uuid, context).await;
+    start_ch_virtual_machine_in_session(uuid, context, &TaskSession::default()).await
+}
+
+/// Boots a stopped cloud-hypervisor virtual_machine again within the job-session of its task
+///
+/// Like `start_ch_virtual_machine`, but the token of the job-session is used, if the volume of
+/// the virtual_machine has to be opened again.
+///
+/// # Arguments
+/// * `uuid` - Unique identifier of the virtual_machine to start
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(())` if the virtual_machine runs
+/// * `Err(AinariError)` with an appropriate error on failure
+pub async fn start_ch_virtual_machine_in_session(
+    uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
+    let result = start_vm(uuid, context, session).await;
     mark_error_on_failure(uuid, context, result)
 }
 
@@ -54,13 +79,18 @@ pub async fn start_ch_virtual_machine(
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to start
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the virtual_machine runs
 /// * `Err(AinariError)` with an appropriate error on failure
-pub(super) async fn start_vm(uuid: &Uuid, context: &UserContext) -> Result<(), AinariError> {
+pub(super) async fn start_vm(
+    uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
     if vmm_exited(uuid) {
-        return start_in_new_vmm(uuid, context).await;
+        return start_in_new_vmm(uuid, context, session).await;
     }
 
     let (client, state) = connect_to_vmm(uuid, context).await?;
@@ -99,11 +129,16 @@ pub(super) async fn start_vm(uuid: &Uuid, context: &UserContext) -> Result<(), A
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to start
 /// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
 ///
 /// # Returns
 /// * `Ok(())` if the virtual_machine runs
 /// * `Err(AinariError)` if it was never created or could not be started
-async fn start_in_new_vmm(uuid: &Uuid, context: &UserContext) -> Result<(), AinariError> {
+async fn start_in_new_vmm(
+    uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
     let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
         .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
 
@@ -113,6 +148,8 @@ async fn start_in_new_vmm(uuid: &Uuid, context: &UserContext) -> Result<(), Aina
             "VM {uuid} is not created, so it has no cloud-hypervisor process."
         )));
     };
+
+    reopen_volume_if_closed(&virtual_machine_data, &root_disk_path, context, session).await?;
 
     log::info!("Start VM {uuid} in a new cloud-hypervisor process");
     let (client, _) = spawn_vmm_with_vm(
@@ -129,4 +166,46 @@ async fn start_in_new_vmm(uuid: &Uuid, context: &UserContext) -> Result<(), Aina
     log::info!("VM {uuid} started");
 
     set_vm_state(uuid, VirtualMachineState::Running, context)
+}
+
+/// Opens the volume of a virtual_machine again, if its mapping doesn't exist anymore, like after
+/// a reboot of the host. A mapping, which survived a restart of sakura, is used as it is.
+///
+/// # Arguments
+/// * `virtual_machine_data` - Database-entry of the virtual_machine
+/// * `root_disk_path` - Path of the root-disk of the virtual_machine
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+///
+/// # Returns
+/// * `Ok(())` if the root-disk is available
+/// * `Err(AinariError)` if the volume could not be opened
+async fn reopen_volume_if_closed(
+    virtual_machine_data: &VirtualMachineEntry,
+    root_disk_path: &str,
+    context: &UserContext,
+    session: &TaskSession,
+) -> Result<(), AinariError> {
+    let Some(volume_uuid) = virtual_machine_data.volume_uuid else {
+        return Ok(());
+    };
+    if volume::is_open(root_disk_path) {
+        return Ok(());
+    }
+
+    log::info!(
+        "Open volume {volume_uuid} of VM {} again",
+        virtual_machine_data.uuid
+    );
+    let endpoints =
+        get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
+    attach_and_open_volume(
+        &endpoints,
+        &virtual_machine_data.uuid,
+        &volume_uuid,
+        context,
+        session,
+    )
+    .await?;
+    Ok(())
 }

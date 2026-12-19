@@ -80,6 +80,9 @@ pub struct MigrationDescriptionResp {
     pub disk_size: i64,
     /// Kind of the root-disk
     pub disk_type: DiskType,
+    /// Volume, which is the root-disk, if `disk_type` is `VOLUME`
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
     pub image_uuid: Uuid,
     pub public_key_uuid: Uuid,
     pub network_uuid: Uuid,

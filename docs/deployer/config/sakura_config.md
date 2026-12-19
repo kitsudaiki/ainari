@@ -71,6 +71,17 @@ The hypervisor, which runs the virtual machines. The whole section is optional.
 | `binary_path`   | string | `"/usr/local/bin/cloud-hypervisor"` | Path of the cloud-hypervisor binary.              |
 | `firmware_path` | string | `"/usr/local/share/CLOUDHV.fd"`     | Path of the firmware, which boots the virtual machines. |
 
+### `volumes` Configuration
+
+Volumes, which are stored by the onsen-hosts and used as root-disk of the virtual machines. The
+privileged steps, like the NFS-mount, the loop-device and LUKS, are executed by the
+[neko](neko_config.md), so sakura itself stays unprivileged. The whole section is optional.
+
+| Parameter          | Type   | Default                            | Description                                                                                       |
+| ------------------ | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `mount_path`       | string | `"/var/lib/ainari/sakura/volumes"` | Directory, below which the NFS-exports of the onsen-hosts are mounted. It has to be the same as `NEKO_VOLUME_PATH` of the neko and its mounts have to be visible to sakura. |
+| `neko_socket_path` | string | `"/run/ainari/neko/neko.sock"`     | Unix-socket of the neko.                                                                          |
+
 ## Example
 
 !!! info

@@ -229,8 +229,16 @@ impl FromStr for TaskState {
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct VirtualMachineCreateTaskReq {
     pub vm_uuid: Uuid,
-    pub image_uuid: Uuid,
+    /// Image, which is installed as root-disk. It is required for a local root-disk and a new
+    /// volume and must be empty for a volume, which was already used before, because the virtual
+    /// machine boots from its content.
+    #[serde(default)]
+    pub image_uuid: Option<Uuid>,
     pub public_key_uuid: Uuid,
+    /// Volume, which is the root-disk, if the virtual machine was reserved with the disk-type
+    /// `VOLUME`
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]

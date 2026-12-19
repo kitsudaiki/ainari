@@ -13,9 +13,12 @@
 // limitations under the License.
 
 use std::path::Path;
+use std::sync::OnceLock;
 use sysinfo::System;
 use tokio::runtime::Builder;
 use tokio::task::LocalSet;
+
+use uuid::Uuid;
 
 use crate::config;
 use crate::database::virtual_machine_table;
@@ -27,6 +30,21 @@ use ainari_common::error::AinariError;
 use ainari_hardware::cpu::get_number_of_cpu_threads;
 use ainari_hardware::disk::get_total_disk_space;
 use ainari_hardware::memory::get_total_memory_amount;
+
+/// UUID of this sakura-host, which hanami gives it at the registration
+static HOST_UUID: OnceLock<Uuid> = OnceLock::new();
+
+/// Returns the UUID of this sakura-host, like it is known by hanami and ryokan.
+///
+/// # Returns
+/// * `Ok(Uuid)` - The UUID of the host
+/// * `Err(AinariError)` - The host is not registered yet
+pub fn host_uuid() -> Result<Uuid, AinariError> {
+    HOST_UUID
+        .get()
+        .copied()
+        .ok_or_else(|| AinariError::internal("Sakura-host is not registered yet".to_string()))
+}
 
 /// Registers the current host with the Ainari system.
 ///
@@ -106,7 +124,7 @@ pub fn register_host() -> Result<(), AinariError> {
     };
 
     // Register the host with Hanami service
-    local.block_on(&rt, async {
+    let host = local.block_on(&rt, async {
         register_sakura_host(
             &endpoints.hanami,
             &config::INTERNAL_API_KEY,
@@ -122,6 +140,8 @@ pub fn register_host() -> Result<(), AinariError> {
         )
         .await
     })?;
+    // the host keeps its UUID over all registrations, so it is only set once
+    let _ = HOST_UUID.set(host.uuid);
 
     Ok(())
 }

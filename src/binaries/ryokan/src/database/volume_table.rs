@@ -646,8 +646,6 @@ pub fn finish_resize(
 ///
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume can't be attached
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn try_attach(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -693,8 +691,6 @@ pub fn try_attach(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not attached by the
 ///   virtual_machine
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn finish_attach(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -744,8 +740,6 @@ pub fn finish_attach(
 ///
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume doesn't exist
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn mark_initialized(
     volume_uuid: &Uuid,
     context: &UserContext,
@@ -782,8 +776,6 @@ pub fn mark_initialized(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not attached by the
 ///   virtual_machine or migrated right now
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn start_detach(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -829,8 +821,6 @@ pub fn start_detach(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not detached by the
 ///   virtual_machine
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn finish_detach(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,

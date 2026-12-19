@@ -75,6 +75,21 @@ pub fn v1alpha_routes() -> Scope {
                         .route(put().to(resize_volume_v1_0::resize_volume)),
                 )
                 .service(
+                    resource("/{volume_uuid}/internal")
+                        .route(get().to(get_volume_internal_v1_0::get_volume_internal)),
+                )
+                .service(
+                    resource("/{volume_uuid}/attach/internal")
+                        .route(post().to(attach_volume_internal_v1_0::attach_volume_internal)),
+                )
+                .service(resource("/{volume_uuid}/attached/internal").route(
+                    post().to(attached_volume_internal_v1_0::attached_volume_internal),
+                ))
+                .service(
+                    resource("/{volume_uuid}/detach/internal")
+                        .route(post().to(detach_volume_internal_v1_0::detach_volume_internal)),
+                )
+                .service(
                     resource("")
                         .route(get().to(list_volume_v1_0::list_volume))
                         .route(post().to(create_volume_v1_0::create_volume)),
