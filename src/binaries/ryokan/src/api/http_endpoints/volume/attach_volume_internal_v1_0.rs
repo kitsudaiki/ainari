@@ -32,7 +32,8 @@ use ainari_api_structs::volume_structs::*;
 Only an `AVAILABLE` volume of the project of the token, which is no snapshot, can be attached
 (`409` otherwise), so a volume is used by at most one virtual machine. The volume is
 `ATTACHING` afterwards, until the sakura-host confirms with `attached/internal`, that it has
-opened it. A repeated request of the same virtual machine and host is answered again, so a failed
+opened it. A snapshot-volume can only be attached as target of the copy of the root-disk, while
+it is `CREATING`, and stays `CREATING`. A repeated request of the same virtual machine and host is answered again, so a failed
 task can be repeated. The response contains the connection to the storage-backend and the
 secret, which is the passphrase of the LUKS-encryption."###,
     error_code = 400,
@@ -53,7 +54,13 @@ pub async fn attach_volume_internal(
     // the state ATTACHING
     let connection = super::volume_connection(&volume, &context).await?;
 
-    let change = volume_table::try_attach(
+    // a snapshot is only attached by the task, which copies the root-disk into it
+    let try_attach = if volume.is_snapshot {
+        volume_table::try_attach_snapshot_target
+    } else {
+        volume_table::try_attach
+    };
+    let change = try_attach(
         &volume_uuid,
         &body.vm_uuid,
         &body.sakura_host_uuid,
@@ -64,7 +71,8 @@ pub async fn attach_volume_internal(
         .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
     if change == StatusChange::WrongStatus && !is_attached_by(&volume, &body) {
         return Err(ErrorResponse::Conflict(format!(
-            "Volume with UUID '{}' is not available. It is used by another virtual machine,              busy with another operation or a snapshot.",
+            "Volume with UUID '{}' is not available. It is used by another virtual machine, \
+             busy with another operation or a snapshot, which is already created.",
             *volume_uuid
         )));
     }
@@ -85,10 +93,15 @@ pub async fn attach_volume_internal(
 ///
 /// # Returns
 ///
-/// True, if the volume is attached or attaching by the same virtual_machine on the same host.
+/// True, if the volume is attached or attaching by the same virtual_machine on the same host, or a
+/// snapshot, which is created, is attached by them.
 fn is_attached_by(volume: &VolumeEntry, request: &VolumeAttachInternalReq) -> bool {
-    let attaching_or_in_use = volume.volume_status == VolumeStatus::Attaching.as_str()
-        || volume.volume_status == VolumeStatus::InUse.as_str();
+    let attaching_or_in_use = if volume.is_snapshot {
+        volume.volume_status == VolumeStatus::Creating.as_str()
+    } else {
+        volume.volume_status == VolumeStatus::Attaching.as_str()
+            || volume.volume_status == VolumeStatus::InUse.as_str()
+    };
     attaching_or_in_use
         && volume.attached_vm_uuid == Some(request.vm_uuid)
         && volume.attached_host_uuid == Some(request.sakura_host_uuid)
@@ -146,5 +159,14 @@ mod tests {
         volume.attached_host_uuid = Some(request.sakura_host_uuid);
         volume.volume_status = VolumeStatus::Detaching.to_string();
         assert!(!is_attached_by(&volume, &request));
+
+        // a snapshot is only attached, while it is created
+        volume.is_snapshot = true;
+        volume.volume_status = VolumeStatus::Creating.to_string();
+        assert!(is_attached_by(&volume, &request));
+        for status in [VolumeStatus::Available, VolumeStatus::InUse] {
+            volume.volume_status = status.to_string();
+            assert!(!is_attached_by(&volume, &request));
+        }
     }
 }

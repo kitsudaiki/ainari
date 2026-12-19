@@ -32,7 +32,7 @@ The volume is `AVAILABLE` afterwards and can be used by another virtual machine.
 
 A volume, which is not attached by the virtual machine anymore, is no error, so a failed task can
 be repeated. A volume, which is used by another virtual machine or migrated right now, is rejected
-with `409`."###,
+with `409`. A snapshot-volume, which is created, stays `CREATING`."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -44,8 +44,14 @@ pub async fn detach_volume_internal(
     body: Json<VolumeDetachInternalReq>,
     context: UserContext,
 ) -> Result<Json<VolumeInternalResp>, ErrorResponse> {
-    let started = volume_table::start_detach(&volume_uuid, &body.vm_uuid, &context)
+    let volume = volume_table::get_volume(&volume_uuid, &context)
         .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
+    let started = if volume.is_snapshot {
+        volume_table::detach_snapshot_target(&volume_uuid, &body.vm_uuid, &context)
+    } else {
+        volume_table::start_detach(&volume_uuid, &body.vm_uuid, &context)
+    }
+    .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
     let volume = volume_table::get_volume(&volume_uuid, &context)
         .map_err(|e| map_db_uuid_get_delete_error("volume", &volume_uuid, e, Some(&context)))?;
 
@@ -58,6 +64,10 @@ pub async fn detach_volume_internal(
             "Volume with UUID '{}' is used by another virtual machine or migrated right now.",
             *volume_uuid
         )));
+    }
+
+    if volume.is_snapshot {
+        return Ok(Json(super::volume_internal_resp(volume)?));
     }
 
     volume_table::finish_detach(&volume_uuid, &body.vm_uuid, &context)

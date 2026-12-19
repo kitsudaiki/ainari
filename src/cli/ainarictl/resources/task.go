@@ -31,6 +31,7 @@ import (
 
 var (
 	snapshotImageUuid  string
+	snapshotVolumeUuid string
 	snapshotSecretUuid string
 )
 
@@ -91,12 +92,13 @@ new generated secret.`,
 }
 
 var createSnapshotRestoreTaskCmd = &cobra.Command{
-	Use:   "snapshot_restore -i IMAGE_UUID VIRTUAL_MACHINE_UUID",
+	Use:   "snapshot_restore (-i IMAGE_UUID | -v VOLUME_UUID) VIRTUAL_MACHINE_UUID",
 	Short: "Create a new task to reset the root-disk of a virtual_machine to a snapshot.",
 	Long: `Create a new task to reset the root-disk of a virtual_machine to a snapshot.
 
-Only images, which are marked as snapshot, can be restored. The virtual_machine is shut down,
-while its root-disk is replaced, and booted again afterwards.`,
+A local root-disk is reset with -i to an image, which is marked as snapshot. A root-disk, which is
+a volume, is reset with -v to a snapshot-volume. The virtual_machine is shut down, while its
+root-disk is replaced, and booted again afterwards.`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		context, err := Login()
@@ -106,7 +108,12 @@ while its root-disk is replaced, and booted again afterwards.`,
 		}
 		virtual_machineUuid := args[0]
 		toriiAddress := getToriiAddress(context, virtual_machineUuid)
-		content, err := ainari_sdk.CreateSnapshotRestoreTask(context, toriiAddress, virtual_machineUuid, snapshotImageUuid)
+		var content map[string]interface{}
+		if snapshotVolumeUuid != "" {
+			content, err = ainari_sdk.CreateSnapshotVolumeRestoreTask(context, toriiAddress, virtual_machineUuid, snapshotVolumeUuid)
+		} else {
+			content, err = ainari_sdk.CreateSnapshotRestoreTask(context, toriiAddress, virtual_machineUuid, snapshotImageUuid)
+		}
 		if err == nil {
 			ainarictl_common.PrintSingle(content)
 		} else {
@@ -209,8 +216,10 @@ func Init_Task_Commands(rootCmd *cobra.Command) {
 	createSnapshotSaveTaskCmd.Flags().StringVarP(&snapshotSecretUuid, "secret", "s", "", "UUID of an existing secret to encrypt the snapshot with, instead of a new generated secret (optional)")
 
 	createTaskCmd.AddCommand(createSnapshotRestoreTaskCmd)
-	createSnapshotRestoreTaskCmd.Flags().StringVarP(&snapshotImageUuid, "image_uuid", "i", "", "UUID of the image, which must be a snapshot (mandatory)")
-	cobra.CheckErr(createSnapshotRestoreTaskCmd.MarkFlagRequired("image_uuid"))
+	createSnapshotRestoreTaskCmd.Flags().StringVarP(&snapshotImageUuid, "image_uuid", "i", "", "UUID of the image, which must be a snapshot, for a local root-disk")
+	createSnapshotRestoreTaskCmd.Flags().StringVarP(&snapshotVolumeUuid, "volume_uuid", "v", "", "UUID of the snapshot-volume for a root-disk, which is a volume")
+	createSnapshotRestoreTaskCmd.MarkFlagsOneRequired("image_uuid", "volume_uuid")
+	createSnapshotRestoreTaskCmd.MarkFlagsMutuallyExclusive("image_uuid", "volume_uuid")
 
 	taskCmd.AddCommand(getTaskCmd)
 

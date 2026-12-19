@@ -273,8 +273,12 @@ pub struct TaskBackupRestoreReq {
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct TaskSnapshotRestoreReq {
-    /// Image, which must be a snapshot, to reset the root-disk of the virtual_machine to
-    pub image_uuid: Uuid,
+    /// Image, which must be a snapshot, to reset the local root-disk of the virtual_machine to
+    #[serde(default)]
+    pub image_uuid: Option<Uuid>,
+    /// Snapshot-volume, to reset the volume of a virtual_machine, whose root-disk is a volume, to
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]

@@ -20,7 +20,7 @@ use std::str::FromStr;
 use uuid::Uuid;
 use validator::Validate;
 
-use crate::storage_structs::{StorageBackendType, VolumeConnection};
+use crate::storage_structs::{StorageBackendType, VolumeConnection, VolumeState};
 
 /// Maximum size of a single volume in GiB, which is also the limit of the validation of the
 /// requests (it has to be a literal there)
@@ -171,6 +171,11 @@ pub struct VolumeInternalResp {
     pub attached_vm_uuid: Option<Uuid>,
     /// Sakura-host, which has the volume open
     pub attached_host_uuid: Option<Uuid>,
+    /// Name of the copy of a snapshot in the storage-backend during a restore, or of the
+    /// replaced object, which is still removed after the restore
+    pub restore_backend_id: Option<Uuid>,
+    /// Onsen-host, which stores `restore_backend_id`
+    pub restore_host_uuid: Option<Uuid>,
     pub project_id: String,
 }
 
@@ -203,6 +208,71 @@ pub struct VolumeAttachedInternalReq {
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
 pub struct VolumeDetachInternalReq {
     pub vm_uuid: Uuid,
+}
+
+/// Request of a sakura-host to register a new snapshot-volume, into which it copies the
+/// root-disk of a virtual_machine.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct VolumeSnapshotInternalReq {
+    /// UUID of the new snapshot-volume
+    pub uuid: Uuid,
+    #[validate(length(min = 4, max = 127))]
+    pub name: String,
+    /// Size of the snapshot in GiB, which is the size of the source-volume
+    #[validate(range(min = 1, max = 65536))]
+    pub size: u64,
+    /// Already existing secret in the omamori, which is cloned for the snapshot. Without it, a
+    /// new secret is generated for the snapshot.
+    #[serde(default)]
+    pub secret_uuid: Option<Uuid>,
+}
+
+/// Request of a sakura-host to set the state of a snapshot-volume at the end of its creation.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeStatusInternalReq {
+    /// New state, only `AVAILABLE` or `ERROR`
+    pub volume_status: VolumeStatus,
+}
+
+/// Request of a sakura-host to restore a snapshot-volume into the volume of a virtual_machine.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeRestoreInternalReq {
+    /// Virtual_machine, which uses the volume
+    pub vm_uuid: Uuid,
+    /// Snapshot-volume, which is restored
+    pub snapshot_uuid: Uuid,
+}
+
+/// Copy of a snapshot, which replaces the content of a volume at the end of a restore.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct VolumeRestoreCopy {
+    /// Name of the copy in the storage-backend, which is part of the name of its LUKS-mapping
+    pub backend_id: Uuid,
+    /// Onsen-host, which stores the copy
+    pub host_uuid: Uuid,
+    /// Secret in the omamori, which is the passphrase of the LUKS-encryption of the copy
+    pub secret_uuid: Uuid,
+    /// How the sakura-host reaches the copy in the storage-backend
+    pub connection: VolumeConnection,
+}
+
+/// State of the copy of a snapshot during a restore.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct VolumeRestoreInternalResp {
+    /// State of the copy. A failed copy is removed by `restore/finish/internal`.
+    pub state: VolumeState,
+    /// The copy, as soon as it is `READY`
+    pub copy: Option<VolumeRestoreCopy>,
+}
+
+/// Request of a sakura-host to finish the restore of a volume.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeRestoreFinishInternalReq {
+    /// Virtual_machine, which uses the volume
+    pub vm_uuid: Uuid,
+    /// True, if the virtual_machine was booted with the copy, which replaces the old content
+    /// then. Otherwise the copy is removed and the volume keeps its old content.
+    pub success: bool,
 }
 
 #[cfg(test)]
@@ -243,5 +313,17 @@ mod tests {
         assert!(req(MAX_VOLUME_SIZE).validate().is_ok());
         assert!(req(0).validate().is_err());
         assert!(req(MAX_VOLUME_SIZE + 1).validate().is_err());
+    }
+
+    #[test]
+    fn volume_snapshot_req_defaults() {
+        // the secret is optional
+        let req: VolumeSnapshotInternalReq = serde_json::from_str(&format!(
+            r#"{{"uuid":"{}","name":"snapshot","size":10}}"#,
+            Uuid::new_v4()
+        ))
+        .unwrap();
+        assert_eq!(req.secret_uuid, None);
+        assert!(req.validate().is_ok());
     }
 }

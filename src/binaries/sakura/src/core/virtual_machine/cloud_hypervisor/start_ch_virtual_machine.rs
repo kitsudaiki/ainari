@@ -22,6 +22,7 @@ use ainari_clients::endpoints::get_endpoints;
 use ainari_common::error::AinariError;
 
 use super::create_ch_virtual_machine::{attach_and_open_volume, spawn_vmm_with_vm};
+use super::restore_ch_virtual_machine::finish_interrupted_restore;
 use super::vmm_exited;
 use super::{connect_to_vmm, mark_error_on_failure, set_vm_state};
 use crate::config;
@@ -76,6 +77,9 @@ pub async fn start_ch_virtual_machine_in_session(
 
 /// Boots or resumes the virtual_machine, depending on its current state
 ///
+/// A restore of its volume, which was interrupted, like by a restart of sakura, is finished
+/// first, so the virtual_machine boots with its old content.
+///
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine to start
 /// * `context` - User context containing authentication information
@@ -89,6 +93,12 @@ pub(super) async fn start_vm(
     context: &UserContext,
     session: &TaskSession,
 ) -> Result<(), AinariError> {
+    let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
+        .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
+    if virtual_machine_data.vm_state == VirtualMachineState::Restoring.as_str() {
+        finish_interrupted_restore(uuid, context, session).await?;
+    }
+
     if vmm_exited(uuid) {
         return start_in_new_vmm(uuid, context, session).await;
     }

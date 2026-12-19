@@ -65,6 +65,9 @@ pub fn v1alpha_routes() -> Scope {
                 .service(
                     resource("/count").route(get().to(get_volume_count_v1_0::get_volume_count)),
                 )
+                .service(resource("/snapshot/internal").route(post().to(
+                    create_snapshot_volume_internal_v1_0::create_snapshot_volume_internal,
+                )))
                 .service(
                     resource("/{volume_uuid}")
                         .route(get().to(get_volume_v1_0::get_volume))
@@ -89,6 +92,16 @@ pub fn v1alpha_routes() -> Scope {
                     resource("/{volume_uuid}/detach/internal")
                         .route(post().to(detach_volume_internal_v1_0::detach_volume_internal)),
                 )
+                .service(resource("/{volume_uuid}/status/internal").route(
+                    put().to(update_volume_status_internal_v1_0::update_volume_status_internal),
+                ))
+                .service(
+                    resource("/{volume_uuid}/restore/internal")
+                        .route(post().to(restore_volume_internal_v1_0::restore_volume_internal)),
+                )
+                .service(resource("/{volume_uuid}/restore/finish/internal").route(
+                    post().to(finish_restore_volume_internal_v1_0::finish_restore_volume_internal),
+                ))
                 .service(
                     resource("")
                         .route(get().to(list_volume_v1_0::list_volume))

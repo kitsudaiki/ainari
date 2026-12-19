@@ -237,8 +237,9 @@ The registration at ryokan (`core/ryokan_interaction.rs`) additionally sends `ba
   another project to their VM.
 - Snapshot-volumes:
     - can't be the root-disk of a VM (`409` on create), so a snapshot never changes;
-    - can only be attached by the snapshot-tasks of sakura, as write-target while the snapshot is
-      created and **read-only** (`attach/internal` with `read_only: true`) for a restore;
+    - can only be attached by the snapshot-task of sakura, as write-target while the snapshot is
+      `CREATING`; the restore copies the snapshot within onsen (section 6.4), so it never attaches
+      the snapshot;
     - can't be resized;
     - are listed with `is_snapshot` in `GET /v1alpha/volume` and can be deleted by the user like
       every other volume;
@@ -326,30 +327,34 @@ volume is never left in `IN_USE` without a VM.
   onsen and the VM is switched to the copy, so the old content stays untouched until the VM runs
   with the copy, and every step before can be reverted without loss of data:
 
-  1. **Prepare** (sakura): reject a migrating VM, shut the VM down like today.
-  2. **Copy** (ryokan → onsen): `restore/internal` generates a new `backend_id` on the onsen-host of
-     the snapshot, clones the secret of the snapshot in omamori (`clone_secret`), stores both in
-     `restore_*` and starts the copy in onsen. Sakura polls `restore/internal`, until the copy is
-     `READY`. If the volume of the VM is bigger than the snapshot, ryokan grows the copy to this
-     size, before it is `READY`.
-  3. **Switch** (sakura): close the LUKS-mapping of the old object, open the copy with the cloned
-     secret as `/dev/mapper/ainari-vol-<new backend_id>`, set it as `root_disk_path` and boot the
-     VM.
-  4. **Finish** (boot successful): `restore/finish/internal { success: true }` → ryokan moves
-     `restore_*` into `host_uuid`, `backend_id` and `secret_uuid` in one transaction, then deletes
-     the old object in onsen and the old secret in omamori. The volume keeps its UUID and its name,
-     so the VM-entry in sakura and all references of the user stay valid.
-  5. **Rollback** (failure in step 2 or 3): close the copy, open the old object again, boot the VM
-     with it, `restore/finish/internal { success: false }` → ryokan deletes the copy and the cloned
-     secret and clears `restore_*`. The VM runs with its old content like before.
+  1. **Copy** (ryokan → onsen, the VM still runs): `restore/internal` generates a new `backend_id`
+     on the onsen-host of the snapshot, clones the secret of the snapshot in omamori
+     (`clone_secret`), stores both in `restore_*` and starts the copy in onsen. Sakura polls
+     `restore/internal`, until the copy is `READY`. If the volume of the VM is bigger than the
+     snapshot, ryokan grows the copy to this size, before it is `READY`.
+  2. **Prepare** (sakura): stop the VM and its cloud-hypervisor process.
+  3. **Switch** (sakura): open the copy with the cloned secret as
+     `/dev/mapper/ainari-vol-<new backend_id>` next to the still open old object, boot the VM with
+     it in a new cloud-hypervisor process and set it as `root_disk_path`.
+  4. **Finish** (boot successful): `restore/finish/internal { success: true }` → ryokan exchanges
+     `restore_*` with `host_uuid`, `backend_id` and `secret_uuid` in one transaction, then deletes
+     the old object in onsen and the old secret in omamori and clears `restore_*`. The volume keeps
+     its UUID and its name, so the VM-entry in sakura and all references of the user stay valid.
+     Sakura closes the old object afterwards.
+  5. **Rollback** (failure in step 1 or 3): close the copy, set the old object as `root_disk_path`
+     again, boot the VM with it, `restore/finish/internal { success: false }` → ryokan deletes the
+     copy and the cloned secret and clears `restore_*`. The VM runs with its old content like
+     before.
 
     - "Boot successful" means, that cloud-hypervisor booted the VM (`boot_vm`), like for all other
       boots. A broken guest-OS is not detected without a guest-agent; the snapshot still exists, so
       the restore can be repeated.
-    - Crash of sakura or ryokan in between: the `restore_*`-columns are the persistent state. After
-      a restart of sakura (`restart_after_host_restart.rs`) a VM, whose volume still has `restore_*`
-      set, is rolled back (step 5), because the switch was not confirmed. A failed deletion of the old
-      object in step 4 is repeated, it never touches the data of the VM.
+    - Crash of sakura or ryokan in between: the status `RESTORING` and the `restore_*`-columns are
+      the persistent state. The restart of sakura has no token for ryokan, so a VM, which is
+      `RESTORING`, is not started by `restart_after_host_restart.rs`. Its next start- or delete-task
+      rolls it back (step 5), because the switch was not confirmed. A failed deletion of the old
+      object in step 4 stays in `restore_*` and is repeated by the next restore or the deletion of
+      the volume, it never touches the data of the VM.
     - The copy has the same LUKS-volume-key as the snapshot, because onsen copies the encrypted file
       as it is. With its cloned secret, the lifecycles of both are independent (deleting the snapshot
       doesn't affect the restored volume). A re-encryption of the copy (`cryptsetup reencrypt`) is not
@@ -658,10 +663,10 @@ State at the end of the first implementation-session, so a new session can conti
 
 ### Done
 
-- V1 and V2 (onsen), V3 (ryokan, miko, clients) and V4 (hanami) are committed (`24ca9ef5` to
-  `d19d843c`).
-- V5 (sakura) is implemented, but **not committed yet**. It has to be reviewed and committed by
-  the human, before V6 starts.
+- V1 and V2 (onsen), V3 (ryokan, miko, clients), V4 (hanami) and V5 (sakura) are committed
+  (`24ca9ef5` to `caee3b5d`).
+- V6 (snapshots of volume-VMs) is implemented, but **not committed yet**. It has to be reviewed
+  and committed by the human, before V7 starts.
 - `make lint-docs` passes, the plans have no lint-errors anymore.
 
 ### Implemented differently than written above
@@ -684,24 +689,40 @@ State at the end of the first implementation-session, so a new session can conti
 - neko (section 2, "Privileged steps") was extended: unix-socket instead of `127.0.0.1:54515`,
   `stdin` in the proto, rules for `mkdir`, `mount`, `umount`, `losetup`, `cryptsetup` and `chown`.
 - The CLI-flags are `--volume_size` and `--volume`, like the other flags with `_`.
+- V6:
+    - a snapshot-volume is never attached read-only, because the restore copies it within onsen
+    - `attach/internal`, `attached/internal` and `detach/internal` attach a snapshot-volume as
+      write-target, while it is `CREATING`; it stays `CREATING`, until `status/internal` sets it
+      to `AVAILABLE` (only formatted and detached again) or `ERROR`
+    - `restore/internal` and `restore/finish/internal` take the `vm_uuid` of the VM
+    - a snapshot, which is bigger than the volume, is rejected with `409`, so the size of the
+      volume and the quota never change by a restore
+    - after the switch, the `restore_*`-columns hold the old object, until it is removed; a
+      snapshot, which is restored right now, can't be deleted
+    - the restore copies first and only shuts the VM down, when the copy is `READY` (section 6.4)
+    - `TaskSnapshotRestoreReq` has an optional `image_uuid` and the new `volume_uuid`
+    - the snapshot-copy uses the driver `host_device` of qemu-img for the mapper-devices
 
 ### Not verified yet
 
-- Nothing of V5 ran on a real stack: no image was built, no NFS-mount, no LUKS-mapping and no
-  boot of a volume-VM. First thing to do with a running local stack:
+- Nothing of V5 and V6 ran on a real stack: no image was built, no NFS-mount, no LUKS-mapping, no
+  boot of a volume-VM, no snapshot and no restore. First thing to do with a running local stack:
     - `make up local` builds the new images `neko` and `nfs` and needs the module `nfsd`
     - the ignored test `test_luks_volume_with_neko` of `sakura/src/core/volume/nfs.rs` needs a
       running neko with root-privileges
-    - the suite `volumes` of `testing/ainari_test` covers E2E 1, 2 and 3 (without checking a file
-      within the volume, which would need ssh over a floating ip-address)
+    - the suite `volumes` of `testing/ainari_test` covers E2E 1, 2, 3 and the API-part of 8
+      (without checking a file within the volume, which would need ssh over a floating
+      ip-address); E2E 9 and 10 need a manual test
 - Possible problems: the device-cgroup-rule `b 253:*` of sakura in docker-compose, the
   mount-propagation of `temporary_files/local/sakura*_volumes`, `DM_DISABLE_UDEV` of cryptsetup
   in the neko-container and the uid/gid `1000` of the user `ainari` (`NEKO_SOCKET_GID`).
 
 ### Next steps
 
-- V6 (snapshots of volume-VMs), afterwards V7 and V8. V8.2 also contains the vagrant-setup
-  of the volumes now (neko-sidecar in the operator, nix-based neko-image, NFS-server).
+- V7 (migration of volume-VMs), afterwards V8. V8.2 also contains the vagrant-setup of the
+  volumes now (neko-sidecar in the operator, nix-based neko-image, NFS-server).
+- The restore-dialog of the dashboard only knows snapshot-images, the selection of a
+  snapshot-volume is part of V8.1.
 - The OpenAPI-files of `docs/user/rest_api/` are only regenerated at the end of the feature (V8.3).
 
 ### Hints for the work

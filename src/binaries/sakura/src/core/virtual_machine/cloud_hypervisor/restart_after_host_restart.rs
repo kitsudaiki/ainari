@@ -23,6 +23,10 @@
 //! and is used again. After a reboot of the host it is gone and can only be opened again with
 //! the key of the volume, which requires the token of a user. Such a virtual_machine is marked as
 //! stopped, so its user starts it again.
+//!
+//! A virtual_machine, whose restore was interrupted, stays `RESTORING` and is not started here,
+//! because aborting the restore in ryokan requires the token of a user as well. Its next start
+//! aborts the restore and boots it with its old content.
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;

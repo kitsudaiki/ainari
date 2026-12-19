@@ -460,6 +460,7 @@ pub fn change_volume_status(
 /// Starts the deletion of a volume, which is not used by a virtual_machine.
 ///
 /// A volume in the state `DELETING` can be deleted again, so a failed deletion can be repeated.
+/// A snapshot, which is restored right now, is still copied and can't be deleted.
 ///
 /// # Arguments
 /// * `volume_uuid` - The UUID of the volume
@@ -471,16 +472,38 @@ pub fn start_delete(
     volume_uuid: &Uuid,
     context: &UserContext,
 ) -> Result<StatusChange, enums::DbError> {
-    change_volume_status(
-        volume_uuid,
-        &[
-            VolumeStatus::Available,
-            VolumeStatus::Error,
-            VolumeStatus::Deleting,
-        ],
-        VolumeStatus::Deleting,
-        context,
-    )
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    let result =
+        conn.transaction::<_, diesel::result::Error, _>(|conn| {
+            let restores = volumes
+                .filter(restore_snapshot_uuid.eq(volume_uuid.to_string()))
+                .select(count_star())
+                .first::<i64>(conn)?;
+            if restores > 0 {
+                return Ok(0);
+            }
+            diesel::update(volumes.filter(uuid.eq(volume_uuid.to_string()).and(
+                volume_status.eq_any(status_values(&[
+                    VolumeStatus::Available,
+                    VolumeStatus::Error,
+                    VolumeStatus::Deleting,
+                ])),
+            )))
+            .set((
+                volume_status.eq(VolumeStatus::Deleting.as_str()),
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(context.user_id.clone()),
+            ))
+            .execute(conn)
+        });
+    status_change(result)
 }
 
 /// Removes a volume from the database, after it was deleted in the onsen.
@@ -846,6 +869,441 @@ pub fn finish_detach(
             volume_status.eq(VolumeStatus::Available.as_str()),
             attached_vm_uuid.eq(None::<String>),
             attached_host_uuid.eq(None::<String>),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn),
+    )
+}
+
+/// Attaches a snapshot-volume, which is created right now, as target of the copy of the
+/// root-disk of a virtual_machine.
+///
+/// The snapshot stays `CREATING`, so it can't be used, before it is complete. Only one
+/// virtual_machine of the project of the context can attach it.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the snapshot-volume
+/// * `vm_uuid` - The virtual_machine, whose root-disk is copied into the snapshot
+/// * `sakura_host_uuid` - The sakura-host, which opens the snapshot
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is no snapshot, which
+///   is created, or already attached
+pub fn try_attach_snapshot_target(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    sakura_host_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    status_change(
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(project_id.eq(context.project_id.clone()))
+                    .and(is_snapshot.eq(true))
+                    .and(attached_vm_uuid.is_null())
+                    .and(volume_status.eq(VolumeStatus::Creating.as_str())),
+            ),
+        )
+        .set((
+            attached_vm_uuid.eq(Some(vm_uuid.to_string())),
+            attached_host_uuid.eq(Some(sakura_host_uuid.to_string())),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn),
+    )
+}
+
+/// Confirms, that a snapshot-volume, which is created right now, is open on the sakura-host.
+///
+/// The snapshot stays `CREATING`, only the information of the format is stored.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the snapshot-volume
+/// * `vm_uuid` - The virtual_machine, which attached the snapshot
+/// * `initialized` - True, if the sakura-host has formatted the snapshot
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the snapshot is not attached by
+///   the virtual_machine
+pub fn finish_attach_snapshot_target(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    initialized: bool,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    let target = volumes.filter(
+        uuid.eq(volume_uuid.to_string())
+            .and(is_snapshot.eq(true))
+            .and(attached_vm_uuid.eq(vm_uuid.to_string()))
+            .and(volume_status.eq(VolumeStatus::Creating.as_str())),
+    );
+    // an initialized snapshot never becomes uninitialized again
+    let result = if initialized {
+        diesel::update(target)
+            .set((
+                is_initialized.eq(true),
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(context.user_id.clone()),
+            ))
+            .execute(&mut *conn)
+    } else {
+        diesel::update(target)
+            .set((
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(context.user_id.clone()),
+            ))
+            .execute(&mut *conn)
+    };
+    status_change(result)
+}
+
+/// Detaches a snapshot-volume, which is created right now, after the sakura-host closed it.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the snapshot-volume
+/// * `vm_uuid` - The virtual_machine, which attached the snapshot
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the snapshot is not attached by
+///   the virtual_machine
+pub fn detach_snapshot_target(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    status_change(
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(is_snapshot.eq(true))
+                    .and(attached_vm_uuid.eq(vm_uuid.to_string()))
+                    .and(volume_status.eq(VolumeStatus::Creating.as_str())),
+            ),
+        )
+        .set((
+            attached_vm_uuid.eq(None::<String>),
+            attached_host_uuid.eq(None::<String>),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn),
+    )
+}
+
+/// Finishes the creation of a snapshot-volume.
+///
+/// A successful snapshot is `AVAILABLE` afterwards, which requires, that it was formatted and
+/// detached again, so a snapshot never changes after its creation. A failed snapshot is `ERROR`
+/// and only can be deleted, also when the sakura-host couldn't detach it anymore.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the snapshot-volume
+/// * `success` - True, if the root-disk was copied completely into the snapshot
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is no snapshot, which
+///   is created, or if a successful snapshot is still attached or not formatted
+pub fn finish_snapshot(
+    volume_uuid: &Uuid,
+    success: bool,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    let result = if success {
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(is_snapshot.eq(true))
+                    .and(is_initialized.eq(true))
+                    .and(attached_vm_uuid.is_null())
+                    .and(volume_status.eq(VolumeStatus::Creating.as_str())),
+            ),
+        )
+        .set((
+            volume_status.eq(VolumeStatus::Available.as_str()),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn)
+    } else {
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(is_snapshot.eq(true))
+                    .and(volume_status.eq(VolumeStatus::Creating.as_str())),
+            ),
+        )
+        .set((
+            volume_status.eq(VolumeStatus::Error.as_str()),
+            attached_vm_uuid.eq(None::<String>),
+            attached_host_uuid.eq(None::<String>),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn)
+    };
+    status_change(result)
+}
+
+/// Starts the restore of a snapshot into a volume, which is used by a virtual_machine.
+///
+/// The volume is `RESTORING` afterwards and stores the location and the secret of the copy of
+/// the snapshot. Only one restore of a volume can run at once and an object, which is still
+/// removed from an earlier restore, blocks the next restore.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+/// * `vm_uuid` - The virtual_machine, which uses the volume
+/// * `snapshot` - The snapshot-volume, which is restored
+/// * `copy_backend_id` - Name of the copy of the snapshot in the storage-backend
+/// * `copy_secret_uuid` - Secret of the copy, which is a clone of the secret of the snapshot
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not in use by the
+///   virtual_machine, migrated, restored right now or the snapshot is not available
+pub fn start_restore(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    snapshot: &VolumeEntry,
+    copy_backend_id: &Uuid,
+    copy_secret_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        // the snapshot can't be deleted, after the restore was started
+        let snapshot_available = volumes
+            .filter(
+                uuid.eq(snapshot.uuid.to_string())
+                    .and(project_id.eq(context.project_id.clone()))
+                    .and(is_snapshot.eq(true))
+                    .and(volume_status.eq(VolumeStatus::Available.as_str())),
+            )
+            .select(count_star())
+            .first::<i64>(conn)?;
+        if snapshot_available == 0 {
+            return Ok(0);
+        }
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(project_id.eq(context.project_id.clone()))
+                    .and(attached_vm_uuid.eq(vm_uuid.to_string()))
+                    .and(migration_host_uuid.is_null())
+                    .and(restore_backend_id.is_null())
+                    .and(volume_status.eq(VolumeStatus::InUse.as_str())),
+            ),
+        )
+        .set((
+            volume_status.eq(VolumeStatus::Restoring.as_str()),
+            restore_snapshot_uuid.eq(Some(snapshot.uuid.to_string())),
+            restore_host_uuid.eq(Some(snapshot.host_uuid.to_string())),
+            restore_backend_id.eq(Some(copy_backend_id.to_string())),
+            restore_secret_uuid.eq(Some(copy_secret_uuid.to_string())),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(conn)
+    });
+    status_change(result)
+}
+
+/// Switches a volume, which is restored, to the copy of the snapshot, after the virtual_machine
+/// was booted with it.
+///
+/// Location and secret of the volume and of the copy are exchanged in one transaction, so the
+/// volume keeps its UUID and name. The old object is stored in the `restore_*`-columns
+/// afterwards, until it was removed with `clear_restore_object`.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+/// * `vm_uuid` - The virtual_machine, which uses the volume
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not restored for
+///   the virtual_machine
+pub fn switch_restore(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    // the values are read first and set explicitly, because mysql and sqlite differ in the order,
+    // in which the columns of an update are assigned
+    let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        let target = volumes.filter(
+            uuid.eq(volume_uuid.to_string())
+                .and(attached_vm_uuid.eq(vm_uuid.to_string()))
+                .and(volume_status.eq(VolumeStatus::Restoring.as_str())),
+        );
+        let Some(volume) = target
+            .clone()
+            .select(VolumeEntry::as_select())
+            .first::<VolumeEntry>(conn)
+            .optional()?
+        else {
+            return Ok(0);
+        };
+        let (Some(copy_host), Some(copy_backend), Some(copy_secret)) = (
+            volume.restore_host_uuid,
+            volume.restore_backend_id,
+            volume.restore_secret_uuid,
+        ) else {
+            return Ok(0);
+        };
+        diesel::update(target)
+            .set((
+                volume_status.eq(VolumeStatus::InUse.as_str()),
+                host_uuid.eq(copy_host.to_string()),
+                backend_id.eq(copy_backend.to_string()),
+                secret_uuid.eq(copy_secret.to_string()),
+                is_initialized.eq(true),
+                restore_snapshot_uuid.eq(None::<String>),
+                restore_host_uuid.eq(Some(volume.host_uuid.to_string())),
+                restore_backend_id.eq(Some(volume.backend_id.to_string())),
+                restore_secret_uuid.eq(Some(volume.secret_uuid.to_string())),
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(context.user_id.clone()),
+            ))
+            .execute(conn)
+    });
+    status_change(result)
+}
+
+/// Aborts the restore of a volume, which keeps its old content.
+///
+/// The copy of the snapshot stays in the `restore_*`-columns, until it was removed with
+/// `clear_restore_object`.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+/// * `vm_uuid` - The virtual_machine, which uses the volume
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not restored for
+///   the virtual_machine
+pub fn abort_restore(
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    status_change(
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(attached_vm_uuid.eq(vm_uuid.to_string()))
+                    .and(volume_status.eq(VolumeStatus::Restoring.as_str())),
+            ),
+        )
+        .set((
+            volume_status.eq(VolumeStatus::InUse.as_str()),
+            restore_snapshot_uuid.eq(None::<String>),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn),
+    )
+}
+
+/// Forgets the object of a finished restore, after it was removed from the onsen and the
+/// omamori.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+/// * `object_backend_id` - Name of the removed object in the storage-backend
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is restored right now
+///   or has another object
+pub fn clear_restore_object(
+    volume_uuid: &Uuid,
+    object_backend_id: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    status_change(
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(restore_backend_id.eq(object_backend_id.to_string()))
+                    .and(volume_status.ne(VolumeStatus::Restoring.as_str())),
+            ),
+        )
+        .set((
+            restore_host_uuid.eq(None::<String>),
+            restore_backend_id.eq(None::<String>),
+            restore_secret_uuid.eq(None::<String>),
             updated_at.eq(Utc::now().to_rfc3339()),
             updated_by.eq(context.user_id.clone()),
         ))
@@ -1344,6 +1802,340 @@ mod tests {
         assert_eq!(
             ok(start_resize(&volume_uuid, 20, &LIMITS, &context)),
             VolumeResizeResult::IsSnapshot
+        );
+
+        hard_delete_project(project);
+    }
+
+    /// Adds a snapshot-volume with 10 GiB, which is still `CREATING`.
+    fn add_snapshot(host: &Uuid, context: &UserContext) -> Uuid {
+        let mut volume = entry(host, 10, context);
+        volume.is_snapshot = true;
+        let volume_uuid = volume.uuid;
+        assert_eq!(
+            add_volume(volume, &LIMITS, context).unwrap(),
+            VolumeAddResult::Added
+        );
+        volume_uuid
+    }
+
+    #[test]
+    #[serial]
+    fn test_snapshot_creation() {
+        let project = "test-volume-snapshot-creation";
+        let context = context(project);
+        hard_delete_project(project);
+        let host = add_host(true, false);
+        let snapshot = add_snapshot(&host, &context);
+        let vm = Uuid::new_v4();
+        let sakura = Uuid::new_v4();
+
+        // a snapshot is only attached as target of the copy, by one virtual_machine
+        assert_eq!(
+            ok(try_attach(&snapshot, &vm, &sakura, &context)),
+            StatusChange::WrongStatus
+        );
+        let other = self::context("test-volume-other");
+        assert_eq!(
+            ok(try_attach_snapshot_target(&snapshot, &vm, &sakura, &other)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(try_attach_snapshot_target(
+                &snapshot, &vm, &sakura, &context
+            )),
+            StatusChange::Changed
+        );
+        assert_eq!(
+            ok(try_attach_snapshot_target(
+                &snapshot,
+                &Uuid::new_v4(),
+                &sakura,
+                &context
+            )),
+            StatusChange::WrongStatus
+        );
+
+        // the snapshot stays CREATING, while it is attached and formatted
+        assert_eq!(
+            ok(finish_attach_snapshot_target(
+                &snapshot,
+                &Uuid::new_v4(),
+                true,
+                &context
+            )),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(finish_attach_snapshot_target(
+                &snapshot, &vm, true, &context
+            )),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&snapshot, &context));
+        assert_eq!(volume.volume_status, "CREATING");
+        assert!(volume.is_initialized);
+        assert_eq!(volume.attached_vm_uuid, Some(vm));
+
+        // an attached snapshot is not finished and not deleted
+        assert_eq!(
+            ok(finish_snapshot(&snapshot, true, &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(start_delete(&snapshot, &context)),
+            StatusChange::WrongStatus
+        );
+
+        assert_eq!(
+            ok(detach_snapshot_target(&snapshot, &vm, &context)),
+            StatusChange::Changed
+        );
+        assert_eq!(
+            ok(detach_snapshot_target(&snapshot, &vm, &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(finish_snapshot(&snapshot, true, &context)),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&snapshot, &context));
+        assert_eq!(volume.volume_status, "AVAILABLE");
+        assert_eq!(volume.attached_host_uuid, None);
+
+        // a finished snapshot never changes again
+        assert_eq!(
+            ok(try_attach_snapshot_target(
+                &snapshot, &vm, &sakura, &context
+            )),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(finish_snapshot(&snapshot, false, &context)),
+            StatusChange::WrongStatus
+        );
+
+        hard_delete_project(project);
+    }
+
+    #[test]
+    #[serial]
+    fn test_snapshot_failure() {
+        let project = "test-volume-snapshot-failure";
+        let context = context(project);
+        hard_delete_project(project);
+        let host = add_host(true, false);
+        let vm = Uuid::new_v4();
+
+        // a snapshot, which was never formatted, can't become AVAILABLE
+        let snapshot = add_snapshot(&host, &context);
+        assert_eq!(
+            ok(finish_snapshot(&snapshot, true, &context)),
+            StatusChange::WrongStatus
+        );
+
+        // a failed snapshot is ERROR, also if it is still attached, and can be deleted
+        ok(try_attach_snapshot_target(
+            &snapshot,
+            &vm,
+            &Uuid::new_v4(),
+            &context,
+        ));
+        assert_eq!(
+            ok(finish_snapshot(&snapshot, false, &context)),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&snapshot, &context));
+        assert_eq!(volume.volume_status, "ERROR");
+        assert_eq!(volume.attached_vm_uuid, None);
+        assert_eq!(ok(start_delete(&snapshot, &context)), StatusChange::Changed);
+
+        // only snapshots are finished
+        let volume_uuid = add(&host, 10, &context).0;
+        assert_eq!(
+            ok(finish_snapshot(&volume_uuid, false, &context)),
+            StatusChange::WrongStatus
+        );
+
+        // snapshots count to the quota of the project
+        hard_delete_volumes(project);
+        for _ in 0..LIMITS.max_volume {
+            add_snapshot(&host, &context);
+        }
+        assert_eq!(add(&host, 1, &context).1, VolumeAddResult::TooManyVolumes);
+
+        hard_delete_project(project);
+    }
+
+    #[test]
+    #[serial]
+    fn test_restore() {
+        let project = "test-volume-restore";
+        let context = context(project);
+        hard_delete_project(project);
+        let host = add_host(true, false);
+        let snapshot_host = add_host(true, false);
+        let vm = Uuid::new_v4();
+
+        let mut snapshot = entry(&snapshot_host, 10, &context);
+        snapshot.is_snapshot = true;
+        let snapshot_uuid = snapshot.uuid;
+        add_volume(snapshot, &LIMITS, &context).unwrap();
+        set_available(&snapshot_uuid, &context);
+        let snapshot = ok(get_volume(&snapshot_uuid, &context));
+
+        let volume_uuid = add_available(&host, &context);
+        let old = ok(get_volume(&volume_uuid, &context));
+        let copy_backend = Uuid::new_v4();
+        let copy_secret = Uuid::new_v4();
+        let restore = |vm: &Uuid| {
+            ok(start_restore(
+                &volume_uuid,
+                vm,
+                &snapshot,
+                &copy_backend,
+                &copy_secret,
+                &context,
+            ))
+        };
+
+        // only a volume in use by the virtual_machine is restored
+        assert_eq!(restore(&vm), StatusChange::WrongStatus);
+        attach(&volume_uuid, &vm, &Uuid::new_v4(), &context);
+        ok(finish_attach(&volume_uuid, &vm, true, &context));
+        assert_eq!(restore(&Uuid::new_v4()), StatusChange::WrongStatus);
+
+        assert_eq!(restore(&vm), StatusChange::Changed);
+        let volume = ok(get_volume(&volume_uuid, &context));
+        assert_eq!(volume.volume_status, "RESTORING");
+        assert_eq!(volume.restore_snapshot_uuid, Some(snapshot_uuid));
+        assert_eq!(volume.restore_host_uuid, Some(snapshot_host));
+        assert_eq!(volume.restore_backend_id, Some(copy_backend));
+        assert_eq!(volume.restore_secret_uuid, Some(copy_secret));
+
+        // no second restore, no detach and no deletion of the snapshot during the restore
+        assert_eq!(restore(&vm), StatusChange::WrongStatus);
+        assert_eq!(
+            ok(start_detach(&volume_uuid, &vm, &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(start_delete(&snapshot_uuid, &context)),
+            StatusChange::WrongStatus
+        );
+        {
+            let mut conn = db_handle::DB_CONN.lock();
+            assert_eq!(count_volumes_on_host(&mut conn, &snapshot_host).unwrap(), 2);
+        }
+
+        // the switch keeps UUID and name and remembers the old object for its removal
+        assert_eq!(
+            ok(switch_restore(&volume_uuid, &Uuid::new_v4(), &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(switch_restore(&volume_uuid, &vm, &context)),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&volume_uuid, &context));
+        assert_eq!(volume.uuid, old.uuid);
+        assert_eq!(volume.name, old.name);
+        assert_eq!(volume.volume_status, "IN_USE");
+        assert_eq!(volume.host_uuid, snapshot_host);
+        assert_eq!(volume.backend_id, copy_backend);
+        assert_eq!(volume.secret_uuid, copy_secret);
+        assert_eq!(volume.restore_snapshot_uuid, None);
+        assert_eq!(volume.restore_host_uuid, Some(old.host_uuid));
+        assert_eq!(volume.restore_backend_id, Some(old.backend_id));
+        assert_eq!(volume.restore_secret_uuid, Some(old.secret_uuid));
+        assert_eq!(
+            ok(switch_restore(&volume_uuid, &vm, &context)),
+            StatusChange::WrongStatus
+        );
+
+        // the next restore waits, until the old object is removed
+        assert_eq!(restore(&vm), StatusChange::WrongStatus);
+        assert_eq!(
+            ok(clear_restore_object(&volume_uuid, &copy_backend, &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(clear_restore_object(
+                &volume_uuid,
+                &old.backend_id,
+                &context
+            )),
+            StatusChange::Changed
+        );
+        assert_eq!(
+            ok(get_volume(&volume_uuid, &context)).restore_backend_id,
+            None
+        );
+        assert_eq!(
+            ok(start_delete(&snapshot_uuid, &context)),
+            StatusChange::Changed
+        );
+
+        hard_delete_project(project);
+    }
+
+    #[test]
+    #[serial]
+    fn test_restore_abort() {
+        let project = "test-volume-restore-abort";
+        let context = context(project);
+        hard_delete_project(project);
+        let host = add_host(true, false);
+        let vm = Uuid::new_v4();
+
+        let mut snapshot = entry(&host, 10, &context);
+        snapshot.is_snapshot = true;
+        let snapshot_uuid = snapshot.uuid;
+        add_volume(snapshot, &LIMITS, &context).unwrap();
+        let snapshot = ok(get_volume(&snapshot_uuid, &context));
+
+        let volume_uuid = add_available(&host, &context);
+        attach(&volume_uuid, &vm, &Uuid::new_v4(), &context);
+        ok(finish_attach(&volume_uuid, &vm, true, &context));
+        let old = ok(get_volume(&volume_uuid, &context));
+        let copy_backend = Uuid::new_v4();
+        let restore = |snapshot: &VolumeEntry| {
+            ok(start_restore(
+                &volume_uuid,
+                &vm,
+                snapshot,
+                &copy_backend,
+                &Uuid::new_v4(),
+                &context,
+            ))
+        };
+
+        // only an available snapshot is restored
+        assert_eq!(restore(&snapshot), StatusChange::WrongStatus);
+        set_available(&snapshot_uuid, &context);
+        let volume = ok(get_volume(&volume_uuid, &context));
+        assert_eq!(restore(&volume), StatusChange::WrongStatus);
+        assert_eq!(restore(&snapshot), StatusChange::Changed);
+
+        // a failed restore keeps the old content and remembers the copy for its removal
+        assert_eq!(
+            ok(abort_restore(&volume_uuid, &vm, &context)),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&volume_uuid, &context));
+        assert_eq!(volume.volume_status, "IN_USE");
+        assert_eq!(volume.backend_id, old.backend_id);
+        assert_eq!(volume.secret_uuid, old.secret_uuid);
+        assert_eq!(volume.host_uuid, old.host_uuid);
+        assert_eq!(volume.restore_snapshot_uuid, None);
+        assert_eq!(volume.restore_backend_id, Some(copy_backend));
+        assert_eq!(
+            ok(abort_restore(&volume_uuid, &vm, &context)),
+            StatusChange::WrongStatus
+        );
+        assert_eq!(
+            ok(clear_restore_object(&volume_uuid, &copy_backend, &context)),
+            StatusChange::Changed
         );
 
         hard_delete_project(project);
