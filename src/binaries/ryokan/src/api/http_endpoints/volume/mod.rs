@@ -232,7 +232,7 @@ async fn object_connection(
 /// * `Err(ErrorResponse)` - If the miko can't be asked
 async fn volume_limits(context: &UserContext) -> Result<VolumeLimits, ErrorResponse> {
     let quota = get_quota(
-        &config::CONFIG.miko,
+        &config::miko_endpoint(),
         &context.token,
         &context.project_id,
         config::CONFIG.skip_tls_verification,

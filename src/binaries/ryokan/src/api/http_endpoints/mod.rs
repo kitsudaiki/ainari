@@ -32,7 +32,7 @@ pub mod volume;
 
 /// Returns the endpoint of the omamori, requested from the miko.
 async fn get_omamori_endpoint() -> Result<Endpoint, ErrorResponse> {
-    let miko_endpoint = &config::CONFIG.miko;
+    let miko_endpoint = &config::miko_endpoint();
     let endpoints = get_endpoints(miko_endpoint, config::CONFIG.skip_tls_verification)
         .await
         .map_err(|e| map_ainari_error_to_api_response(e, None))?;

@@ -1497,6 +1497,38 @@ pub fn force_detach(
     )
 }
 
+/// Removes all volumes of the project of a test without any checks.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<usize>` - The number of removed volumes
+#[cfg(test)]
+pub fn remove_volumes_of_project(project: &str) -> QueryResult<usize> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+    diesel::delete(volumes.filter(project_id.eq(project))).execute(&mut *conn)
+}
+
+/// Marks a volume of a test as used by a virtual_machine without any checks.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+#[cfg(test)]
+pub fn attach_for_test(volume_uuid: &Uuid) {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+    diesel::update(volumes.filter(uuid.eq(volume_uuid.to_string())))
+        .set((
+            volume_status.eq(VolumeStatus::InUse.as_str()),
+            attached_vm_uuid.eq(Some(Uuid::new_v4().to_string())),
+            attached_host_uuid.eq(Some(Uuid::new_v4().to_string())),
+        ))
+        .execute(&mut *conn)
+        .unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

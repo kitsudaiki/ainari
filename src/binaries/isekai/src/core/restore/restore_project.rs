@@ -202,8 +202,13 @@ impl Restorer<'_> {
             .step(&format!("restore disk of virtual_machine {old_uuid}"));
         let image_uuid = self.restore_disk_image(virtual_machine).await?;
 
+        // the root-disk of a volume can't be replaced, so such a virtual_machine is created again
+        // with a new volume, while its old volume stays with its content
         let result = match existing {
-            Some(existing) if existing.disk_size == hanami_vm.disk_size => {
+            Some(existing)
+                if existing.disk_size == hanami_vm.disk_size
+                    && virtual_machine.volume.is_none() =>
+            {
                 self.job
                     .step(&format!("replace root-disk of virtual_machine {uuid}"));
                 self.replace_root_disk(&existing, hanami_vm, &image_uuid)
@@ -213,13 +218,14 @@ impl Restorer<'_> {
             existing => {
                 if existing.is_some() {
                     self.job.step(&format!(
-                        "delete virtual_machine {uuid} with other disk-size"
+                        "delete virtual_machine {uuid} with other root-disk"
                     ));
                     self.delete_virtual_machine(&uuid).await?;
                 }
                 self.job.step(&format!("create virtual_machine {uuid}"));
                 self.create_virtual_machine(
                     hanami_vm,
+                    virtual_machine.volume.as_ref(),
                     uuid,
                     true,
                     &network_uuid,

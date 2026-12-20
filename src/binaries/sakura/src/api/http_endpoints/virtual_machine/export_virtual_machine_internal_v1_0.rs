@@ -51,6 +51,15 @@ pub async fn export_virtual_machine_internal(
         map_db_uuid_get_delete_error("virtual_machine", &virtual_machine_uuid, e, Some(&context))
     })?;
 
+    let disk_type = virtual_machine.disk_type().map_err(|e| {
+        ainari_api::report_internal_error!(
+            Some(&context),
+            "Invalid disk-type of virtual_machine with UUID '{}' in database: {e}",
+            virtual_machine.uuid
+        );
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })?;
+
     Ok(Json(SakuraVirtualMachineExport {
         uuid: virtual_machine.uuid,
         name: virtual_machine.name,
@@ -58,6 +67,8 @@ pub async fn export_virtual_machine_internal(
         number_of_cores: virtual_machine.number_of_cores,
         memory_size: virtual_machine.memory_size,
         disk_size: virtual_machine.disk_size,
+        disk_type,
+        volume_uuid: virtual_machine.volume_uuid,
         image_uuid: virtual_machine.image_uuid,
         public_key_uuid: virtual_machine.public_key_uuid,
         network_uuid: virtual_machine.network_uuid,

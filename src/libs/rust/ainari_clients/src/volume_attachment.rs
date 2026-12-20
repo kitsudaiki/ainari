@@ -286,6 +286,44 @@ pub async fn set_snapshot_volume_status(
     handle_response(response, "volume", &volume_uuid.to_string()).await
 }
 
+/// Creates a new, empty volume over the user-API of ryokan, which waits, until it is available.
+///
+/// # Arguments
+///
+/// * `ryokan_endpoint` - The endpoint configuration for the Ryokan service
+/// * `token` - The authentication token for the API
+/// * `internal_api_key` - The internal API key for accessing protected endpoints
+/// * `name` - Name of the volume
+/// * `size` - Size of the volume in GiB
+/// * `insecure_client` - Whether to use an insecure (HTTP) client instead of HTTPS
+///
+/// # Returns
+///
+/// The new volume, or an `AinariError` like `Conflict`, if the quota is exceeded.
+pub async fn create_volume_in_ryokan(
+    ryokan_endpoint: &ainari_config::Endpoint,
+    token: &str,
+    internal_api_key: &Secret,
+    name: &str,
+    size: u64,
+    insecure_client: bool,
+) -> Result<VolumeResp, AinariError> {
+    let address = ryokan_endpoint.internal_address.clone();
+    let client = prepare_client(&address, insecure_client)?;
+    let url = format!("{address}/v1alpha/volume");
+
+    let response = client
+        .post(url)
+        .insert_header(("Authorization", format!("Bearer {token}")))
+        .insert_header(("X-Internal-API-Key", internal_api_key.reveal()))
+        .send_json(&VolumeCreateReq {
+            name: name.to_string(),
+            size,
+        })
+        .await;
+    handle_response(response, "volume", name).await
+}
+
 /// Deletes a volume over the user-API of ryokan, like a failed snapshot-volume.
 ///
 /// # Arguments

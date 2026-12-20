@@ -358,11 +358,13 @@ pub async fn get_virtual_machine_host(
 /// * `virtual_machine_uuid` - The reserved virtual_machine
 /// * `image_uuid` - Image or snapshot, which the virtual_machine boots from
 /// * `public_key_uuid` - Public-key, which is injected into the virtual_machine
+/// * `volume_uuid` - Volume, which is the root-disk and gets the image, or None for a local disk
 /// * `insecure_client` - Whether to use an insecure (HTTP) client instead of HTTPS
 ///
 /// # Returns
 ///
 /// A `Result` containing the new task, which can be polled, or an `AinariError`.
+#[allow(clippy::too_many_arguments)]
 pub async fn create_virtual_machine_task(
     sakura_address: &str,
     token: &String,
@@ -370,6 +372,7 @@ pub async fn create_virtual_machine_task(
     virtual_machine_uuid: &Uuid,
     image_uuid: &Uuid,
     public_key_uuid: &Uuid,
+    volume_uuid: Option<&Uuid>,
     insecure_client: bool,
 ) -> Result<TaskResp, AinariError> {
     let client = prepare_client(sakura_address, insecure_client)?;
@@ -379,7 +382,7 @@ pub async fn create_virtual_machine_task(
         vm_uuid: *virtual_machine_uuid,
         image_uuid: Some(*image_uuid),
         public_key_uuid: *public_key_uuid,
-        volume_uuid: None,
+        volume_uuid: volume_uuid.copied(),
     };
 
     let response = client

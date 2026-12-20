@@ -105,7 +105,7 @@ async fn check_image_quota(context: &UserContext) -> Result<(), ErrorResponse> {
         })?;
 
     // check the maximum number of images defined in miko
-    let miko_endpoint = &config::CONFIG.miko;
+    let miko_endpoint = &config::miko_endpoint();
     let quota = get_quota(
         miko_endpoint,
         &context.token,
@@ -165,8 +165,11 @@ async fn remove_failed_image(
         log::error!("Failed to delete file of failed image {image_uuid}: {e}");
     }
 
-    let endpoints = match get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification)
-        .await
+    let endpoints = match get_endpoints(
+        &config::miko_endpoint(),
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
     {
         Ok(endpoints) => endpoints,
         Err(e) => {

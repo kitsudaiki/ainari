@@ -14,4 +14,6 @@
 
 pub mod http_endpoints;
 pub mod http_server;
+#[cfg(test)]
+mod http_tests;
 pub mod routes;

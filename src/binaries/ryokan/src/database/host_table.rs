@@ -481,6 +481,20 @@ pub fn delete_all_host() -> Result<(), enums::DbError> {
     }
 }
 
+/// Removes a host of a test without any checks.
+///
+/// # Arguments
+/// * `host_uuid` - The UUID of the host
+///
+/// # Returns
+/// * `QueryResult<usize>` - The number of removed hosts
+#[cfg(test)]
+pub fn remove_test_host(host_uuid: &Uuid) -> QueryResult<usize> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::hosts::dsl::*;
+    diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

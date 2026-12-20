@@ -214,6 +214,7 @@ mod tests {
         NetworkFilterExport, PublicKeyExport, SakuraVirtualMachineExport, SecretExport,
     };
     use ainari_api_structs::network_filter_structs::FilterDirection;
+    use ainari_api_structs::virtual_machine_structs::DiskType;
     use std::net::Ipv4Addr;
 
     fn network(uuid: Uuid) -> NetworkExport {
@@ -265,6 +266,8 @@ mod tests {
                 number_of_cores: 1,
                 memory_size: 1 << 30,
                 disk_size: 10,
+                disk_type: DiskType::Local,
+                volume_uuid: None,
                 image_uuid: Uuid::new_v4(),
                 public_key_uuid,
                 network_uuid: Uuid::new_v4(),
@@ -275,6 +278,7 @@ mod tests {
                 path: disk_path(&uuid),
                 secret_uuid,
             },
+            volume: None,
         }
     }
 

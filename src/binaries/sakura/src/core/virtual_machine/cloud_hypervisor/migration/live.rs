@@ -23,8 +23,10 @@
 //! 2. `receive_live` (target): the seed-image is pulled, the volume is opened and a new
 //!    cloud-hypervisor process waits for the virtual_machine on a local socket.
 //! 3. `send_live` (source): cloud-hypervisor sends the virtual_machine to the target, which
-//!    continues it. The source stops its process and closes the volume afterwards. A failed
-//!    send keeps the virtual_machine running on the source.
+//!    continues it. The send runs in the background of cloud-hypervisor, so its end is the end
+//!    of the channel, and it was only successful, if the process of the source exits afterwards.
+//!    The source closes the volume then. A failed send keeps the virtual_machine running on the
+//!    source.
 //! 4. `finish_live` (target): the virtual_machine is taken over and the volume confirmed in ryokan.
 //!
 //! A failed migration is rolled back like a cold one: the target removes its copy and aborts the
@@ -55,7 +57,6 @@ use ainari_common::error::AinariError;
 use ainari_common::functions::create_directory;
 
 use super::super::create_ch_virtual_machine::spawn_empty_vmm;
-use super::super::delete_ch_virtual_machine::stop_vmm;
 use super::super::{
     connect_to_vmm, mark_error_on_failure, set_vm_state, vm_directory, vm_socket_path, vmm_exited,
 };
@@ -75,11 +76,15 @@ const LISTEN_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time, which the target waits for the end of the receipt, after the source finished sending
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Time, which the channel gets to finish, after cloud-hypervisor of the source finished sending
-const CHANNEL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum duration of the send, after which cloud-hypervisor of the source gives it up
+const SEND_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
-/// Time, which cloud-hypervisor of the source gets to exit by itself after a successful send
-const VMM_EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Time, which the channel gets beyond `SEND_TIMEOUT`, before it is dropped
+const CHANNEL_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Time, which cloud-hypervisor of the source gets to exit by itself after the end of the
+/// channel. It only exits after a successful send.
+const VMM_EXIT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Interval, in which the target checks the socket and the receipt
 const POLL_INTERVAL: Duration = Duration::from_millis(200);
@@ -293,8 +298,10 @@ async fn wait_for_listener(uuid: &Uuid, socket_path: &str) -> Result<(), AinariE
 ///
 /// cloud-hypervisor sends the virtual_machine to a local socket, which is forwarded over the
 /// channel to the target. It copies the memory, while the virtual_machine runs, and pauses it
-/// only for the last part, after which the target continues it. Afterwards the process on this
-/// host is stopped and the volume closed. A failed send keeps the virtual_machine running here.
+/// only for the last part, after which the target continues it. The api-call only starts the
+/// send, which ends with the channel. Only after a successful send, the process on this host
+/// exits by itself, so this decides the result, and the volume is closed afterwards. A failed
+/// send keeps the virtual_machine running here.
 ///
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine
@@ -346,13 +353,17 @@ pub async fn send_live_ch_virtual_machine(
     let client = socket_based_api_client(vm_socket_path(uuid));
     let mut send_data = SendMigrationData::new(format!("unix:{socket_path}"));
     send_data.local = Some(false);
+    send_data.timeout_s = Some(SEND_TIMEOUT.as_secs() as i64);
     let send = async {
         client
             .vm_send_migration_put(send_data)
             .await
             .map_err(|e| AinariError::internal(format!("Send of VM {uuid} failed: {e:?}")))
     };
-    let result = run_send(send, forward).await;
+    let result = match run_send(send, forward).await {
+        Ok(()) => wait_for_sent_vmm_exit(uuid).await,
+        Err(e) => Err(e),
+    };
     let _ = fs::remove_file(&socket_path);
 
     if let Err(e) = result {
@@ -368,17 +379,7 @@ pub async fn send_live_ch_virtual_machine(
     log::info!("VM {uuid} was sent to {target_address}");
 
     // the virtual_machine runs on the target now, so a failure here leaves only something
-    // behind, which is removed with the virtual_machine. cloud-hypervisor exits by itself after
-    // a successful send, which is only waited for.
-    let deadline = Instant::now() + VMM_EXIT_TIMEOUT;
-    while !vmm_exited(uuid) && Instant::now() < deadline {
-        tokio::time::sleep(POLL_INTERVAL).await;
-    }
-    if !vmm_exited(uuid)
-        && let Err(e) = stop_vmm(uuid, &vm_socket_path(uuid)).await
-    {
-        log::error!("Failed to stop the process of the sent VM {uuid}: {e}");
-    }
+    // behind, which is removed with the virtual_machine
     if let Some(volume_uuid) = &virtual_machine_data.volume_uuid
         && let Err(e) = close_local_volume(volume_uuid, &session.token(context).await?).await
     {
@@ -389,41 +390,65 @@ pub async fn send_live_ch_virtual_machine(
     Ok(())
 }
 
-/// Runs the send of cloud-hypervisor together with the channel.
+/// Runs the start of the send of cloud-hypervisor together with the channel.
 ///
-/// The result of cloud-hypervisor decides, if the virtual_machine was sent. The channel only
-/// waits for a connection of cloud-hypervisor, which never comes, if the send fails early, so it
-/// is dropped then. After a successful send, the channel gets a moment to finish.
+/// The api-call of cloud-hypervisor only starts the send, which runs in the background and ends
+/// with the channel. A rejected start fails at once, then the channel, which waits for a
+/// connection of cloud-hypervisor, which never comes, is dropped. Otherwise the end of the
+/// channel is waited for. Its result doesn't decide, if the virtual_machine was sent, only the
+/// exit of cloud-hypervisor afterwards.
 ///
 /// # Arguments
-/// * `send` - The send of cloud-hypervisor
+/// * `send` - The start of the send of cloud-hypervisor
 /// * `forward` - The channel to the target
 ///
 /// # Returns
-/// The result of the send.
+/// * `Ok(())` if the send was started and the channel ended
+/// * `Err(AinariError)` if cloud-hypervisor rejected the send
 async fn run_send<S, F>(send: S, forward: F) -> Result<(), AinariError>
 where
     S: Future<Output = Result<(), AinariError>>,
     F: Future<Output = Result<(), AinariError>>,
 {
-    match select(pin!(send), pin!(forward)).await {
-        Either::Left((send_result, forward)) => {
-            if send_result.is_ok() {
-                match tokio::time::timeout(CHANNEL_TIMEOUT, forward).await {
-                    Ok(Err(e)) => log::warn!("Channel of the migration ended with: {e}"),
-                    Err(_) => log::warn!("Channel of the migration didn't end after the send"),
-                    Ok(Ok(())) => {}
-                }
-            }
-            send_result
+    let forward_result = match select(pin!(send), pin!(forward)).await {
+        Either::Left((Err(e), _)) => return Err(e),
+        Either::Left((Ok(()), forward)) => {
+            tokio::time::timeout(SEND_TIMEOUT + CHANNEL_TIMEOUT, forward).await
         }
         Either::Right((forward_result, send)) => {
-            if let Err(e) = forward_result {
-                log::warn!("Channel of the migration ended with: {e}");
-            }
-            send.await
+            send.await?;
+            Ok(forward_result)
         }
+    };
+    match forward_result {
+        Ok(Err(e)) => log::warn!("Channel of the migration ended with: {e}"),
+        Err(_) => log::warn!("Channel of the migration didn't end after the send"),
+        Ok(Ok(())) => {}
     }
+    Ok(())
+}
+
+/// Waits for the exit of cloud-hypervisor of the source after the end of the channel, which only
+/// happens after a successful send. After a failed send, cloud-hypervisor continues the
+/// virtual_machine.
+///
+/// # Arguments
+/// * `uuid` - Unique identifier of the virtual_machine
+///
+/// # Returns
+/// * `Ok(())` if cloud-hypervisor exited, so the virtual_machine was sent
+/// * `Err(AinariError)` if it still runs within `VMM_EXIT_TIMEOUT`
+async fn wait_for_sent_vmm_exit(uuid: &Uuid) -> Result<(), AinariError> {
+    let deadline = Instant::now() + VMM_EXIT_TIMEOUT;
+    while !vmm_exited(uuid) {
+        if Instant::now() >= deadline {
+            return Err(AinariError::internal(format!(
+                "Send of VM {uuid} failed, it still runs on this host"
+            )));
+        }
+        tokio::time::sleep(POLL_INTERVAL).await;
+    }
+    Ok(())
 }
 
 /// Takes over a virtual_machine, which was received by this target host.
@@ -538,6 +563,18 @@ mod tests {
         // a channel, which failed, doesn't decide the result
         assert!(run_send(async { Ok(()) }, failed()).await.is_ok());
         assert!(run_send(failed(), async { Ok(()) }).await.is_err());
+
+        // the end of a started send is the end of the channel, which is waited for
+        let (sender, receiver) = futures::channel::oneshot::channel::<()>();
+        let forward = async {
+            let _ = receiver.await;
+            Ok(())
+        };
+        let send = async {
+            let _ = sender.send(());
+            Ok(())
+        };
+        assert!(run_send(send, forward).await.is_ok());
     }
 
     #[actix_web::test]

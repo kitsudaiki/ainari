@@ -82,11 +82,24 @@ pub struct BackupDisk {
     pub secret_uuid: Uuid,
 }
 
+/// Volume, which was the root-disk of a virtual_machine. Its content is saved as the disk of the
+/// virtual_machine, so a new volume with the same size is created by the restore.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct BackupVolume {
+    /// name of the volume
+    pub name: String,
+    /// size of the volume in GiB
+    pub size: u64,
+}
+
 /// Virtual_machine within the metadata of sakura.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct BackupVirtualMachine {
     pub config: SakuraVirtualMachineExport,
     pub disk: BackupDisk,
+    /// volume, which was the root-disk, or None for a local root-disk
+    #[serde(default)]
+    pub volume: Option<BackupVolume>,
 }
 
 /// Content of the metadata-file of sakura.
@@ -173,6 +186,7 @@ pub fn decrypt_metadata<T: DeserializeOwned>(
 mod tests {
     use super::*;
     use crate::core::TEST_KDF_PARAMS;
+    use ainari_api_structs::virtual_machine_structs::DiskType;
     use ainari_common::secret::Secret;
 
     fn keys(passphrase: &str) -> BackupKeys {
@@ -209,6 +223,38 @@ mod tests {
         let decrypted: RyokanMetadata =
             decrypt_metadata(RYOKAN_METADATA, &encrypted, &keys).unwrap();
         assert_eq!(decrypted, data);
+    }
+
+    #[test]
+    fn test_virtual_machine_with_volume() {
+        let mut virtual_machine = serde_json::json!({
+            "config": {
+                "uuid": Uuid::new_v4(), "name": "vm", "vm_state": "RUNNING",
+                "number_of_cores": 1, "memory_size": 1024, "disk_size": 10,
+                "image_uuid": Uuid::new_v4(), "public_key_uuid": Uuid::new_v4(),
+                "network_uuid": Uuid::new_v4(), "internal_ip": "192.168.100.2",
+                "mac_address": "52:54:00:00:00:01",
+            },
+            "disk": {"path": "disk", "secret_uuid": Uuid::new_v4()},
+        });
+
+        // a backup without volumes has virtual_machines with a local disk
+        let parsed: BackupVirtualMachine = serde_json::from_value(virtual_machine.clone()).unwrap();
+        assert_eq!(parsed.config.disk_type, DiskType::Local);
+        assert_eq!(parsed.volume, None);
+
+        virtual_machine["config"]["disk_type"] = "VOLUME".into();
+        virtual_machine["config"]["volume_uuid"] = Uuid::new_v4().to_string().into();
+        virtual_machine["volume"] = serde_json::json!({"name": "root", "size": 20});
+        let parsed: BackupVirtualMachine = serde_json::from_value(virtual_machine).unwrap();
+        assert_eq!(parsed.config.disk_type, DiskType::Volume);
+        assert_eq!(
+            parsed.volume,
+            Some(BackupVolume {
+                name: "root".to_string(),
+                size: 20
+            })
+        );
     }
 
     #[test]

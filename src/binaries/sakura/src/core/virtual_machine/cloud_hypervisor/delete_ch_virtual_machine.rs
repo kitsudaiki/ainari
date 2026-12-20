@@ -27,6 +27,7 @@ use ainari_clients::volume_attachment::{detach_volume, get_volume_internal};
 use ainari_common::enums::DbError;
 use ainari_common::error::AinariError;
 
+use super::migration::volume::release_migrated_volume;
 use super::restore_ch_virtual_machine::finish_interrupted_restore;
 use super::{vm_directory, vm_serial_log_path, vm_socket_path, vm_temp_directory};
 use crate::config;
@@ -96,7 +97,9 @@ pub async fn delete_ch_virtual_machine(
 ///
 /// A volume, which doesn't exist anymore or isn't attached by the virtual_machine anymore, was
 /// already detached by an earlier try. A volume, which is attached by another virtual_machine, is
-/// not touched.
+/// not touched. A migration of the volume to this host, which was not finished, like after a
+/// failed receipt of a live migration, is aborted first, because a migrated volume can't be
+/// detached.
 ///
 /// # Arguments
 /// * `vm_uuid` - Unique identifier of the virtual_machine
@@ -116,15 +119,16 @@ async fn detach_volume_of_vm(
     let endpoints =
         get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
     let token = session.token(context).await?;
-    let volume = match get_volume_internal(
-        &endpoints.ryokan,
-        &token,
-        &config::INTERNAL_API_KEY,
-        volume_uuid,
-        config::CONFIG.skip_tls_verification,
-    )
-    .await
-    {
+    let get_volume = || {
+        get_volume_internal(
+            &endpoints.ryokan,
+            &token,
+            &config::INTERNAL_API_KEY,
+            volume_uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+    };
+    let mut volume = match get_volume().await {
         Ok(volume) => volume,
         Err(AinariError::NotFound(_)) => {
             log::warn!("Volume {volume_uuid} of VM {vm_uuid} doesn't exist anymore.");
@@ -132,6 +136,11 @@ async fn detach_volume_of_vm(
         }
         Err(e) => return Err(e),
     };
+    if volume.attached_vm_uuid == Some(*vm_uuid) && volume.migration_host_uuid.is_some() {
+        log::warn!("Abort the unfinished migration of volume {volume_uuid} of VM {vm_uuid}");
+        release_migrated_volume(vm_uuid, volume_uuid, &token).await?;
+        volume = get_volume().await?;
+    }
     if volume
         .attached_vm_uuid
         .is_some_and(|attached| attached != *vm_uuid)

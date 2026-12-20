@@ -25,10 +25,11 @@ use ainari_clients::virtual_machine::{
     is_virtual_machine_deleted, reserve_virtual_machine_internal,
     restore_virtual_machine_from_backup, stop_virtual_machine_task,
 };
+use ainari_clients::volume_attachment::{create_volume_in_ryokan, delete_volume_in_ryokan};
 use ainari_common::error::AinariError;
 
 use super::Restorer;
-use crate::core::bundle::BackupVirtualMachine;
+use crate::core::bundle::{BackupVirtualMachine, BackupVolume};
 
 /// Power-state of a running virtual_machine in sakura
 const STATE_RUNNING: &str = "RUNNING";
@@ -43,7 +44,9 @@ impl<'a> Restorer<'a> {
     ///
     /// Without `force` an existing virtual_machine with the same UUID stays untouched and the
     /// backup is restored as new virtual_machine under the UUID of the plan. With `force` the
-    /// root-disk of the existing virtual_machine is replaced.
+    /// root-disk of the existing virtual_machine is replaced. A virtual_machine, whose root-disk
+    /// was a volume, gets a new volume with the content of the backup, an existing one is not
+    /// replaced.
     pub(super) async fn restore_virtual_machine(
         &mut self,
         virtual_machine: &BackupVirtualMachine,
@@ -78,6 +81,13 @@ impl<'a> Restorer<'a> {
             .iter()
             .find(|entry| entry.uuid == old_uuid);
         let result = match existing {
+            Some(existing) if self.restore.force && virtual_machine.volume.is_some() => {
+                Err(AinariError::Conflict(format!(
+                    "Virtual_machine '{}' has a volume as root-disk, which is not replaced. \
+                     Delete the virtual_machine, before the backup is restored.",
+                    existing.uuid
+                )))
+            }
             Some(existing) if self.restore.force => {
                 self.job
                     .step(&format!("replace root-disk of virtual_machine {old_uuid}"));
@@ -89,6 +99,7 @@ impl<'a> Restorer<'a> {
                 self.job.step(&format!("create virtual_machine {old_uuid}"));
                 self.create_virtual_machine(
                     hanami_vm,
+                    virtual_machine.volume.as_ref(),
                     self.new_uuid(&old_uuid),
                     existing.is_none(),
                     &network_uuid,
@@ -229,14 +240,89 @@ impl<'a> Restorer<'a> {
     ///
     /// It gets the given UUID and, if requested, its original addresses. If the addresses are
     /// used by another virtual_machine, hanami selects new ones, and if also the UUID is used, a
-    /// new UUID.
+    /// new UUID. A virtual_machine, whose root-disk was a volume, gets a new volume with the size
+    /// of the backup, into which sakura writes the snapshot-image. The new volume is deleted
+    /// again, if the virtual_machine can't be created.
     ///
     /// # Returns
     ///
     /// The UUID of the new virtual_machine and the internal address of its sakura-host.
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn create_virtual_machine(
         &self,
         backup: &HanamiVirtualMachineExport,
+        volume: Option<&BackupVolume>,
+        uuid: Uuid,
+        keep_addresses: bool,
+        network_uuid: &Uuid,
+        image_uuid: &Uuid,
+        public_key_uuid: &Uuid,
+    ) -> Result<(Uuid, String), AinariError> {
+        let volume_uuid = match volume {
+            Some(volume) => Some(
+                create_volume_in_ryokan(
+                    &self.services.endpoints.ryokan,
+                    &self.services.token().await?,
+                    self.services.key(),
+                    &volume.name,
+                    volume.size,
+                    self.services.insecure(),
+                )
+                .await?
+                .uuid,
+            ),
+            None => None,
+        };
+        let created = self
+            .create_virtual_machine_with_disk(
+                backup,
+                volume_uuid.as_ref(),
+                uuid,
+                keep_addresses,
+                network_uuid,
+                image_uuid,
+                public_key_uuid,
+            )
+            .await;
+        if created.is_err()
+            && let Some(volume_uuid) = &volume_uuid
+        {
+            self.delete_failed_volume(volume_uuid).await;
+        }
+        created
+    }
+
+    /// Deletes the volume of a virtual_machine, which couldn't be restored. A failure is only
+    /// logged, because the restore already has its own error.
+    async fn delete_failed_volume(&self, volume_uuid: &Uuid) {
+        let deleted = match self.services.token().await {
+            Ok(token) => {
+                delete_volume_in_ryokan(
+                    &self.services.endpoints.ryokan,
+                    &token,
+                    self.services.key(),
+                    volume_uuid,
+                    self.services.insecure(),
+                )
+                .await
+            }
+            Err(e) => Err(e),
+        };
+        if let Err(e) = deleted {
+            log::warn!("Failed to delete the volume {volume_uuid} of a failed restore: {e}");
+        }
+    }
+
+    /// Reserves and creates the virtual_machine with a local disk or with the given volume.
+    ///
+    /// # Returns
+    ///
+    /// The UUID of the new virtual_machine and the internal address of its sakura-host.
+    #[allow(clippy::too_many_arguments)]
+    async fn create_virtual_machine_with_disk(
+        &self,
+        backup: &HanamiVirtualMachineExport,
+        volume_uuid: Option<&Uuid>,
         uuid: Uuid,
         keep_addresses: bool,
         network_uuid: &Uuid,
@@ -249,15 +335,18 @@ impl<'a> Restorer<'a> {
                 backup.uuid
             ))
         })?;
+        let (disk_type, disk_size) = match volume_uuid {
+            Some(_) => (DiskType::Volume, 0),
+            None => (DiskType::Local, backup.disk_size),
+        };
         let mut request = VirtualMachineReserveInternalReq {
             uuid: Some(uuid),
             name: backup.name.clone(),
             network_uuid: *network_uuid,
             number_of_cores,
             memory_size: backup.memory_size,
-            // the restore of virtual_machines with a volume follows with the volume-support of isekai
-            disk_type: DiskType::Local,
-            disk_size: backup.disk_size,
+            disk_type,
+            disk_size,
             internal_ip: keep_addresses.then_some(backup.internal_ip),
             mac_address: keep_addresses.then(|| backup.mac_address.clone()),
             isolated_host: false,
@@ -296,6 +385,7 @@ impl<'a> Restorer<'a> {
             &reserved,
             image_uuid,
             public_key_uuid,
+            volume_uuid,
             self.services.insecure(),
         )
         .await?;

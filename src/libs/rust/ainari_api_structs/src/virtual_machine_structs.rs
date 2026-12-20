@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 use uuid::Uuid;
-use validator::Validate;
+use validator::{Validate, ValidationError};
 
 /// Kind of the root-disk of a virtual_machine.
 #[derive(
@@ -114,6 +114,7 @@ pub struct VirtualMachineInternalCreateReq {
 /// backup. Unlike `VirtualMachineCreateReq` the resources are given directly instead of a vm-type,
 /// and the UUID and the addresses can be predefined.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+#[validate(schema(function = "validate_local_disk_size"))]
 pub struct VirtualMachineReserveInternalReq {
     /// UUID of the virtual_machine. Without it, a new UUID is generated.
     #[serde(default)]
@@ -129,9 +130,9 @@ pub struct VirtualMachineReserveInternalReq {
     /// Kind of the root-disk of the virtual_machine
     #[serde(default)]
     pub disk_type: DiskType,
-    /// size of the local root-disk of the virtual_machine in GiB. It is ignored for a volume,
-    /// which doesn't use local disk-space.
-    #[validate(range(min = 1))]
+    /// size of the local root-disk of the virtual_machine in GiB, at least 1 for a local disk. It
+    /// is ignored for a volume, which doesn't use local disk-space.
+    #[validate(range(min = 0))]
     pub disk_size: i64,
     /// internal IP-address within the network. Without it, the next free one is used.
     #[serde(default)]
@@ -199,9 +200,49 @@ pub struct VirtualMachineListResp {
     pub virtual_machines: Vec<VirtualMachineBasicResp>,
 }
 
+/// Checks, that a local root-disk has a size. A volume uses no local disk-space, so its
+/// disk-size is ignored.
+///
+/// # Arguments
+/// * `request` - The reservation
+///
+/// # Returns
+/// * `Ok(())` if the disk-size fits to the disk-type
+/// * `Err(ValidationError)` if a local disk has no size
+fn validate_local_disk_size(
+    request: &VirtualMachineReserveInternalReq,
+) -> Result<(), ValidationError> {
+    if request.disk_type == DiskType::Local && request.disk_size < 1 {
+        return Err(ValidationError::new("disk_size")
+            .with_message("a local disk needs a disk_size of at least 1 GiB".into()));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_reserve_internal_disk_size() {
+        let request = |disk_type, disk_size| VirtualMachineReserveInternalReq {
+            uuid: None,
+            name: "virtual-machine".to_string(),
+            network_uuid: Uuid::new_v4(),
+            number_of_cores: 1,
+            memory_size: 1024,
+            disk_type,
+            disk_size,
+            internal_ip: None,
+            mac_address: None,
+            isolated_host: false,
+        };
+        assert!(request(DiskType::Local, 10).validate().is_ok());
+        assert!(request(DiskType::Local, 0).validate().is_err());
+        // a volume uses no local disk-space
+        assert!(request(DiskType::Volume, 0).validate().is_ok());
+        assert!(request(DiskType::Volume, -1).validate().is_err());
+    }
 
     #[test]
     fn disk_type_roundtrip() {
