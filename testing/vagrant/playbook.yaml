@@ -122,7 +122,7 @@
       # the image of the mysql-server is pulled from docker hub
       mysql: []
       torii: [torii]
-      sakura: [sakura, torii]
+      sakura: [sakura, neko, torii]
     # the operator can be scheduled on every node, so every node gets its image
     images: "{{ (group_names | map('extract', images_of_group) | flatten + ['operator']) | unique }}"
   tasks:
@@ -144,6 +144,51 @@
       loop: "{{ images }}"
       changed_when: true
 
+
+- name: Export the volumes of the onsen-hosts over NFS
+  hosts: onsen
+  become: true
+  tasks:
+    - name: Install the NFS-server
+      ansible.builtin.apt:
+        name: nfs-kernel-server
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # onsen.backend.local.volumesHostPath of testing/vagrant/ainari.yaml. Neko opens the files as
+    # root, so root is not mapped to an unprivileged user. Only the cipher-text of the volumes is
+    # stored here.
+    - name: Create the directory of the volumes
+      ansible.builtin.file:
+        path: "{{ onsen_volumes_path }}"
+        state: directory
+        mode: "0755"
+
+    # The package of the NFS-server doesn't create it, but exportfs reads it, if it exists.
+    - name: Create the directory of the additional exports
+      ansible.builtin.file:
+        path: /etc/exports.d
+        state: directory
+        mode: "0755"
+
+    - name: Export the directory of the volumes to the private network
+      ansible.builtin.copy:
+        dest: /etc/exports.d/ainari-volumes.exports
+        content: "{{ onsen_volumes_path }} 192.168.56.0/24(rw,sync,no_subtree_check,no_root_squash)\n"
+        mode: "0644"
+      register: exports
+
+    - name: Start the NFS-server
+      ansible.builtin.service:
+        name: nfs-kernel-server
+        state: started
+        enabled: true
+
+    - name: Reload the exports
+      ansible.builtin.command: exportfs -ra
+      when: exports.changed
+      changed_when: true
 
 - name: Connect the gateway at the edge to the virtual machine ainari-torii
   hosts: torii
@@ -352,6 +397,21 @@
       delegate_to: "{{ item }}"
       loop: "{{ groups['sakura'] }}"
 
+    # Provided before the rollout, so it can be watched from the host while waiting.
+    - name: Provide the kubeconfig for the host
+      ansible.builtin.fetch:
+        src: /etc/rancher/k3s/k3s.yaml
+        dest: "{{ repo_dir }}/temporary_files/vagrant/kubeconfig"
+        flat: true
+
+    - name: Point the kubeconfig of the host to the k3s-server
+      ansible.builtin.replace:
+        path: "{{ repo_dir }}/temporary_files/vagrant/kubeconfig"
+        regexp: "https://127.0.0.1:6443"
+        replace: "https://{{ node_ip }}:6443"
+      delegate_to: localhost
+      become: false
+
     - name: Create the namespace with the CA
       ansible.builtin.shell: |
         kubectl create namespace {{ k8s_namespace }}
@@ -382,17 +442,3 @@
       ansible.builtin.command: >
         kubectl --namespace {{ k8s_namespace }} wait ainari/ainari --for=condition=Ready --timeout=900s
       changed_when: false
-
-    - name: Provide the kubeconfig for the host
-      ansible.builtin.fetch:
-        src: /etc/rancher/k3s/k3s.yaml
-        dest: "{{ repo_dir }}/temporary_files/vagrant/kubeconfig"
-        flat: true
-
-    - name: Point the kubeconfig of the host to the k3s-server
-      ansible.builtin.replace:
-        path: "{{ repo_dir }}/temporary_files/vagrant/kubeconfig"
-        regexp: "https://127.0.0.1:6443"
-        replace: "https://{{ node_ip }}:6443"
-      delegate_to: localhost
-      become: false

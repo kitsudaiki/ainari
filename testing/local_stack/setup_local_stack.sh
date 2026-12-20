@@ -76,23 +76,52 @@ ip link delete veth-host > /dev/null 2>&1 || true
 
 # The LUKS-mappings, loop-devices and NFS-mounts of the volumes are objects of the kernel of the
 # host, which neko created, so they survive the containers and are removed here.
+#
+# A device on an NFS-mount, whose network-namespace is gone, like after the containers were removed
+# before their volumes, can't be released anymore and blocks the command in the kernel. So every
+# release runs in the background and is given up after a while, which leaves the device until the
+# next reboot.
+release() {
+    "$@" > /dev/null 2>&1 &
+    local pid=$!
+    for _ in $(seq 1 20); do
+        kill -0 "$pid" 2> /dev/null || return 0
+        sleep 0.5
+    done
+    echo "WARNING: '$*' hangs on an unreachable NFS-mount, it is released by the next reboot."
+}
+
 cleanup_volumes() {
     for mapping in /dev/mapper/ainari-vol-*; do
-        [ -e "$mapping" ] && dmsetup remove "$(basename "$mapping")" > /dev/null 2>&1
+        [ -e "$mapping" ] && release dmsetup remove "$(basename "$mapping")"
     done
-    for mount_dir in "$PROJECT_DIR"/temporary_files/local/sakura*_volumes/*; do
-        [ -d "$mount_dir" ] || continue
-        losetup --list --noheadings --output NAME,BACK-FILE | while read -r device file; do
-            case "$file" in "$mount_dir"/*) losetup --detach "$device" ;; esac
+    # The mounts are taken from the mount-table instead of the directory, because every access to a
+    # hard NFS-mount blocks, when its server is gone, like after an interrupted shutdown.
+    grep -F " $PROJECT_DIR/temporary_files/local/sakura" /proc/self/mounts | \
+        while read -r _ mount_dir _; do
+            umount --force --lazy "$mount_dir" > /dev/null 2>&1 || true
         done
-        umount --lazy "$mount_dir" > /dev/null 2>&1 || true
+    # The loop-devices show their file relative to the root of the NFS-export, so they are found
+    # by the name of the file of a volume: '<backend_id>.img'.
+    losetup --list --noheadings --output NAME,BACK-FILE | while read -r device file _; do
+        if [[ "$file" =~ ^/[0-9a-f-]{36}\.img$ ]]; then
+            release losetup --detach "$device"
+        fi
     done
     return 0
 }
 
-if [ "$1" == "--down" ]; then
-    docker compose down --remove-orphans --volumes
+# Stops the stack. The virtual machines, their LUKS-mappings, loop-devices and NFS-mounts are
+# removed first, while the NFS-server still runs, because the hard NFS-mounts on the host block
+# every access, after their server is gone, and the server can't be stopped, while it serves them.
+stop_stack() {
+    docker compose stop sakura sakura-2 neko neko-2 > /dev/null 2>&1 || true
     cleanup_volumes
+    docker compose down --remove-orphans --volumes
+}
+
+if [ "$1" == "--down" ]; then
+    stop_stack
     if [ -n "$DEFAULT_IF" ]; then
         remove_nat_rules "$DEFAULT_IF"
     fi
@@ -100,8 +129,7 @@ if [ "$1" == "--down" ]; then
     exit 0
 fi
 
-docker compose down --remove-orphans --volumes > /dev/null 2>&1 || true
-cleanup_volumes
+stop_stack > /dev/null 2>&1 || true
 
 # the container 'nfs' exports the volumes of onsen with the NFS-server of the kernel
 if ! modprobe nfsd; then

@@ -12,6 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+# directory of the volumes on the onsen-hosts, which is exported over NFS
+# (onsen.backend.local.volumesHostPath in testing/vagrant/ainari.yaml)
+onsen_volumes_path: /var/lib/ainari/onsen-volumes
+
 # versions of the software, which the playbook installs
 k3s_version: "v1.36.4+k3s1"
 # the same version as in testing/kind/setup_kind_stack.sh

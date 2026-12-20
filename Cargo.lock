@@ -4629,6 +4629,7 @@ dependencies = [
  "ainari_files",
  "apistos",
  "apistos-schemars",
+ "awc",
  "base64 0.23.1",
  "bytes",
  "chrono",
