@@ -33,8 +33,10 @@ use ainari_api_structs::user_context::UserContext;
 
 The file is sent as a single zstd-frame, which contains the size and a checksum of the content.
 The size of the uncompressed file is also sent in the header `X-Migration-File-Size`. The
-virtual_machine has to be prepared and its cloud-hypervisor process stopped, so the file doesn't
-change during the transfer."###,
+virtual_machine has to be prepared. For the root-disk its cloud-hypervisor process has to be
+stopped, so the disk doesn't change during the transfer. The read-only seed-image is also sent,
+while the virtual_machine still runs for its live migration. A root-disk, which is a volume, is not transferred, because the target
+opens the volume itself (`409`)."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -50,9 +52,18 @@ pub async fn get_migration_file_internal(
         super::get_prepared_virtual_machine(&virtual_machine_uuid, &context)?;
 
     // the preparation stops the process, which would still write into the disk otherwise
-    if FilePath::new(&vm_socket_path(&virtual_machine_uuid)).exists() {
+    if path.file == MigrationFile::RootDisk
+        && FilePath::new(&vm_socket_path(&virtual_machine_uuid)).exists()
+    {
         return Err(ErrorResponse::Conflict(format!(
             "Virtual_machine '{virtual_machine_uuid}' still has a running cloud-hypervisor process."
+        )));
+    }
+
+    if path.file == MigrationFile::RootDisk && virtual_machine_data.volume_uuid.is_some() {
+        return Err(ErrorResponse::Conflict(format!(
+            "The root-disk of virtual_machine '{virtual_machine_uuid}' is a volume, which is not \
+             transferred."
         )));
     }
 

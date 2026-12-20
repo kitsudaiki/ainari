@@ -19,12 +19,15 @@ pub mod create_volume_v1_0;
 pub mod delete_volume_v1_0;
 pub mod detach_volume_internal_v1_0;
 pub mod finish_restore_volume_internal_v1_0;
+pub mod finish_volume_migration_internal_v1_0;
+pub mod force_detach_volume_admin_v1_0;
 pub mod get_volume_count_v1_0;
 pub mod get_volume_internal_v1_0;
 pub mod get_volume_v1_0;
 pub mod list_volume_v1_0;
 pub mod resize_volume_v1_0;
 pub mod restore_volume_internal_v1_0;
+pub mod start_volume_migration_internal_v1_0;
 pub mod update_volume_status_internal_v1_0;
 
 use uuid::Uuid;
@@ -144,6 +147,7 @@ fn volume_internal_resp(volume: VolumeEntry) -> Result<VolumeInternalResp, Error
         secret_uuid: volume.secret_uuid,
         attached_vm_uuid: volume.attached_vm_uuid,
         attached_host_uuid: volume.attached_host_uuid,
+        migration_host_uuid: volume.migration_host_uuid,
         restore_backend_id: volume.restore_backend_id,
         restore_host_uuid: volume.restore_host_uuid,
         project_id: volume.project_id,

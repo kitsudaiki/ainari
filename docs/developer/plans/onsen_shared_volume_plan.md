@@ -661,10 +661,9 @@ State at the end of the first implementation-session, so a new session can conti
 
 ### Done
 
-- V1 and V2 (onsen), V3 (ryokan, miko, clients), V4 (hanami) and V5 (sakura) are committed
-  (`24ca9ef5` to `caee3b5d`).
-- V6 (snapshots of volume-VMs) is implemented, but **not committed yet**. It has to be reviewed
-  and committed by the human, before V7 starts.
+- V1 to V6 are committed (`24ca9ef5` to `388ebdad`).
+- V7 (migration of volume-VMs) is implemented, but **not committed yet**. It has to be reviewed
+  and committed by the human, before V8 starts.
 - `make lint-docs` passes, the plans have no lint-errors anymore.
 
 ### Implemented differently than written above
@@ -700,6 +699,27 @@ State at the end of the first implementation-session, so a new session can conti
     - the restore copies first and only shuts the VM down, when the copy is `READY` (section 6.4)
     - `TaskSnapshotRestoreReq` has an optional `image_uuid` and the new `volume_uuid`
     - the snapshot-copy uses the driver `host_device` of qemu-img for the mapper-devices
+- V7:
+    - the cold migration uses `migration/internal` and `migration/finish/internal` of ryokan as
+      well, so the volume never becomes `AVAILABLE` during a migration: the source closes the
+      volume in `prepare`, the target opens it in `import` and confirms it at the end; `remove`
+      on the target aborts the migration of the volume
+    - `migration/internal` takes `vm_uuid`, `migration/finish/internal` also `target_host_uuid`,
+      so repeated requests are accepted
+    - `force_detach/admin` doesn't touch snapshot-volumes and volumes, which are restored
+    - the channel is a websocket (`actix-ws`) of the internal api of the target
+      (`migration/stream/internal`); hanami generates the one-time token and gives it to both
+      hosts with `live/receive` and `live/send`
+    - the steps are the tasks `MigrationLivePrepare` (source), `MigrationLiveReceive` (target),
+      `MigrationLiveSend` (source) and `MigrationLiveFinish` (target); the rollback uses the
+      existing `remove` (target) and `cancel` with `boot` (source)
+    - `live` of the migrate-request is optional: without it, a running volume-VM is migrated
+      live; a stopped volume-VM is always migrated cold
+    - cloud-hypervisor keeps the paths of the source in the received configuration, so all
+      sakura-hosts need the same `local_vm_storage_path` for the live migration
+    - both sakura-hosts of the docker-compose setup share one kernel, so the target reuses the
+      LUKS-mapping of the source: the source only closes a volume, which is still attached to
+      it, and failures to close it after a live migration are only logged
 
 ### Verified on the local stack
 
@@ -718,14 +738,17 @@ State at the end of the first implementation-session, so a new session can conti
 
 ### Not verified yet
 
+- E2E 5 (live migration fails in the middle) needs a manual test.
+
 - The ignored test `test_luks_volume_with_neko` of `sakura/src/core/volume/nfs.rs`, which needs a
   running neko with root-privileges.
 - E2E 9 and 10 (failed and interrupted restore) need a manual test.
 
 ### Next steps
 
-- V7 (migration of volume-VMs), afterwards V8. V8.2 also contains the vagrant-setup of the
-  volumes now (neko-sidecar in the operator, nix-based neko-image, NFS-server).
+- V8. V8.2 also contains the vagrant-setup of the volumes now (neko-sidecar in the operator,
+  nix-based neko-image, NFS-server), which is needed to test the live migration between separate
+  kernels.
 - The restore-dialog of the dashboard only knows snapshot-images, the selection of a
   snapshot-volume is part of V8.1.
 - The OpenAPI-files of `docs/user/rest_api/` are only regenerated at the end of the feature (V8.3).

@@ -171,6 +171,8 @@ pub struct VolumeInternalResp {
     pub attached_vm_uuid: Option<Uuid>,
     /// Sakura-host, which has the volume open
     pub attached_host_uuid: Option<Uuid>,
+    /// Target sakura-host during a migration of the virtual_machine
+    pub migration_host_uuid: Option<Uuid>,
     /// Name of the copy of a snapshot in the storage-backend during a restore, or of the
     /// replaced object, which is still removed after the restore
     pub restore_backend_id: Option<Uuid>,
@@ -208,6 +210,26 @@ pub struct VolumeAttachedInternalReq {
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
 pub struct VolumeDetachInternalReq {
     pub vm_uuid: Uuid,
+}
+
+/// Request of the target sakura-host of a migration to open the volume of the virtual_machine.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeMigrationInternalReq {
+    /// Virtual_machine, which uses the volume
+    pub vm_uuid: Uuid,
+    /// Sakura-host, which runs the virtual_machine after the migration
+    pub target_host_uuid: Uuid,
+}
+
+/// Request to finish the migration of the virtual_machine of a volume.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct VolumeMigrationFinishInternalReq {
+    /// Virtual_machine, which uses the volume
+    pub vm_uuid: Uuid,
+    /// Target sakura-host of the migration
+    pub target_host_uuid: Uuid,
+    /// True, if the virtual_machine runs on the target now, otherwise it stays on the source
+    pub success: bool,
 }
 
 /// Request of a sakura-host to register a new snapshot-volume, into which it copies the

@@ -531,6 +531,9 @@ not together with a virtual machine.
   `max_volume_size` of the [quota](#quotas).
 - A volume, which is used by a virtual machine, can't be deleted.
 - Volumes can only be created, if an onsen-host supports them, which depends on its config.
+- A volume, which stays attached by a sakura-host, which doesn't run anymore, can be released by an
+  admin with `POST /v1alpha/volume/<VOLUME_UUID>/force_detach/admin` of ryokan. The admin has to
+  make sure, that the host is really off, otherwise two hosts write into the volume.
 
 === "CLI"
 
@@ -904,10 +907,18 @@ virtual machine keeps all of its resources.
     Only admins are allowed to migrate virtual machines.
 
 A virtual machine can be moved to another sakura-host, for example to empty a host for its
-maintenance. It is a cold migration: the virtual machine is shut down gracefully, its disk is
-transferred directly to the new host and it is booted there again, if it was running before. It
-keeps its UUID, its internal IP, its `torii_address`, its floating IP and its
+maintenance. It keeps its UUID, its internal IP, its `torii_address`, its floating IP and its
 [network filters](#network-filters).
+
+- cold migration: the virtual machine is shut down gracefully, its local disk is transferred
+  directly to the new host and it is booted there again, if it was running before. A
+  [volume](#volumes) is not transferred, but opened by the new host.
+- live migration: a running virtual machine with a volume is moved without stopping it. Its memory
+  is sent over an encrypted channel between the hosts, it is only paused for the last part of the
+  transfer. A short loss of packets is possible, until the network routes to the new host.
+- a running virtual machine with a volume is migrated live by default, `--live=false` (`live` in
+  the SDK) forces a cold migration. A virtual machine with a local disk can't be migrated live
+  (`409`), a stopped one is always migrated cold.
 
 The migration runs in the background. While the virtual machine is moved, its `vm_state` is
 `MIGRATING` and it can not be started, stopped, rebooted, snapshotted or deleted and its network
@@ -918,7 +929,7 @@ started on its current host again.
 === "CLI"
 
     ```bash
-    ainarictl vm migrate -t <TARGET_HOST_UUID> <VIRTUAL_MACHINE_UUID>
+    ainarictl vm migrate -t <TARGET_HOST_UUID> [--live[=false]] <VIRTUAL_MACHINE_UUID>
     ```
 
     example:
@@ -945,6 +956,11 @@ started on its current host again.
     result = virtual_machine.migrate_virtual_machine(context,
                                                      virtual_machine_uuid,
                                                      target_host_uuid)
+    # force a cold migration of a running virtual machine with a volume
+    result = virtual_machine.migrate_virtual_machine(context,
+                                                     virtual_machine_uuid,
+                                                     target_host_uuid,
+                                                     live=False)
 
     # example-content of result:
     #

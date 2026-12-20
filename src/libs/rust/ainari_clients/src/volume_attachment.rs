@@ -402,3 +402,89 @@ pub async fn finish_volume_restore(
     )
     .await
 }
+
+/// Allows this sakura-host, which is the target of a migration, to open the volume of the
+/// virtual_machine.
+///
+/// # Arguments
+///
+/// * `ryokan_endpoint` - The endpoint configuration for the Ryokan service
+/// * `token` - The authentication token for the API
+/// * `internal_api_key` - The internal API key for accessing protected endpoints
+/// * `volume_uuid` - The UUID of the volume
+/// * `vm_uuid` - The migrated virtual_machine
+/// * `target_host_uuid` - This sakura-host, which runs the virtual_machine afterwards
+/// * `insecure_client` - Whether to use an insecure (HTTP) client instead of HTTPS
+///
+/// # Returns
+///
+/// The volume with its connection, or an `AinariError` like `Conflict`, if it can't be migrated.
+pub async fn start_volume_migration(
+    ryokan_endpoint: &ainari_config::Endpoint,
+    token: &str,
+    internal_api_key: &Secret,
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    target_host_uuid: &Uuid,
+    insecure_client: bool,
+) -> Result<VolumeAttachInternalResp, AinariError> {
+    let body = VolumeMigrationInternalReq {
+        vm_uuid: *vm_uuid,
+        target_host_uuid: *target_host_uuid,
+    };
+    post_volume_action(
+        ryokan_endpoint,
+        token,
+        internal_api_key,
+        volume_uuid,
+        "migration",
+        &body,
+        insecure_client,
+    )
+    .await
+}
+
+/// Finishes the migration of the virtual_machine of a volume.
+///
+/// # Arguments
+///
+/// * `ryokan_endpoint` - The endpoint configuration for the Ryokan service
+/// * `token` - The authentication token for the API
+/// * `internal_api_key` - The internal API key for accessing protected endpoints
+/// * `volume_uuid` - The UUID of the volume
+/// * `vm_uuid` - The migrated virtual_machine
+/// * `target_host_uuid` - Target sakura-host of the migration
+/// * `success` - True, if the virtual_machine runs on the target now
+/// * `insecure_client` - Whether to use an insecure (HTTP) client instead of HTTPS
+///
+/// # Returns
+///
+/// The volume, or an `AinariError` like `Conflict`, if it is not migrated by the
+/// virtual_machine.
+#[allow(clippy::too_many_arguments)]
+pub async fn finish_volume_migration(
+    ryokan_endpoint: &ainari_config::Endpoint,
+    token: &str,
+    internal_api_key: &Secret,
+    volume_uuid: &Uuid,
+    vm_uuid: &Uuid,
+    target_host_uuid: &Uuid,
+    success: bool,
+    insecure_client: bool,
+) -> Result<VolumeInternalResp, AinariError> {
+    let body = VolumeMigrationFinishInternalReq {
+        vm_uuid: *vm_uuid,
+        target_host_uuid: *target_host_uuid,
+        success,
+    };
+    post_volume_action(
+        ryokan_endpoint,
+        token,
+        internal_api_key,
+        volume_uuid,
+        "migration/finish",
+        &body,
+        insecure_client,
+    )
+    .await
+}

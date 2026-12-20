@@ -52,11 +52,16 @@ func ReserveVirtualMachine(context AccessContext, name string, vmTypeUuid string
 // MigrateVirtualMachine moves a virtual machine to another sakura-host, which is only allowed for
 // admins. The migration runs in the background, so the call returns, as soon as it was accepted,
 // with the uuids of the virtual machine and of its current and its new host. The virtual machine
-// is in the state MIGRATING, while it is moved.
-func MigrateVirtualMachine(context AccessContext, virtual_machineUuid string, targetHostUuid string) (map[string]interface{}, error) {
+// is in the state MIGRATING, while it is moved. With live set to true, a running virtual machine
+// with a volume is moved without stopping it, false forces a cold migration and nil lets hanami
+// decide (live for a running virtual machine with a volume, otherwise cold).
+func MigrateVirtualMachine(context AccessContext, virtual_machineUuid string, targetHostUuid string, live *bool) (map[string]interface{}, error) {
 	path := fmt.Sprintf("v1alpha/virtual_machine/%s/migrate/admin", virtual_machineUuid)
 	jsonBody := map[string]interface{}{
 		"target_host_uuid": targetHostUuid,
+	}
+	if live != nil {
+		jsonBody["live"] = *live
 	}
 	return SendPost(context, context.HanamiAddress, path, jsonBody)
 }

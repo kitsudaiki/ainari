@@ -52,6 +52,9 @@ pub fn v1alpha_routes() -> Scope {
                 .service(resource("/migration/internal").route(
                     post().to(import_virtual_machine_internal_v1_0::import_virtual_machine_internal),
                 ))
+                .service(resource("/migration/live/receive/internal").route(post().to(
+                    receive_live_migration_internal_v1_0::receive_live_migration_internal,
+                )))
                 .service(
                     resource("/{virtual_machine_uuid}/migration/internal")
                         .route(get().to(get_migration_internal_v1_0::get_migration_internal))
@@ -64,6 +67,18 @@ pub fn v1alpha_routes() -> Scope {
                 ))
                 .service(resource("/{virtual_machine_uuid}/migration/cancel/internal").route(
                     post().to(cancel_migration_internal_v1_0::cancel_migration_internal),
+                ))
+                .service(resource("/{virtual_machine_uuid}/migration/live/prepare/internal").route(
+                    post().to(prepare_live_migration_internal_v1_0::prepare_live_migration_internal),
+                ))
+                .service(resource("/{virtual_machine_uuid}/migration/live/send/internal").route(
+                    post().to(send_live_migration_internal_v1_0::send_live_migration_internal),
+                ))
+                .service(resource("/{virtual_machine_uuid}/migration/live/finish/internal").route(
+                    post().to(finish_live_migration_internal_v1_0::finish_live_migration_internal),
+                ))
+                .service(resource("/{virtual_machine_uuid}/migration/stream/internal").route(
+                    get().to(get_migration_stream_internal_v1_0::get_migration_stream_internal),
                 ))
                 .service(
                     resource("/{virtual_machine_uuid}/migration/file/{file}/internal").route(

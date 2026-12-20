@@ -309,6 +309,8 @@ export interface ProxyResp extends ProxyBasicResp {
 export interface VirtualMachineMigrateReq {
     /** sakura-host, which runs the virtual machine after the migration */
     target_host_uuid: string;
+    /** migrate a running virtual machine with a volume live; without it hanami decides */
+    live?: boolean;
 }
 
 /** Mirror of `migration_structs::VirtualMachineMigrateResp`. */
@@ -621,7 +623,11 @@ export type TaskType =
     | "MigrationRemove"
     | "MigrationCancel"
     | "BackupSave"
-    | "BackupRestore";
+    | "BackupRestore"
+    | "MigrationLivePrepare"
+    | "MigrationLiveReceive"
+    | "MigrationLiveSend"
+    | "MigrationLiveFinish";
 
 /** Mirror of `task_structs::TaskState`. */
 export type TaskState =

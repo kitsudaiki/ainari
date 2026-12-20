@@ -122,7 +122,7 @@ pub async fn import_virtual_machine_internal(
 ///
 /// # Returns
 /// The new database-entry
-fn imported_entry(
+pub(super) fn imported_entry(
     description: MigrationDescriptionResp,
     context: &UserContext,
 ) -> VirtualMachineEntry {

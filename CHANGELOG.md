@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - neko listens on the unix-socket `NEKO_SOCKET_PATH` instead of `127.0.0.1:54515`, and
       `ReserveVirtualMachine` / `CreateVirtualMachine` of the Go-SDK have a new parameter for the
       disk-type and the volume
+    - `MigrateVirtualMachine` of the Go-SDK has the new parameter `live`
 
 ### Added
 
@@ -69,6 +70,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       and switches the volume to the copy, after the virtual machine was booted with it.
     - internal endpoints of ryokan to register a snapshot-volume, to set its status and to start
       and finish a restore
+    - cold migration of virtual machines with a volume: the volume is not transferred, but opened
+      by the target host, it stays attached to the virtual machine during the migration
+    - live migration of running virtual machines with a volume with cloud-hypervisor: its memory
+      is sent over a websocket of the internal api between the sakura-hosts, which is only
+      accepted with a one-time token of the migration. `live` of
+      `POST /v1alpha/virtual_machine/{uuid}/migrate/admin` (default for a running virtual machine
+      with a volume), `ainarictl vm migrate --live` and `live` of the Go- and Python-SDK.
+    - internal endpoints of ryokan to start and finish the migration of a volume and
+      `POST /v1alpha/volume/{uuid}/force_detach/admin` to release a volume of a dead sakura-host
 
 ### Changed
 
@@ -83,6 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       restored into a virtual machine with a local disk
     - omamori clones the secret of a resource for a resource of the same kind, like the secret of
       a snapshot-volume for its copy during a restore
+- the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
+  react on its api anymore, can be killed
 
 ## v0.24.0
 

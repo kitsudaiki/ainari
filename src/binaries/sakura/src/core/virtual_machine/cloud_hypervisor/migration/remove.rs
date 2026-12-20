@@ -20,6 +20,8 @@ use ainari_common::enums::DbError;
 use ainari_common::error::AinariError;
 
 use super::super::delete_ch_virtual_machine::remove_vm_from_host;
+use super::channel::forget_migration_token;
+use super::volume::release_migrated_volume;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::VirtualMachineState;
 
@@ -27,7 +29,9 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 ///
 /// This is the source after a successful migration, or the target after a failed one. Only a
 /// virtual_machine, which is frozen for its migration or whose import failed, can be removed, so
-/// a running virtual_machine is never removed by mistake.
+/// a running virtual_machine is never removed by mistake. A volume, which is the root-disk, is
+/// closed on this host and, if this host is still the target of the migration, the migration is
+/// aborted in ryokan, so the volume stays on the source.
 ///
 /// # Arguments
 /// * `uuid` - Unique identifier of the virtual_machine
@@ -66,7 +70,12 @@ pub async fn remove_migrated_ch_virtual_machine(
     }
 
     log::info!("Remove migrated VM {uuid} from this host");
+    // a failed live migration must not accept its channel anymore
+    forget_migration_token(uuid);
     remove_vm_from_host(uuid).await?;
+    if let Some(volume_uuid) = &virtual_machine_data.volume_uuid {
+        release_migrated_volume(uuid, volume_uuid, &context.token).await?;
+    }
     virtual_machine_table::remove_virtual_machine(uuid)
         .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
 

@@ -120,6 +120,14 @@ def require_two(ctx) -> list:
     return virtual_machines
 
 
+@suite.test("live migration of a virtual machine with a local disk is rejected",
+            requires=("virtual_machines",))
+def live_migration_of_local_disk(ctx):
+    entry = ctx.state["virtual_machines"][0]
+    expect_error(ainari_exceptions.ConflictException, virtual_machine.migrate_virtual_machine,
+                 ctx.api, entry["uuid"], target_host(ctx, entry), live=True)
+
+
 @suite.test("migration requires an admin", requires=("virtual_machines", "second_user"))
 def requires_admin(ctx):
     entry = ctx.state["virtual_machines"][0]

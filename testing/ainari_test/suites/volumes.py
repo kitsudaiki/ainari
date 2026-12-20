@@ -18,6 +18,7 @@ root-disk is a volume.
 """
 
 import re
+import time
 import uuid
 
 from ainari_sdk import ainari_exceptions
@@ -27,10 +28,12 @@ from ainari_sdk import task
 from ainari_sdk import virtual_machine
 from ainari_sdk import volume
 
-from ainari_test.checks import (check, check_equal, check_in, check_not_in, expect_error,
-                                exists)
+from ainari_test.checks import (CheckFailed, SkipTest, check, check_equal, check_in,
+                                check_not_in, expect_error, exists)
 from ainari_test.framework import Suite
 from ainari_test.waiting import wait_for_task, wait_for_vm_state, wait_until
+
+from . import hosts
 
 suite = Suite("volumes", "volumes and virtual machines with a volume as root-disk",
               depends=("hosts", "resources"))
@@ -269,6 +272,71 @@ def delete_volume_snapshot(ctx):
     volume.delete_volume(ctx.api, snapshot_uuid)
     ctx.cleanup.discard(snapshot_uuid)
     expect_error(ainari_exceptions.NotFoundException, volume.get_volume, ctx.api, snapshot_uuid)
+
+
+def migrate_volume_vm(ctx, vm_uuid: str, **kwargs) -> dict:
+    """
+    Migrates a virtual machine with a volume to another shared sakura-host and waits, until its
+    cores and its memory moved to the new host. A volume allocates no disk-space on the hosts.
+    """
+    before = hosts.usage_by_host(ctx)
+    for item in host.list_hosts(ctx.api)["hosts"]:
+        if item["is_host_isolated"]:
+            continue
+        try:
+            result = virtual_machine.migrate_virtual_machine(ctx.api, vm_uuid, item["uuid"],
+                                                             **kwargs)
+            break
+        except ainari_exceptions.BadRequestException:
+            # the current host of the virtual machine
+            continue
+    else:
+        raise SkipTest("no other shared sakura-host")
+
+    resources = dict(hosts.vm_resources(ctx))
+    resources["amount_of_used_disk_space"] = 0
+    expected = {result["source_host_uuid"]: {key: -value for key, value in resources.items()},
+                result["target_host_uuid"]: resources}
+    end_time = time.time() + ctx.config.migration_timeout
+    while True:
+        changes = hosts.usage_changes(before, hosts.usage_by_host(ctx))
+        if changes == expected:
+            break
+        if result["target_host_uuid"] not in changes:
+            raise CheckFailed(f"migration of {vm_uuid} was rolled back, see the log of hanami "
+                              f"(changed resources: {changes})")
+        if time.time() >= end_time:
+            raise TimeoutError(f"migration of {vm_uuid} did not finish (changes: {changes})")
+        time.sleep(2.0)
+    return result
+
+
+def check_migrated_volume(ctx, vm_uuid: str, volume_uuid: str):
+    """
+    Checks, that the virtual machine runs after its migration and still uses its volume.
+    """
+    wait_for_vm_state(ctx.api, vm_uuid, "RUNNING", ctx.config.migration_timeout)
+    data = volume.get_volume(ctx.api, volume_uuid)
+    check_equal(data["volume_status"], "IN_USE", "status of the migrated volume")
+    check_equal(data["attached_vm_uuid"], vm_uuid, "virtual machine of the migrated volume")
+
+
+@suite.test("cold migration of a virtual machine with a volume", requires=("volume_vm",))
+def cold_migration(ctx):
+    vm_uuid, volume_uuid = ctx.state["volume_vm"]
+    for _ in range(2):
+        result = migrate_volume_vm(ctx, vm_uuid, live=False)
+        check_migrated_volume(ctx, vm_uuid, volume_uuid)
+        ctx.log(f"migrated from {result['source_host_uuid']} to {result['target_host_uuid']}")
+
+
+@suite.test("live migration of a virtual machine with a volume", requires=("volume_vm",))
+def live_migration(ctx):
+    vm_uuid, volume_uuid = ctx.state["volume_vm"]
+    for _ in range(2):
+        result = migrate_volume_vm(ctx, vm_uuid, live=True)
+        check_migrated_volume(ctx, vm_uuid, volume_uuid)
+        ctx.log(f"migrated from {result['source_host_uuid']} to {result['target_host_uuid']}")
 
 
 @suite.test("deleted virtual machine releases its volume", requires=("volume_vm",),

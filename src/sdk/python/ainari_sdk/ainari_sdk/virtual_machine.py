@@ -194,16 +194,23 @@ def get_virtual_machine_count(context: AccessContext) -> dict:
 
 def migrate_virtual_machine(context: AccessContext,
                             virtual_machine_uuid: str,
-                            target_host_uuid: str) -> dict:
+                            target_host_uuid: str,
+                            live: bool = None) -> dict:
     """
     Moves a virtual machine to another sakura-host, which is only allowed for admins. The
     migration runs in the background, so the call returns, as soon as it was accepted, with the
     uuids of the virtual machine and of its current and its new host.
+
+    With `live` set to True, a running virtual machine with a volume is moved without stopping
+    it, False forces a cold migration and None lets hanami decide (live for a running virtual
+    machine with a volume, otherwise cold).
     """
     path = f"/v1alpha/virtual_machine/{virtual_machine_uuid}/migrate/admin"
     json_body = {
         "target_host_uuid": target_host_uuid,
     }
+    if live is not None:
+        json_body["live"] = live
     return ainari_request.send_post_request(context,
                                             context.hanami_address,
                                             path,

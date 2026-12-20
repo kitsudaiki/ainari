@@ -1323,8 +1323,6 @@ pub fn clear_restore_object(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not in use by the
 ///   virtual_machine, already migrated or the target is the current host
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn start_migration(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -1369,8 +1367,6 @@ pub fn start_migration(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if no migration of the
 ///   virtual_machine runs
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn finish_migration(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -1422,8 +1418,6 @@ pub fn finish_migration(
 /// # Returns
 /// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if no migration of the
 ///   virtual_machine runs
-// used by the internal endpoints for the sakura-hosts, which follow with the attachment
-#[allow(dead_code)]
 pub fn abort_migration(
     volume_uuid: &Uuid,
     vm_uuid: &Uuid,
@@ -1447,6 +1441,54 @@ pub fn abort_migration(
             ),
         )
         .set((
+            migration_host_uuid.eq(None::<String>),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn),
+    )
+}
+
+/// Releases a volume, which is attached by a sakura-host, which doesn't run anymore.
+///
+/// The volume is `AVAILABLE` afterwards, also if it was migrated. Snapshot-volumes and volumes,
+/// which are restored right now, are not touched. The caller must make sure, that the
+/// sakura-host is really off, otherwise two hosts can write into the volume.
+///
+/// # Arguments
+/// * `volume_uuid` - The UUID of the volume
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<StatusChange, enums::DbError>` - `WrongStatus`, if the volume is not attached
+pub fn force_detach(
+    volume_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<StatusChange, enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::volumes::dsl::*;
+
+    status_change(
+        diesel::update(
+            volumes.filter(
+                uuid.eq(volume_uuid.to_string())
+                    .and(is_snapshot.eq(false))
+                    .and(volume_status.eq_any(status_values(&[
+                        VolumeStatus::Attaching,
+                        VolumeStatus::InUse,
+                        VolumeStatus::Detaching,
+                    ]))),
+            ),
+        )
+        .set((
+            volume_status.eq(VolumeStatus::Available.as_str()),
+            attached_vm_uuid.eq(None::<String>),
+            attached_host_uuid.eq(None::<String>),
             migration_host_uuid.eq(None::<String>),
             updated_at.eq(Utc::now().to_rfc3339()),
             updated_by.eq(context.user_id.clone()),
@@ -2212,6 +2254,57 @@ mod tests {
         assert_eq!(volume.attached_host_uuid, Some(target));
         assert_eq!(volume.migration_host_uuid, None);
         assert_eq!(volume.volume_status, "IN_USE");
+
+        hard_delete_project(project);
+    }
+
+    #[test]
+    #[serial]
+    fn test_force_detach() {
+        let project = "test-volume-force-detach";
+        let context = context(project);
+        hard_delete_project(project);
+        let host = add_host(true, false);
+        let volume_uuid = add_available(&host, &context);
+        let vm = Uuid::new_v4();
+
+        // a volume, which is not attached, is not changed
+        assert_eq!(
+            ok(force_detach(&volume_uuid, &context)),
+            StatusChange::WrongStatus
+        );
+
+        // also a volume, which is migrated, is released
+        attach(&volume_uuid, &vm, &Uuid::new_v4(), &context);
+        ok(finish_attach(&volume_uuid, &vm, true, &context));
+        ok(start_migration(
+            &volume_uuid,
+            &vm,
+            &Uuid::new_v4(),
+            &context,
+        ));
+        assert_eq!(
+            ok(force_detach(&volume_uuid, &context)),
+            StatusChange::Changed
+        );
+        let volume = ok(get_volume(&volume_uuid, &context));
+        assert_eq!(volume.volume_status, "AVAILABLE");
+        assert_eq!(volume.attached_vm_uuid, None);
+        assert_eq!(volume.attached_host_uuid, None);
+        assert_eq!(volume.migration_host_uuid, None);
+
+        // a snapshot, which is created, is not touched
+        let snapshot = add_snapshot(&host, &context);
+        ok(try_attach_snapshot_target(
+            &snapshot,
+            &vm,
+            &Uuid::new_v4(),
+            &context,
+        ));
+        assert_eq!(
+            ok(force_detach(&snapshot, &context)),
+            StatusChange::WrongStatus
+        );
 
         hard_delete_project(project);
     }

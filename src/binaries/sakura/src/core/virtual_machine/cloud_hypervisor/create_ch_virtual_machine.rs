@@ -327,6 +327,39 @@ pub(super) async fn spawn_vmm_with_vm(
         )));
     }
 
+    Ok((client, reap_vmm(child)))
+}
+
+/// Starts a new cloud-hypervisor process without a virtual_machine
+///
+/// This is used by the target of a live migration, whose virtual_machine is created by
+/// cloud-hypervisor from the received state of the source. The process is reaped in a separate
+/// thread, when it exits.
+///
+/// # Arguments
+/// * `uuid` - Unique identifier of the virtual_machine
+///
+/// # Returns
+/// * `Ok((SocketBasedApiClient, u32))` with the client of the API-socket and the process-id
+/// * `Err(AinariError)` if the process could not be started
+pub(super) async fn spawn_empty_vmm(
+    uuid: &Uuid,
+) -> Result<(SocketBasedApiClient, u32), AinariError> {
+    let socket_path = super::vm_socket_path(uuid);
+    let client = socket_based_api_client(&socket_path);
+    let child = spawn_ready_vmm(uuid, &socket_path, &client).await?;
+    Ok((client, reap_vmm(child)))
+}
+
+/// Waits for the end of a cloud-hypervisor process in a separate thread, so it doesn't stay a
+/// zombie.
+///
+/// # Arguments
+/// * `child` - The process
+///
+/// # Returns
+/// The process-id of the process.
+fn reap_vmm(mut child: std::process::Child) -> u32 {
     // `wait` blocks, so it runs in a plain thread instead of an async task to not block the async
     // runtime
     let vm_pid = child.id();
@@ -335,8 +368,7 @@ pub(super) async fn spawn_vmm_with_vm(
             log::error!("Failed to wait for VMM-process {vm_pid}: {e}");
         }
     });
-
-    Ok((client, vm_pid))
+    vm_pid
 }
 
 /// Builds the configuration of a virtual_machine for cloud-hypervisor

@@ -23,6 +23,7 @@ use ainari_common::error::AinariError;
 use super::super::delete_ch_virtual_machine::stop_vmm;
 use super::super::start_ch_virtual_machine::start_ch_virtual_machine;
 use super::super::{connect_to_vmm, set_vm_state, shutdown_gracefully, vm_socket_path, vmm_exited};
+use super::volume::close_local_volume;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::VirtualMachineState;
 
@@ -33,7 +34,8 @@ use cloud_hypervisor_client::models::VmState;
 /// A running guest is shut down gracefully, so it writes all its data to its disk, and its
 /// cloud-hypervisor process is stopped, because it holds a lock on the root-disk. Afterwards the
 /// virtual_machine is frozen in the state `MIGRATING`, which blocks every other operation on it,
-/// so its files don't change anymore, while the target pulls them.
+/// so its files don't change anymore, while the target pulls them. A volume, which is the
+/// root-disk, is closed on this host, so the target can open it.
 ///
 /// A virtual_machine, which is already prepared, is left as it is, so a repeated preparation doesn't
 /// fail.
@@ -84,6 +86,9 @@ pub async fn prepare_ch_migration(uuid: &Uuid, context: &UserContext) -> Result<
         }
         // a killed process leaves its socket behind, which would look like a running process
         let _ = fs::remove_file(&socket_path);
+    }
+    if let Some(volume_uuid) = &virtual_machine_data.volume_uuid {
+        close_local_volume(volume_uuid, &context.token).await?;
     }
 
     set_vm_state(uuid, VirtualMachineState::Migrating, context)?;

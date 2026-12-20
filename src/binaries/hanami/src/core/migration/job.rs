@@ -12,10 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Cold migration of a virtual_machine from one sakura-host to another, which is started by an
-//! admin.
+//! Migration of a virtual_machine from one sakura-host to another, which is started by an admin.
 //!
-//! The migration runs in the background and moves the virtual_machine in these steps:
+//! The cold migration runs in the background and moves the virtual_machine in these steps:
 //!
 //! 1. The source host prepares the virtual_machine: it is shut down and frozen.
 //! 2. The network of the virtual_machine is prepared on the target host and all gateways route
@@ -29,6 +28,22 @@
 //! A failure before step 4 rolls the migration back, so the virtual_machine runs on the source
 //! host again. After step 4 the virtual_machine runs on the target host, so a failure only leaves
 //! something behind on the source host, which is logged for a manual cleanup.
+//!
+//! The live migration of a running virtual_machine with a volume replaces the steps 1 to 3:
+//!
+//! 1. The source host freezes the virtual_machine, which keeps running.
+//! 2. The network of the virtual_machine is prepared on the target host, but the gateways still
+//!    route it to the source host.
+//! 3. The target host prepares the receipt: it opens the volume and starts cloud-hypervisor, which
+//!    waits for the virtual_machine.
+//! 4. The source host sends the running virtual_machine over the channel between both hosts,
+//!    which is only accepted with a one-time token of this migration.
+//! 5. The target host takes the virtual_machine over and the gateways route it to the target host.
+//!
+//! A failure before the send was successful rolls the migration back like a cold one, the
+//! virtual_machine keeps running on the source host. Afterwards it runs on the target host, so a
+//! failure is only logged. A short loss of packets, until the gateways route to the target host,
+//! is accepted.
 //!
 //! The migration runs with its own job-session at miko (`TokenSession`), whose token is refreshed
 //! during the migration, because the transfer of a large disk can take longer than the lifetime of
@@ -50,7 +65,9 @@ use crate::database::vm_migration_table::{self, VmMigrationEntry};
 
 use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
-use ainari_api_structs::migration_structs::MigrationImportReq;
+use ainari_api_structs::migration_structs::{
+    MigrationImportReq, MigrationLiveReceiveReq, MigrationLiveSendReq,
+};
 use ainari_api_structs::task_structs::{TaskResp, TaskState};
 use ainari_api_structs::user_context::UserContext;
 use ainari_clients::endpoints::get_endpoints;
@@ -210,6 +227,8 @@ pub struct Migration {
     pub address: AddressEntry,
     /// Resources of the virtual_machine, which are allocated on the target host already
     pub resources: HostResources,
+    /// Migrate the virtual_machine live, if it runs
+    pub live: bool,
 }
 
 /// Runs a migration in the background.
@@ -306,15 +325,24 @@ async fn run(migration: &Migration, session: &mut TokenSession) -> Result<(), Er
 
     let mut progress = Progress::Started;
     let mut boot = false;
-    if let Err(e) =
-        move_virtual_machine(migration, &network, session, &mut progress, &mut boot).await
-    {
-        log::warn!(
-            "Migration of virtual_machine '{}' failed, roll it back: {e:?}",
-            migration.virtual_machine_uuid
-        );
-        rollback(migration, &network, session, progress, boot).await;
-        return Err(e);
+    let moved = if migration.live {
+        move_virtual_machine_live(migration, &network, session, &mut progress, &mut boot).await
+    } else {
+        move_virtual_machine(migration, &network, session, &mut progress, &mut boot)
+            .await
+            .map(|_| false)
+    };
+    match moved {
+        Ok(true) => complete_live_migration(migration, &network, session).await,
+        Ok(false) => {}
+        Err(e) => {
+            log::warn!(
+                "Migration of virtual_machine '{}' failed, roll it back: {e:?}",
+                migration.virtual_machine_uuid
+            );
+            rollback(migration, &network, session, progress, boot).await;
+            return Err(e);
+        }
     }
 
     take_over(migration, session).await;
@@ -392,6 +420,152 @@ async fn move_virtual_machine(
     log::info!("Virtual_machine '{uuid}' is imported on the target host");
 
     Ok(())
+}
+
+/// Moves the running virtual_machine live to the target host (steps 1 to 4 of the live
+/// migration). A virtual_machine, which doesn't run, is migrated cold instead.
+///
+/// # Arguments
+/// * `progress` - Is updated with every step, which changes something
+/// * `boot` - Is set, if the virtual_machine was running before the migration
+///
+/// # Returns
+/// * `Ok(true)` if the virtual_machine was sent live and runs on the target host
+/// * `Ok(false)` if it was migrated cold
+/// * `Err(ErrorResponse)` if a step failed, so the migration has to be rolled back
+async fn move_virtual_machine_live(
+    migration: &Migration,
+    network: &VmNetwork,
+    session: &mut TokenSession,
+    progress: &mut Progress,
+    boot: &mut bool,
+) -> Result<bool, ErrorResponse> {
+    let uuid = &migration.virtual_machine_uuid;
+    let skip_tls = config::CONFIG.skip_tls_verification;
+
+    let virtual_machine = virtual_machine_clients::get_virtual_machine(
+        &migration.source.address,
+        &session_context(session).await?.token,
+        &config::INTERNAL_API_KEY,
+        uuid,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context())))?;
+    if virtual_machine.vm_state != "RUNNING" {
+        log::info!("Virtual_machine '{uuid}' doesn't run, so it is migrated cold");
+        return move_virtual_machine(migration, network, session, progress, boot)
+            .await
+            .map(|_| false);
+    }
+    *boot = true;
+
+    *progress = Progress::PrepareRequested;
+    let task = migration_clients::prepare_live_migration(
+        &migration.source.address,
+        &session_context(session).await?.token,
+        &config::INTERNAL_API_KEY,
+        uuid,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context())))?;
+    wait_for_task(session, &migration.source, &task).await?;
+    log::info!("Virtual_machine '{uuid}' is prepared for its live migration on the source host");
+
+    // the gateways still route to the source, until the virtual_machine runs on the target
+    *progress = Progress::NetworkMoved;
+    network
+        .attach_to_host(&migration.target, session_context(session).await?)
+        .await?;
+
+    *progress = Progress::ImportRequested;
+    let migration_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+    let req = MigrationLiveReceiveReq {
+        virtual_machine_uuid: *uuid,
+        source_address: migration.source.address.clone(),
+        migration_token: migration_token.clone(),
+    };
+    let task = migration_clients::receive_live_migration(
+        &migration.target.address,
+        &session_context(session).await?.token,
+        &config::INTERNAL_API_KEY,
+        &req,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context())))?;
+    wait_for_task(session, &migration.target, &task).await?;
+    log::info!("Target host is ready to receive virtual_machine '{uuid}'");
+
+    let req = MigrationLiveSendReq {
+        target_address: migration.target.address.clone(),
+        migration_token,
+    };
+    let task = migration_clients::send_live_migration(
+        &migration.source.address,
+        &session_context(session).await?.token,
+        &config::INTERNAL_API_KEY,
+        uuid,
+        &req,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context())))?;
+    wait_for_task(session, &migration.source, &task).await?;
+    log::info!("Virtual_machine '{uuid}' was sent live to the target host");
+
+    Ok(true)
+}
+
+/// Takes the virtual_machine over on the target host after its live migration and routes the
+/// gateways to it (step 5 of the live migration).
+///
+/// The virtual_machine runs on the target host already, so a failure is only logged and doesn't
+/// roll the migration back.
+async fn complete_live_migration(
+    migration: &Migration,
+    network: &VmNetwork,
+    session: &mut TokenSession,
+) {
+    let uuid = &migration.virtual_machine_uuid;
+    let target = &migration.target;
+
+    let result = match session_context(session).await {
+        Ok(context) => migration_clients::finish_live_migration(
+            &target.address,
+            &context.token,
+            &config::INTERNAL_API_KEY,
+            uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await
+        .map_err(|e| map_ainari_error_to_api_response(e, Some(session.user_context()))),
+        Err(e) => Err(e),
+    };
+    let result = match result {
+        Ok(task) => wait_for_task(session, target, &task).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        log::error!(
+            "Failed to take virtual_machine '{uuid}' over on host '{}' after its live migration, \
+             this has to be done by hand: {e:?}",
+            target.name
+        );
+    }
+
+    let result = match session_context(session).await {
+        Ok(context) => network.point_to_host(target, context).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = result {
+        log::error!(
+            "Failed to route virtual_machine '{uuid}' to host '{}', this has to be done by hand: \
+             {e:?}",
+            target.name
+        );
+    }
 }
 
 /// Moves the virtual_machine back to the source host after a failed migration.

@@ -29,6 +29,10 @@ use crate::core::virtual_machine::cloud_hypervisor::create_ch_virtual_machine::c
 use crate::core::virtual_machine::cloud_hypervisor::delete_ch_virtual_machine::delete_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::migration::ensure_not_migrating;
 use crate::core::virtual_machine::cloud_hypervisor::migration::import::import_ch_virtual_machine;
+use crate::core::virtual_machine::cloud_hypervisor::migration::live::{
+    finish_live_ch_virtual_machine, prepare_live_ch_migration, receive_live_ch_virtual_machine,
+    send_live_ch_virtual_machine,
+};
 use crate::core::virtual_machine::cloud_hypervisor::migration::prepare::{
     cancel_ch_migration, prepare_ch_migration,
 };
@@ -159,6 +163,35 @@ pub struct CloudHypervisorVirtualMachineMigrationImportInfo {
     pub context: UserContext,
 }
 
+/// Information of the task, which prepares the target of a live migration
+#[derive(Debug)]
+pub struct CloudHypervisorVirtualMachineLiveReceiveInfo {
+    #[allow(dead_code)]
+    pub vm_uuid: Uuid,
+    /// Internal address of the source host, where the seed-image is pulled from
+    pub source_address: String,
+    /// One-time token, which the source presents for the channel of the migration
+    pub migration_token: String,
+    #[allow(dead_code)]
+    pub description: String,
+    pub context: UserContext,
+}
+
+/// Information of the task, which sends a running virtual_machine to the target of its live
+/// migration
+#[derive(Debug)]
+pub struct CloudHypervisorVirtualMachineLiveSendInfo {
+    #[allow(dead_code)]
+    pub vm_uuid: Uuid,
+    /// Internal address of the target host
+    pub target_address: String,
+    /// One-time token, which the target expects for the channel of the migration
+    pub migration_token: String,
+    #[allow(dead_code)]
+    pub description: String,
+    pub context: UserContext,
+}
+
 #[derive(Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum TaskVariant {
@@ -173,6 +206,10 @@ pub enum TaskVariant {
     CloudHypervisorVirtualMachineMigrationCancel(CloudHypervisorVirtualMachineMigrationCancelInfo),
     CloudHypervisorVirtualMachineMigrationImport(CloudHypervisorVirtualMachineMigrationImportInfo),
     CloudHypervisorVirtualMachineMigrationRemove(CloudHypervisorVirtualMachineMigrationInfo),
+    CloudHypervisorVirtualMachineLivePrepare(CloudHypervisorVirtualMachineMigrationInfo),
+    CloudHypervisorVirtualMachineLiveReceive(CloudHypervisorVirtualMachineLiveReceiveInfo),
+    CloudHypervisorVirtualMachineLiveSend(CloudHypervisorVirtualMachineLiveSendInfo),
+    CloudHypervisorVirtualMachineLiveFinish(CloudHypervisorVirtualMachineMigrationInfo),
 }
 
 impl TaskVariant {
@@ -191,7 +228,11 @@ impl TaskVariant {
             | TaskVariant::CloudHypervisorVirtualMachineStop(info)
             | TaskVariant::CloudHypervisorVirtualMachineReboot(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationPrepare(info)
-            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(info) => &info.context,
+            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(info)
+            | TaskVariant::CloudHypervisorVirtualMachineLivePrepare(info)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(info) => &info.context,
+            TaskVariant::CloudHypervisorVirtualMachineLiveReceive(info) => &info.context,
+            TaskVariant::CloudHypervisorVirtualMachineLiveSend(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationCancel(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationImport(info) => &info.context,
         }
@@ -212,6 +253,9 @@ impl TaskVariant {
                 | TaskVariant::CloudHypervisorVirtualMachineSnapshot(_)
                 | TaskVariant::CloudHypervisorVirtualMachineRestore(_)
                 | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveReceive(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveSend(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(_)
         )
     }
 
@@ -237,7 +281,11 @@ impl TaskVariant {
             | TaskVariant::CloudHypervisorVirtualMachineMigrationPrepare(_)
             | TaskVariant::CloudHypervisorVirtualMachineMigrationCancel(_)
             | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
-            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(_) => None,
+            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLivePrepare(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveReceive(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveSend(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(_) => None,
         }
     }
 }
@@ -396,6 +444,33 @@ impl Task {
             }
             TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(task_info) => {
                 remove_migrated_ch_virtual_machine(&self.resouce_uuid, &task_info.context).await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLivePrepare(task_info) => {
+                prepare_live_ch_migration(&self.resouce_uuid, &task_info.context).await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveReceive(task_info) => {
+                receive_live_ch_virtual_machine(
+                    &self.resouce_uuid,
+                    &task_info.source_address,
+                    &task_info.migration_token,
+                    &task_info.context,
+                    session,
+                )
+                .await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveSend(task_info) => {
+                send_live_ch_virtual_machine(
+                    &self.resouce_uuid,
+                    &task_info.target_address,
+                    &task_info.migration_token,
+                    &task_info.context,
+                    session,
+                )
+                .await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveFinish(task_info) => {
+                finish_live_ch_virtual_machine(&self.resouce_uuid, &task_info.context, session)
+                    .await
             }
         }
     }

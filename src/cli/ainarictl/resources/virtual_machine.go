@@ -37,6 +37,7 @@ var (
 	virtual_machineIsolatedHost  bool
 	virtual_machineHostUuid      string
 	virtual_machineTargetHost    string
+	virtual_machineLiveMigration bool
 	virtual_machineVolumeSize    int
 	virtual_machineVolumeUuid    string
 )
@@ -222,12 +223,14 @@ var rebootVirtualMachineCmd = newVirtualMachinePowerCmd(
 	ainari_sdk.RebootVirtualMachine)
 
 var migrateVirtualMachineCmd = &cobra.Command{
-	Use:   "migrate -t TARGET_HOST_UUID VIRTUAL_MACHINE_UUID",
+	Use:   "migrate -t TARGET_HOST_UUID [--live[=false]] VIRTUAL_MACHINE_UUID",
 	Short: "Move a virtual machine to another sakura-host (admin only).",
 	Long: `Move a virtual machine to another sakura-host. This can only be done by an admin.
 
-The virtual machine is shut down, its disk is transferred to the target host and it is booted
-there again, if it was running before. It keeps its address, its proxy-address and its
+A cold migration shuts the virtual machine down, transfers its local disk to the target host and
+boots it there again, if it was running before. A running virtual machine with a volume is
+migrated live without stopping it, which --live=false turns into a cold migration. --live is
+rejected for a virtual machine with a local disk. It keeps its address, its proxy-address and its
 packet-filters. The migration runs in the background: the virtual machine is in the state
 MIGRATING, until it is running or stopped on the target host again. If the migration fails, the
 virtual machine is started on its current host again.`,
@@ -239,7 +242,11 @@ virtual machine is started on its current host again.`,
 			os.Exit(1)
 		}
 		virtual_machineUuid := args[0]
-		content, err := ainari_sdk.MigrateVirtualMachine(context, virtual_machineUuid, virtual_machineTargetHost)
+		var live *bool
+		if cmd.Flags().Changed("live") {
+			live = &virtual_machineLiveMigration
+		}
+		content, err := ainari_sdk.MigrateVirtualMachine(context, virtual_machineUuid, virtual_machineTargetHost, live)
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -306,4 +313,5 @@ func Init_VirtualMachine_Commands(rootCmd *cobra.Command) {
 	virtual_machineCmd.AddCommand(migrateVirtualMachineCmd)
 	migrateVirtualMachineCmd.Flags().StringVarP(&virtual_machineTargetHost, "target", "t", "", "UUID of the sakura-host, which runs the virtual machine afterwards (mandatory)")
 	cobra.CheckErr(migrateVirtualMachineCmd.MarkFlagRequired("target"))
+	migrateVirtualMachineCmd.Flags().BoolVar(&virtual_machineLiveMigration, "live", false, "Migrate a running virtual machine with a volume live (default), false forces a cold migration")
 }

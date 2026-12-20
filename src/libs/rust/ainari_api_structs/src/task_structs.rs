@@ -74,6 +74,14 @@ pub enum TaskType {
     BackupSave = 11,
     /// replaces the root-disk of a virtual_machine with the one of a backup of isekai
     BackupRestore = 12,
+    /// freezes a running virtual_machine on the source of its live migration
+    MigrationLivePrepare = 13,
+    /// prepares the target of a live migration to receive the running virtual_machine
+    MigrationLiveReceive = 14,
+    /// sends the running virtual_machine to the target of its live migration
+    MigrationLiveSend = 15,
+    /// takes the virtual_machine over on the target after its live migration
+    MigrationLiveFinish = 16,
 }
 
 #[cfg(feature = "diesel")]
@@ -123,6 +131,10 @@ impl fmt::Display for TaskType {
             TaskType::MigrationCancel => "MigrationCancelTask",
             TaskType::BackupSave => "BackupSaveTask",
             TaskType::BackupRestore => "BackupRestoreTask",
+            TaskType::MigrationLivePrepare => "MigrationLivePrepareTask",
+            TaskType::MigrationLiveReceive => "MigrationLiveReceiveTask",
+            TaskType::MigrationLiveSend => "MigrationLiveSendTask",
+            TaskType::MigrationLiveFinish => "MigrationLiveFinishTask",
         };
         write!(f, "{s}")
     }
@@ -146,6 +158,10 @@ impl FromStr for TaskType {
             "MigrationCancelTask" => Ok(TaskType::MigrationCancel),
             "BackupSaveTask" => Ok(TaskType::BackupSave),
             "BackupRestoreTask" => Ok(TaskType::BackupRestore),
+            "MigrationLivePrepareTask" => Ok(TaskType::MigrationLivePrepare),
+            "MigrationLiveReceiveTask" => Ok(TaskType::MigrationLiveReceive),
+            "MigrationLiveSendTask" => Ok(TaskType::MigrationLiveSend),
+            "MigrationLiveFinishTask" => Ok(TaskType::MigrationLiveFinish),
             _ => Err(()),
         }
     }
@@ -338,6 +354,10 @@ mod tests {
             TaskType::MigrationCancel,
             TaskType::BackupSave,
             TaskType::BackupRestore,
+            TaskType::MigrationLivePrepare,
+            TaskType::MigrationLiveReceive,
+            TaskType::MigrationLiveSend,
+            TaskType::MigrationLiveFinish,
         ] {
             assert_eq!(
                 task_type.to_string().parse::<TaskType>(),

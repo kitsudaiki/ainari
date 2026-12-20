@@ -779,6 +779,7 @@ mod tests {
             secret_uuid: Uuid::new_v4(),
             attached_vm_uuid: Some(vm_uuid),
             attached_host_uuid: None,
+            migration_host_uuid: None,
             restore_backend_id: Some(Uuid::new_v4()),
             restore_host_uuid: Some(Uuid::new_v4()),
             project_id: "project".to_string(),

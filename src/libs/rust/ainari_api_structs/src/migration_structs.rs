@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Structs of the cold migration of a virtual_machine from one sakura-host to another.
+//! Structs of the migration of a virtual_machine from one sakura-host to another.
 //!
 //! hanami orchestrates the migration over its admin-endpoint. The sakura-hosts only provide the
 //! steps: the source prepares the virtual_machine (shuts it down and freezes it), the target
@@ -37,6 +37,11 @@ use validator::Validate;
 pub struct VirtualMachineMigrateReq {
     /// The sakura-host, which runs the virtual_machine after the migration
     pub target_host_uuid: Uuid,
+    /// Migrate a running virtual_machine live without stopping it, which is only possible for a
+    /// virtual_machine with a volume as root-disk. Without it, a running virtual_machine with a
+    /// volume is migrated live and every other one cold.
+    #[serde(default)]
+    pub live: Option<bool>,
 }
 
 /// Answer of hanami to an accepted migration, which runs in the background afterwards
@@ -58,6 +63,32 @@ pub struct MigrationImportReq {
     pub source_address: String,
     /// Boot the virtual_machine after the import, because it was running before the migration
     pub boot: bool,
+}
+
+/// Request to the target sakura-host to prepare the receipt of a running virtual_machine, whose
+/// root-disk is a volume
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct MigrationLiveReceiveReq {
+    /// The virtual_machine keeps its UUID on the new host
+    pub virtual_machine_uuid: Uuid,
+    /// Internal address of the source sakura-host, where the description and the seed-image are
+    /// pulled from
+    #[validate(length(min = 1))]
+    pub source_address: String,
+    /// One-time token of the migration, which the source has to present for the channel
+    #[validate(length(min = 16))]
+    pub migration_token: String,
+}
+
+/// Request to the source sakura-host to send a running virtual_machine to the target
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct MigrationLiveSendReq {
+    /// Internal address of the target sakura-host, which receives the virtual_machine
+    #[validate(length(min = 1))]
+    pub target_address: String,
+    /// One-time token of the migration, which the target expects for the channel
+    #[validate(length(min = 16))]
+    pub migration_token: String,
 }
 
 /// Request to the source sakura-host to unfreeze a virtual_machine, whose migration failed
@@ -140,6 +171,13 @@ pub struct MigrationFilePath {
 /// Header of the file-stream, which carries the size of the uncompressed file in bytes, so the
 /// receiver can detect a truncated transfer
 pub const MIGRATION_FILE_SIZE_HEADER: &str = "X-Migration-File-Size";
+
+/// Header of the channel of a live migration, which carries the one-time token of the migration,
+/// that hanami gave to the source and the target
+pub const MIGRATION_TOKEN_HEADER: &str = "X-Migration-Token";
+
+/// Maximum size of a single message of the channel of a live migration in bytes
+pub const MIGRATION_STREAM_FRAME_SIZE: usize = 1024 * 1024;
 
 #[cfg(test)]
 mod tests {

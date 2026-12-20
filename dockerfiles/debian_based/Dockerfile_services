@@ -310,13 +310,15 @@ ARG DEBIAN_FRONTEND=noninteractive
 
 # qemu-utils provides qemu-img, which converts a downloaded image into the boot-disk of a virtual
 # machine. cloud-image-utils provides cloud-localds, which builds the cloud-init seed-image.
-# libcap2-bin provides setcap, which is only used while building this image.
+# libcap2-bin provides setcap, which is only used while building this image. procps provides pkill,
+# which kills a cloud-hypervisor process, which doesn't react on its api anymore.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends openssl \
                        curl \
                        libsqlite3-0 \
                        qemu-utils \
                        cloud-image-utils \
+                       procps \
                        libcap2-bin && \
     apt-get clean autoclean &&\
     apt-get autoremove --yes

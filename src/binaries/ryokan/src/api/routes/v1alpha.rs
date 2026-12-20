@@ -99,6 +99,15 @@ pub fn v1alpha_routes() -> Scope {
                     resource("/{volume_uuid}/restore/internal")
                         .route(post().to(restore_volume_internal_v1_0::restore_volume_internal)),
                 )
+                .service(resource("/{volume_uuid}/migration/internal").route(
+                    post().to(start_volume_migration_internal_v1_0::start_volume_migration_internal),
+                ))
+                .service(resource("/{volume_uuid}/migration/finish/internal").route(post().to(
+                    finish_volume_migration_internal_v1_0::finish_volume_migration_internal,
+                )))
+                .service(resource("/{volume_uuid}/force_detach/admin").route(
+                    post().to(force_detach_volume_admin_v1_0::force_detach_volume_admin),
+                ))
                 .service(resource("/{volume_uuid}/restore/finish/internal").route(
                     post().to(finish_restore_volume_internal_v1_0::finish_restore_volume_internal),
                 ))

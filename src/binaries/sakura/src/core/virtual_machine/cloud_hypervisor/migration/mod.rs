@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Cold migration of a cloud-hypervisor virtual_machine to another sakura-host.
+//! Migration of a cloud-hypervisor virtual_machine to another sakura-host.
 //!
 //! hanami orchestrates the migration, this host only provides its steps, which run as tasks of
 //! the virtual_machine, so they are serialized with all its other tasks:
@@ -27,11 +27,18 @@
 //!
 //! The virtual_machine keeps its UUID, its address, its MAC-address and its TAP-device on the new
 //! host. Only the network of the gateways is moved by hanami.
+//!
+//! A volume, which is the root-disk, is not transferred, but opened by the target (see `volume`).
+//! A running virtual_machine with a volume can also be migrated live without stopping it (see
+//! `live` and `channel`).
 
+pub mod channel;
 pub mod import;
+pub mod live;
 pub mod prepare;
 pub mod remove;
 pub mod transfer;
+pub mod volume;
 
 use uuid::Uuid;
 
