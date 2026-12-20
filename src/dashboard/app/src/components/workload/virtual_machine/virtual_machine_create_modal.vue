@@ -103,6 +103,66 @@
                 </div>
                 <br />
                 <div class="field-row">
+                    <label for="disk">Root-disk: </label>
+                    <select
+                        id="disk"
+                        v-model="form.disk"
+                        class="select-dropdown"
+                        :disabled="reservedVirtualMachine !== null"
+                    >
+                        <option value="LOCAL">Local disk of the vm-type</option>
+                        <option value="NEW_VOLUME">New volume</option>
+                        <option value="EXISTING_VOLUME">Existing volume</option>
+                    </select>
+                </div>
+                <template v-if="form.disk === 'NEW_VOLUME'">
+                    <br />
+                    <div class="field-row">
+                        <label for="volumeSize">Volume size (GiB): </label>
+                        <input
+                            id="volumeSize"
+                            class="number-input"
+                            v-model.number="form.volume_size"
+                            type="number"
+                            :min="1"
+                            :disabled="createdVolumeUuid !== null"
+                            :class="{ invalid_input: volumeSizeError }"
+                        />
+                    </div>
+                    <p v-if="volumeSizeError" class="error-msg">
+                        Size of the volume must be at least 1 GiB
+                    </p>
+                </template>
+                <template v-if="form.disk === 'EXISTING_VOLUME'">
+                    <br />
+                    <div class="field-row">
+                        <label for="volume">Volume: </label>
+                        <select
+                            id="volume"
+                            v-model="selectedVolumeUuid"
+                            class="select-dropdown"
+                            :disabled="reservedVirtualMachine !== null"
+                            :class="{ invalid_input: volumeError }"
+                        >
+                            <option value="" disabled>Select a volume</option>
+                            <option
+                                v-for="volume in availableVolumes"
+                                :key="volume.uuid"
+                                :value="volume.uuid"
+                            >
+                                {{ volume.name }} ({{ volume.size }} GiB)
+                            </option>
+                        </select>
+                    </div>
+                    <p v-if="volumeError" class="error-msg">
+                        <template v-if="availableVolumes.length === 0">
+                            No volume is available. Create one under Storage first.
+                        </template>
+                        <template v-else>A volume must be selected</template>
+                    </p>
+                </template>
+                <br />
+                <div v-if="needsImage" class="field-row">
                     <label for="image">Image: </label>
                     <select
                         id="image"
@@ -127,7 +187,7 @@
                         </option>
                     </select>
                 </div>
-                <p v-if="imageError" class="error-msg">
+                <p v-if="needsImage && imageError" class="error-msg">
                     <template v-if="images.length === 0">
                         No images available. Upload one under Storage first.
                     </template>
@@ -135,6 +195,9 @@
                         No image is ready yet. Wait until the upload is finished.
                     </template>
                     <template v-else>An image must be selected</template>
+                </p>
+                <p v-if="!needsImage" class="hint">
+                    The virtual machine boots from the content of the used volume.
                 </p>
                 <br />
                 <div class="field-row">
@@ -183,7 +246,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, reactive, onMounted } from "vue";
+import { ref, reactive, computed, watch, onMounted } from "vue";
 
 import { hanami, omamori, ryokan, sakura } from "@/api";
 import type {
@@ -192,6 +255,7 @@ import type {
     PublicKeyBasicResp,
     VirtualMachineResp,
     VmTypeBasicResp,
+    VolumeBasicResp,
 } from "@/api";
 import { handleAxiosError } from "@/handleAxiosError";
 
@@ -211,6 +275,8 @@ const vmTypeError = ref(false);
 const networkError = ref(false);
 const imageError = ref(false);
 const publicKeyError = ref(false);
+const volumeSizeError = ref(false);
+const volumeError = ref(false);
 
 const vmTypes = ref<VmTypeBasicResp[]>([]);
 const networks = ref<NetworkBasicResp[]>([]);
@@ -218,6 +284,23 @@ const images = ref<ImageBasicResp[]>([]);
 const publicKeys = ref<PublicKeyBasicResp[]>([]);
 const selectedImageUuid = ref<string>("");
 const selectedPublicKeyUuid = ref<string>("");
+const volumes = ref<VolumeBasicResp[]>([]);
+const selectedVolumeUuid = ref<string>("");
+// true, if the selected existing volume was already used, so it contains a system
+const selectedVolumeInitialized = ref(false);
+// volume, which was created by this dialog, so a retry uses it again
+const createdVolumeUuid = ref<string | null>(null);
+
+// only a volume, which is not used and no snapshot, can be the root-disk
+const availableVolumes = computed(() =>
+    volumes.value.filter(
+        (volume) => volume.volume_status === "AVAILABLE" && !volume.is_snapshot,
+    ),
+);
+// a used volume already contains the system of the virtual machine
+const needsImage = computed(
+    () => form.disk !== "EXISTING_VOLUME" || !selectedVolumeInitialized.value,
+);
 
 const form = reactive({
     name: "",
@@ -226,6 +309,19 @@ const form = reactive({
     network_uuid: "",
     // place the virtual machine only on a host, which is isolated for the project
     isolated_host: false,
+    // local disk with the size of the vm-type, a new volume or an existing volume
+    disk: "LOCAL" as "LOCAL" | "NEW_VOLUME" | "EXISTING_VOLUME",
+    volume_size: 10,
+});
+
+watch(selectedVolumeUuid, async (uuid) => {
+    selectedVolumeInitialized.value = false;
+    if (!uuid) return;
+    try {
+        selectedVolumeInitialized.value = (await ryokan.getVolume(uuid)).is_initialized;
+    } catch (err) {
+        errorPopupMsg.value = handleAxiosError(err, "Failed to load volume");
+    }
 });
 
 // Set as soon as the reserve-call was successful. If the following create-call fails,
@@ -252,6 +348,12 @@ async function fetchSelectableResources() {
     }
 
     try {
+        volumes.value = await ryokan.listVolumes();
+    } catch (err) {
+        errorPopupMsg.value = handleAxiosError(err, "Failed to load volumes");
+    }
+
+    try {
         publicKeys.value = await omamori.listPublicKeys();
     } catch (err) {
         errorPopupMsg.value = handleAxiosError(
@@ -265,18 +367,44 @@ async function handleAccept() {
     nameError.value = form.name.length < 4;
     vmTypeError.value = form.vm_type_uuid === "";
     networkError.value = form.network_uuid === "";
-    imageError.value = selectedImageUuid.value === "";
+    imageError.value = needsImage.value && selectedImageUuid.value === "";
     publicKeyError.value = selectedPublicKeyUuid.value === "";
+    volumeSizeError.value =
+        form.disk === "NEW_VOLUME" &&
+        (!Number.isInteger(form.volume_size) || form.volume_size < 1);
+    volumeError.value = form.disk === "EXISTING_VOLUME" && selectedVolumeUuid.value === "";
 
     if (
         nameError.value ||
         vmTypeError.value ||
         networkError.value ||
         imageError.value ||
-        publicKeyError.value
+        publicKeyError.value ||
+        volumeSizeError.value ||
+        volumeError.value
     ) {
         return;
     }
+
+    // a new volume is created first, so the virtual machine is only reserved, if it exists
+    if (form.disk === "NEW_VOLUME" && createdVolumeUuid.value === null) {
+        try {
+            const volume = await ryokan.createVolume({
+                name: `${form.name}-root`,
+                size: form.volume_size,
+            });
+            createdVolumeUuid.value = volume.uuid;
+        } catch (err) {
+            errorPopupMsg.value = handleAxiosError(err, "Failed to create volume");
+            return;
+        }
+    }
+    const volumeUuid =
+        form.disk === "NEW_VOLUME"
+            ? createdVolumeUuid.value
+            : form.disk === "EXISTING_VOLUME"
+              ? selectedVolumeUuid.value
+              : null;
 
     // reserve the virtual machine on one of the sakura-hosts
     if (reservedVirtualMachine.value === null) {
@@ -284,6 +412,7 @@ async function handleAccept() {
             reservedVirtualMachine.value = await hanami.reserveVirtualMachine({
                 name: form.name,
                 vm_type_uuid: form.vm_type_uuid,
+                disk_type: volumeUuid === null ? "LOCAL" : "VOLUME",
                 network_uuid: form.network_uuid,
                 isolated_host: form.isolated_host,
             });
@@ -293,6 +422,7 @@ async function handleAccept() {
                 err,
                 "Failed to reserve virtual machine",
             );
+            await deleteCreatedVolume();
             return;
         }
     }
@@ -303,8 +433,9 @@ async function handleAccept() {
     try {
         await sakura.createVirtualMachine(virtualMachine.torii_address, {
             vm_uuid: virtualMachine.uuid,
-            image_uuid: selectedImageUuid.value,
+            image_uuid: needsImage.value ? selectedImageUuid.value : undefined,
             public_key_uuid: selectedPublicKeyUuid.value,
+            volume_uuid: volumeUuid ?? undefined,
         });
 
         emit("accept", virtualMachine.uuid);
@@ -313,6 +444,18 @@ async function handleAccept() {
             handleAxiosError(err, "Failed to deploy virtual machine") +
             ` (virtual machine '${virtualMachine.uuid}' is still reserved` +
             " and has to be deleted manually, or retry the deployment)";
+    }
+}
+
+/** Deletes the volume, which was created by this dialog for a virtual machine, which couldn't be
+ * reserved. An existing volume, which was selected, is never deleted. */
+async function deleteCreatedVolume() {
+    if (createdVolumeUuid.value === null) return;
+    try {
+        await ryokan.deleteVolume(createdVolumeUuid.value);
+        createdVolumeUuid.value = null;
+    } catch {
+        errorPopupMsg.value += ` (the new volume '${createdVolumeUuid.value}' has to be deleted manually)`;
     }
 }
 
@@ -337,5 +480,10 @@ onMounted(fetchSelectableResources);
 
 .number-input {
     width: 8rem;
+}
+
+.hint {
+    font-size: 0.9em;
+    opacity: 0.8;
 }
 </style>

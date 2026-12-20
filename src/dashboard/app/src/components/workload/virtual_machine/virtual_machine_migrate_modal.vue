@@ -29,6 +29,18 @@
                     before. It keeps its address, its proxy-address and its
                     network filters.
                 </p>
+                <template v-if="virtual_machine?.disk_type === 'VOLUME'">
+                    <br />
+                    <p>
+                        The root-disk is a volume, which is not transferred. A
+                        running virtual machine is migrated live without
+                        stopping it, unless the live migration is disabled.
+                    </p>
+                    <label class="checkbox-label">
+                        <input type="checkbox" v-model="live" />
+                        Live migration
+                    </label>
+                </template>
                 <br />
                 <p>
                     The migration runs in the background, while the state of the
@@ -108,6 +120,8 @@ const errorPopupMsg = ref<string>("");
 const hosts = ref<SakuraHostBasicResp[]>([]);
 const targetHostUuid = ref<string>("");
 const targetError = ref(false);
+// only a virtual machine with a volume can be migrated live
+const live = ref(true);
 // prevents a second migration by a double-click, while the first is requested
 const submitting = ref(false);
 
@@ -164,6 +178,7 @@ async function handleAccept() {
     try {
         await hanami.migrateVirtualMachine(props.virtual_machine.uuid, {
             target_host_uuid: targetHostUuid.value,
+            live: props.virtual_machine.disk_type === "VOLUME" ? live.value : undefined,
         });
         emit("accept", props.virtual_machine.uuid);
     } catch (err) {

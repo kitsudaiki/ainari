@@ -147,6 +147,7 @@ const menus = ref<Menu[]>([
         icon: "pi-database",
         items: [
             { view: "StorageImage", label: "Image", icon: "pi-disc" },
+            { view: "StorageVolume", label: "Volumes", icon: "pi-box" },
             { view: "StorageBackup", label: "Backups", icon: "pi-save" },
         ],
     },

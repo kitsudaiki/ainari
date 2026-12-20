@@ -479,6 +479,59 @@ export interface ImageBasicResp {
     is_snapshot: boolean;
 }
 
+/**
+ * Mirror of `volume_structs::VolumeStatus`. Only an `AVAILABLE` volume can be attached, resized or
+ * deleted.
+ */
+export type VolumeStatus =
+    | "CREATING"
+    | "AVAILABLE"
+    | "ATTACHING"
+    | "IN_USE"
+    | "DETACHING"
+    | "RESIZING"
+    | "RESTORING"
+    | "DELETING"
+    | "ERROR";
+
+/** Mirror of `volume_structs::VolumeBasicResp`. */
+export interface VolumeBasicResp {
+    uuid: string;
+    name: string;
+    /** size in GiB */
+    size: number;
+    volume_status: VolumeStatus;
+    /** True, if the volume is a snapshot of the root-disk of a virtual-machine. */
+    is_snapshot: boolean;
+    /** virtual-machine, which uses the volume as root-disk */
+    attached_vm_uuid: string | null;
+}
+
+/** Mirror of `volume_structs::VolumeResp`. */
+export interface VolumeResp extends VolumeBasicResp {
+    /** type of the storage-backend, which stores the volume, like `LOCAL` */
+    backend_type: string;
+    /** True, if the volume was already formatted by a sakura-host. */
+    is_initialized: boolean;
+    created_at: string;
+    created_by: string;
+    updated_at: string;
+    updated_by: string;
+}
+
+/** Mirror of `volume_structs::VolumeCreateReq`. */
+export interface VolumeCreateReq {
+    name: string;
+    /** size in GiB */
+    size: number;
+}
+
+/** Mirror of `volume_structs::VolumeResizeReq`. */
+export interface VolumeResizeReq {
+    /** new size in GiB, which must be bigger than the current size */
+    size: number;
+}
+
 /** Mirror of `image_structs::ImageResp`. */
 export interface ImageResp {
     uuid: string;
@@ -658,8 +711,11 @@ export interface TaskResp extends TaskBasicResp {
 /** Mirror of `task_structs::VirtualMachineCreateTaskReq`. */
 export interface VirtualMachineCreateTaskReq {
     vm_uuid: string;
-    image_uuid: string;
+    /** image, which is installed; empty for a volume, which was already used */
+    image_uuid?: string;
     public_key_uuid: string;
+    /** volume, which is the root-disk of a virtual-machine with the disk-type `VOLUME` */
+    volume_uuid?: string;
 }
 
 /** Mirror of `task_structs::TaskSnapshotSaveReq`. */

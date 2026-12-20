@@ -34,6 +34,20 @@
             />
         </div>
         <div class="card gauge-chart-card">
+            <div class="card-label">Volumes</div>
+            <GaugeChart
+                :value="quotaMetrics.volumes.used"
+                :max="quotaMetrics.volumes.max"
+            />
+        </div>
+        <div class="card gauge-chart-card">
+            <div class="card-label">Volume-size (GiB)</div>
+            <GaugeChart
+                :value="quotaMetrics.volumeSize.used"
+                :max="quotaMetrics.volumeSize.max"
+            />
+        </div>
+        <div class="card gauge-chart-card">
             <div class="card-label">Secrets</div>
             <GaugeChart
                 :value="quotaMetrics.secrets.used"
@@ -114,6 +128,8 @@ const errorPopupMsg = ref<string>("");
 const quotaMetrics = reactive({
     virtualMachines: { used: 0, max: 1 },
     images: { used: 0, max: 1 },
+    volumes: { used: 0, max: 1 },
+    volumeSize: { used: 0, max: 1 },
     secrets: { used: 0, max: 1 },
     networks: { used: 0, max: 1 },
     floatingIps: { used: 0, max: 1 },
@@ -142,6 +158,8 @@ async function fetchQuotas() {
 
         quotaMetrics.virtualMachines.max = quota.max_virtual_machine;
         quotaMetrics.images.max = quota.max_image;
+        quotaMetrics.volumes.max = quota.max_volume;
+        quotaMetrics.volumeSize.max = quota.max_volume_size;
         quotaMetrics.secrets.max = quota.max_secret;
         quotaMetrics.networks.max = quota.max_network;
         quotaMetrics.floatingIps.max = quota.max_floating_ip;
@@ -177,6 +195,16 @@ async function fetchUsage() {
             err,
             "Failed to load number of images",
         );
+    }
+
+    try {
+        // the quota covers the number and the size of all volumes of the project, including the
+        // snapshot-volumes. An admin gets the volumes of all projects in the list.
+        const volumes = await ryokan.listVolumes();
+        quotaMetrics.volumes.used = volumes.length;
+        quotaMetrics.volumeSize.used = volumes.reduce((sum, volume) => sum + volume.size, 0);
+    } catch (err) {
+        errorPopupMsg.value = handleAxiosError(err, "Failed to load volumes");
     }
 
     try {
