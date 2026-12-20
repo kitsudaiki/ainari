@@ -35,7 +35,8 @@ To run the automated tests against one of the local virtual test-envirtonments, 
 
 `testing/local_stack/prepare_resources.py` prepares virtual machines for testing
 with the Python-SDK: it uploads a public key and an ubuntu-cloud-image, creates a network, two
-virtual machines and their floating ip-addresses and logs into them over ssh. Before that, it
+virtual machines and their floating ip-addresses and logs into them over ssh. The second virtual
+machine gets a volume as root-disk, if an onsen-host supports volumes. Before that, it
 marks one of the two onsen-hosts as backup-target and at the end it creates a backup of the whole
 project with isekai (passphrase from `AINARI_BACKUP_PASSPHRASE`).
 

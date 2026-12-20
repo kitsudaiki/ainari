@@ -22,7 +22,8 @@ It walks through the whole life-cycle of two virtual machines with the python-sd
     1. generate a ssh-key-pair and upload the public key to omamori
     2. download an ubuntu-cloud-image and upload it to ryokan
     3. create a network and a vm-type with the cores and the memory of the virtual machines
-    4. reserve the virtual machines in hanami
+    4. reserve the virtual machines in hanami. The second one gets a new volume in ryokan as
+       root-disk instead of a local disk, if an onsen-host supports volumes
     5. create the reserved virtual machines on their sakura-hosts
     6. give every virtual machine its own floating ip-address. The first one gets it attached
        directly by the create-call, the others by a separate attach-call after the create
@@ -32,8 +33,8 @@ It walks through the whole life-cycle of two virtual machines with the python-sd
     8. create a backup of the whole project with isekai and wait until it is finished
 
 Both virtual machines use the same image, the same public key and the same network and differ
-only in their addresses. Hanami picks a sakura-host for every one of them, so they can land on
-the same host or on different ones, which differs from run to run.
+only in their addresses and their root-disk. Hanami picks a sakura-host for every one of them, so
+they can land on the same host or on different ones, which differs from run to run.
 
 The stack has to run before this script is started:
 
@@ -46,6 +47,7 @@ import sys
 import time
 import urllib.request
 import uuid
+from typing import Optional
 
 # the sdk is used from the source-tree, so the test always runs against the current version
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -61,6 +63,7 @@ from ainari_sdk import network       # noqa: E402
 from ainari_sdk import public_key    # noqa: E402
 from ainari_sdk import virtual_machine  # noqa: E402
 from ainari_sdk import vm_type       # noqa: E402
+from ainari_sdk import volume        # noqa: E402
 
 import urllib3  # noqa: E402
 
@@ -83,7 +86,10 @@ NUMBER_OF_VIRTUAL_MACHINES = int(os.getenv("AINARI_VIRTUAL_MACHINES", "2"))
 
 NUMBER_OF_CORES = 2
 MEMORY_SIZE = 2 * 1024  # MiB
-DISK_SIZE = 10  # GiB
+DISK_SIZE = 10  # GiB, of the local disks and of the volume
+
+# number of the virtual machine, which gets a volume as root-disk instead of a local disk
+VOLUME_VM_NUMBER = 2
 
 # ubuntu-cloud-image, which becomes the boot-disk of the virtual machine
 IMAGE_URL = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
@@ -237,34 +243,49 @@ def create_project_backup(context, name: str) -> dict:
     raise TimeoutError(f"backup '{backup_uuid}' was not finished within {BACKUP_TIMEOUT}s")
 
 
+def supports_volumes(context) -> bool:
+    """
+    Checks, if an onsen-host, which is no backup-target, can store volumes.
+    """
+    return any(host_data["supports_volumes"] and not host_data["is_backup_target"]
+               for host_data in host.list_onsen_hosts(context)["hosts"])
+
+
 def reserve_and_create_virtual_machine(context,
                                        name: str,
                                        network_uuid: str,
                                        vm_type_uuid: str,
                                        image_uuid: str,
-                                       public_key_uuid: str) -> dict:
+                                       public_key_uuid: str,
+                                       volume_uuid: Optional[str] = None) -> dict:
     """
     Reserves a virtual machine in hanami and starts its creation on the sakura-host, which hanami
-    selected for it. The virtual machine is not booted yet, when this returns.
+    selected for it. The virtual machine is not booted yet, when this returns. With a volume, the
+    image is written into the volume, which becomes the root-disk, instead of a local disk.
     """
+    disk_type = "LOCAL" if volume_uuid is None else "VOLUME"
     reserved = virtual_machine.reserve_virtual_machine(context,
                                                        name,
                                                        vm_type_uuid,
-                                                       network_uuid)
+                                                       network_uuid,
+                                                       disk_type=disk_type)
     virtual_machine_data = {
         "name": name,
         "uuid": reserved["uuid"],
         "internal_ip": reserved["internal_ip"],
         "torii_address": reserved["torii_address"],
+        "disk_type": disk_type,
     }
     log(f"    {name}: {virtual_machine_data['uuid']} "
-        f"({virtual_machine_data['internal_ip']}, proxy {virtual_machine_data['torii_address']})")
+        f"({virtual_machine_data['internal_ip']}, proxy {virtual_machine_data['torii_address']}, "
+        f"root-disk {disk_type})")
 
     virtual_machine.create_virtual_machine(context,
                                            virtual_machine_data["torii_address"],
                                            virtual_machine_data["uuid"],
                                            image_uuid,
-                                           public_key_uuid)
+                                           public_key_uuid,
+                                           volume_uuid=volume_uuid)
 
     return virtual_machine_data
 
@@ -384,17 +405,26 @@ def main() -> int:
     log(f"vm-type: {vm_type_uuid}")
 
     # 4. + 5. reserve the virtual machines and create them on their sakura-hosts
+    with_volume = supports_volumes(context)
+    if not with_volume:
+        log("no onsen-host supports volumes, so all virtual machines get a local disk")
     log(f"reserving {NUMBER_OF_VIRTUAL_MACHINES} virtual machines with {NUMBER_OF_CORES} cores "
         f"and {MEMORY_SIZE} MiB memory each")
     virtual_machines = []
     for number in range(1, NUMBER_OF_VIRTUAL_MACHINES + 1):
+        name = f"local-stack-test-{test_id}-{number}"
+        volume_uuid = None
+        if with_volume and number == VOLUME_VM_NUMBER:
+            volume_uuid = volume.create_volume(context, f"{name}-root", DISK_SIZE)["uuid"]
+            log(f"    volume {volume_uuid} with {DISK_SIZE} GiB as root-disk of {name}")
         virtual_machines.append(
             reserve_and_create_virtual_machine(context,
-                                               f"local-stack-test-{test_id}-{number}",
+                                               name,
                                                network_uuid,
                                                vm_type_uuid,
                                                image_uuid,
-                                               public_key_uuid))
+                                               public_key_uuid,
+                                               volume_uuid=volume_uuid))
 
     # the virtual machines are installed and booted in parallel, so they are awaited together
     log("waiting until the virtual machines are created on their sakura-hosts ...")
@@ -455,7 +485,8 @@ def main() -> int:
     ssh_prefix = f"sudo ip netns exec {SSH_NETNS} " if SSH_NETNS else ""
     for virtual_machine_entry in virtual_machines:
         floating_ip_address = virtual_machine_entry["floating_ip"]
-        log(f"    {ssh_prefix}ssh -i {SSH_KEY_PATH} {VM_USER}@{floating_ip_address}")
+        log(f"    {ssh_prefix}ssh -i {SSH_KEY_PATH} {VM_USER}@{floating_ip_address}"
+            f"    ({virtual_machine_entry['disk_type']})")
 
     return 0
 
