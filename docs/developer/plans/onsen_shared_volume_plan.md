@@ -436,8 +436,9 @@ hosts of the migration.
 
 - `dockerfiles/{debian_based,nix_based}`: new image of neko with `cryptsetup`, `nfs-common` and
   `losetup`, which runs as root with `CAP_SYS_ADMIN`. Its mounts below `volumes.mount_path` reach
-  sakura by mount-propagation (`rshared` / `rslave`), the devices of the mappings over
-  `/dev/mapper`, so sakura itself stays unprivileged. The NFS-server (`nfs-kernel-server`) runs on
+  sakura by mount-propagation (`rshared` / `rslave`), the devices of the mappings over the
+  `/dev` of the host (the symlinks in `/dev/mapper` point to `/dev/dm-<n>`), so sakura itself
+  stays unprivileged. The NFS-server (`nfs-kernel-server`) runs on
   the onsen-host and is set up by the deployer, not in the onsen-image (only the test-setup brings
   its own). The export needs `no_root_squash`, because neko opens the files as root.
 - `example_configs/ainari/onsen.toml`, `sakura.toml` (new section `[volumes]` with
@@ -661,9 +662,9 @@ State at the end of the first implementation-session, so a new session can conti
 
 ### Done
 
-- V1 to V6 are committed (`24ca9ef5` to `388ebdad`).
-- V7 (migration of volume-VMs) is implemented, but **not committed yet**. It has to be reviewed
-  and committed by the human, before V8 starts.
+- V1 to V7 are committed (`24ca9ef5` to `21fa1677`).
+- V8 (completion) is implemented, but **not committed yet**. It has to be reviewed and committed
+  by the human. With it, all steps of this plan are implemented.
 - `make lint-docs` passes, the plans have no lint-errors anymore.
 
 ### Implemented differently than written above
@@ -720,6 +721,21 @@ State at the end of the first implementation-session, so a new session can conti
     - both sakura-hosts of the docker-compose setup share one kernel, so the target reuses the
       LUKS-mapping of the source: the source only closes a volume, which is still attached to
       it, and failures to close it after a live migration are only logged
+- V8:
+    - V8.2: `onsen.backend.local.nfsServer` is optional, without it every onsen-pod reports the
+      address of its node (`status.hostIP`), so multiple replicas on different nodes work;
+      volumes are enabled by `nfsExport`. The volumes are stored in `volumesHostPath` of the
+      node, because the path of the PVC is unknown to the NFS-export. Sakura gets
+      `nekoImage` and `volumesHostPath` (the node-directory of the NFS-mounts).
+    - V8.4: a backup contains the name and size of the volume of a virtual machine and its
+      content as the disk of the virtual machine; the restore creates a new volume and sakura
+      writes the disk into it. An existing volume-VM is not replaced by a restore with `force`
+      (`409`), because ryokan can only switch a volume to the copy of a snapshot-volume; the
+      restore of a project creates such a virtual machine again with a new volume, its old volume
+      stays.
+    - V8.4: the internal reservation of hanami accepts `disk_size` 0 for `VOLUME`
+    - V8.1: the migrate-dialog got the option of the live migration
+    - V8.5: `config::miko_endpoint()` of ryokan can be replaced by a fake in the http-tests
 
 ### Verified on the local stack
 
@@ -735,10 +751,18 @@ State at the end of the first implementation-session, so a new session can conti
       of V6 needs
     - the onsen-image creates its storage-location, so the mount of the volumes doesn't make it
       root-owned
+    - `setup_local_stack.sh` stops sakura and neko first and removes the mappings, loop-devices
+      and NFS-mounts, while the NFS-server still runs, because a hard NFS-mount blocks without
+      its server and the server can't be stopped, while it serves a mount. The loop-devices are
+      found by the name of the file of a volume, because losetup shows it relative to the root
+      of the export. `start_nfs.sh` stops the threads of the kernel-NFS-server on `SIGTERM`.
 
 ### Not verified yet
 
 - E2E 5 (live migration fails in the middle) needs a manual test.
+- The vagrant-setup with the NFS-servers, the neko-sidecars of the operator and the nix-based
+  neko-image didn't run yet, so also not the live migration between separate kernels.
+- The dialogs of the dashboard were only built, not clicked through by hand.
 
 - The ignored test `test_luks_volume_with_neko` of `sakura/src/core/volume/nfs.rs`, which needs a
   running neko with root-privileges.
@@ -746,12 +770,9 @@ State at the end of the first implementation-session, so a new session can conti
 
 ### Next steps
 
-- V8. V8.2 also contains the vagrant-setup of the volumes now (neko-sidecar in the operator,
-  nix-based neko-image, NFS-server), which is needed to test the live migration between separate
-  kernels.
-- The restore-dialog of the dashboard only knows snapshot-images, the selection of a
-  snapshot-volume is part of V8.1.
-- The OpenAPI-files of `docs/user/rest_api/` are only regenerated at the end of the feature (V8.3).
+- Run the vagrant-setup (`make up vagrant`) and the e2e-tests there, especially the live
+  migration between separate kernels and E2E 5.
+- The second iteration, the Ceph-backend ([onsen_ceph_backend_plan.md](onsen_ceph_backend_plan.md)).
 
 ### Hints for the work
 

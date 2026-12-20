@@ -82,7 +82,7 @@
           "virtual_machine"
         ],
         "summary": "Reserve new virtual_machine",
-        "description": "Reserve a new virtual_machine on this host,\\\n\\\nso its resources are blocked, before the create-task is queued.",
+        "description": "Reserve a new virtual_machine on this host,\\\n\\\nso its resources are blocked, before the create-task is queued. A local root-disk needs a\\\n`disk_size` of at least 1 GiB, a volume as root-disk a `disk_size` of 0, because it doesn't use\\\nlocal disk-space (`400` otherwise).",
         "requestBody": {
           "content": {
             "application/json": {
@@ -105,6 +105,7 @@
                     "created_at",
                     "created_by",
                     "disk_size",
+                    "disk_type",
                     "image_uuid",
                     "internal_ip",
                     "memory_size",
@@ -126,9 +127,17 @@
                       "type": "string"
                     },
                     "disk_size": {
-                      "description": "size of the disk of the virtual_machine in GiB",
+                      "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
                       "type": "integer",
                       "format": "int64"
+                    },
+                    "disk_type": {
+                      "description": "Kind of the root-disk of the virtual_machine",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/DiskType"
+                        }
+                      ]
                     },
                     "image_uuid": {
                       "type": "string",
@@ -245,6 +254,106 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MigrationImportReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "TaskResp",
+                  "type": "object",
+                  "required": [
+                    "created_by",
+                    "description",
+                    "messages",
+                    "state",
+                    "task_type",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "finished_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "queued_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/TaskState"
+                    },
+                    "task_type": {
+                      "$ref": "#/components/schemas/TaskType"
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/virtual_machine/migration/live/receive/internal": {
+      "post": {
+        "tags": [
+          "migration"
+        ],
+        "summary": "Receive virtual_machine live",
+        "description": "Prepare this host to receive a running virtual_machine, which was prepared by another host for its live migration.\\\n\\\nThe description of the virtual_machine is read from the source host and the virtual_machine is\\\ncreated on this host with the same identity, owner and project, in the state `MIGRATING`. A task\\\npulls its seed-image, opens its volume and starts cloud-hypervisor, which waits for the\\\nvirtual_machine. The channel of the migration is only accepted with `migration_token`. Only a\\\nvirtual_machine with a volume as root-disk can be received (`400`). The TAP-device of the\\\nvirtual_machine has to exist on this host already.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationLiveReceiveReq"
               }
             }
           },
@@ -692,13 +801,364 @@
         ]
       }
     },
+    "/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/prepare/internal": {
+      "post": {
+        "tags": [
+          "migration"
+        ],
+        "summary": "Prepare live migration",
+        "description": "Create a new task, which prepares a running virtual_machine on this host for its live migration to another host.\\\n\\\nThe virtual_machine keeps running, but is frozen in the state `MIGRATING`, so it can not be\\\nstopped or changed anymore. Only a running virtual_machine with a volume as root-disk can be\\\nprepared.",
+        "parameters": [
+          {
+            "name": "virtual_machine_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "TaskResp",
+                  "type": "object",
+                  "required": [
+                    "created_by",
+                    "description",
+                    "messages",
+                    "state",
+                    "task_type",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "finished_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "queued_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/TaskState"
+                    },
+                    "task_type": {
+                      "$ref": "#/components/schemas/TaskType"
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/send/internal": {
+      "post": {
+        "tags": [
+          "migration"
+        ],
+        "summary": "Send virtual_machine live",
+        "description": "Create a new task, which sends a running virtual_machine, which is prepared for its live migration, to the target host.\\\n\\\ncloud-hypervisor sends the memory of the running virtual_machine over the channel of the migration\\\nto the target, which has to be prepared to receive it with the same `migration_token`. The\\\nvirtual_machine is only paused for the last part of the transfer and continues on the target. If\\\nthe send fails, it keeps running on this host.",
+        "parameters": [
+          {
+            "name": "virtual_machine_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationLiveSendReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "TaskResp",
+                  "type": "object",
+                  "required": [
+                    "created_by",
+                    "description",
+                    "messages",
+                    "state",
+                    "task_type",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "finished_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "queued_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/TaskState"
+                    },
+                    "task_type": {
+                      "$ref": "#/components/schemas/TaskType"
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/finish/internal": {
+      "post": {
+        "tags": [
+          "migration"
+        ],
+        "summary": "Finish live migration",
+        "description": "Create a new task, which takes over a virtual_machine, which was received by this host.\\\n\\\nIt waits for the end of the receipt, continues the virtual_machine, if it is paused, and confirms\\\nin ryokan, that its volume belongs to this host now.",
+        "parameters": [
+          {
+            "name": "virtual_machine_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "TaskResp",
+                  "type": "object",
+                  "required": [
+                    "created_by",
+                    "description",
+                    "messages",
+                    "state",
+                    "task_type",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": "string"
+                    },
+                    "finished_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "messages": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "queued_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "started_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "state": {
+                      "$ref": "#/components/schemas/TaskState"
+                    },
+                    "task_type": {
+                      "$ref": "#/components/schemas/TaskType"
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/stream/internal": {
+      "get": {
+        "tags": [
+          "migration"
+        ],
+        "summary": "Open channel of live migration",
+        "description": "Open the channel of the live migration of a virtual_machine to this host as websocket.\\\n\\\nThe source host forwards the stream of its cloud-hypervisor over the websocket to the\\\ncloud-hypervisor of this host, which receives the virtual_machine. The channel is only accepted\\\nwith the one-time token of the migration in the header `X-Migration-Token`, which is used up by\\\nit (`401` otherwise). This host has to be prepared to receive the virtual_machine (`409`\\\notherwise).",
+        "parameters": [
+          {
+            "name": "virtual_machine_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
     "/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/file/{file}/internal": {
       "get": {
         "tags": [
           "migration"
         ],
         "summary": "Get file of migration",
-        "description": "Stream a file of a virtual_machine, which is prepared on this host for its migration.\\\n\\\nThe file is sent as a single zstd-frame, which contains the size and a checksum of the content.\\\nThe size of the uncompressed file is also sent in the header `X-Migration-File-Size`. The\\\nvirtual_machine has to be prepared and its cloud-hypervisor process stopped, so the file doesn't\\\nchange during the transfer.",
+        "description": "Stream a file of a virtual_machine, which is prepared on this host for its migration.\\\n\\\nThe file is sent as a single zstd-frame, which contains the size and a checksum of the content.\\\nThe size of the uncompressed file is also sent in the header `X-Migration-File-Size`. The\\\nvirtual_machine has to be prepared. For the root-disk its cloud-hypervisor process has to be\\\nstopped, so the disk doesn't change during the transfer. The read-only seed-image is also sent,\\\nwhile the virtual_machine still runs for its live migration. A root-disk, which is a volume, is not transferred, because the target\\\nopens the volume itself (`409`).",
         "parameters": [
           {
             "name": "file",
@@ -1120,7 +1580,7 @@
           "task"
         ],
         "summary": "Create new virtual_machine",
-        "description": "Create a new task, which creates the virtual_machine.\\\n\\\nThe image and the public-key of the request are stored on the reserved\\\nvirtual_machine, before the task is queued. The image must have the status `READY`, so an image,\\\nwhich is still uploaded or encrypted, is rejected.",
+        "description": "Create a new task, which creates the virtual_machine.\\\n\\\nThe image and the public-key of the request are stored on the reserved\\\nvirtual_machine, before the task is queued. The image must have the status `READY`, so an image,\\\nwhich is still uploaded or encrypted, is rejected.\\\n\\\nThe request has to match the disk-type of the reservation (`400` otherwise):\\\n\\\n- `LOCAL`: `image_uuid` is required, `volume_uuid` must be empty.\\\n- `VOLUME`: `volume_uuid` is required. The volume must be `AVAILABLE`, no snapshot (`409`) and of\\\n  the project of the user (`404`). A new volume, which was never used, requires `image_uuid`,\\\n  which is written into it. A volume, which was already used, requires an empty `image_uuid`,\\\n  because the virtual_machine boots from its content.",
         "parameters": [
           {
             "name": "virtual_machine_uuid",
@@ -1232,7 +1692,7 @@
           "task"
         ],
         "summary": "Create new snapshot-save-task",
-        "description": "Create a new task, which saves the root-disk of a virtual_machine as new snapshot.\\\n\\\nThe snapshot is registered in ryokan as image, which is marked as snapshot, before the task is\\\nqueued, so the image-quota of the project is checked immediately. The task encrypts the root-disk\\\nand uploads it into the onsen. With `secret_uuid`, the snapshot is encrypted with this already\\\nexisting secret of the omamori, instead of a new generated secret.\\\n\\\nThe virtual_machine is only paused, while its root-disk is copied. Data, which was written shortly\\\nbefore, can still be in the memory of the virtual_machine and is then missing in the snapshot.\\\nRun `sync` inside the virtual_machine right before creating the snapshot.",
+        "description": "Create a new task, which saves the root-disk of a virtual_machine as new snapshot.\\\n\\\nThe snapshot of a local root-disk is registered in ryokan as image, which is marked as snapshot,\\\nbefore the task is queued, so the image-quota of the project is checked immediately. The task\\\nencrypts the root-disk and uploads it into the onsen. With `secret_uuid`, the snapshot is\\\nencrypted with this already existing secret of the omamori, instead of a new generated secret.\\\n\\\nThe snapshot of a root-disk, which is a volume, is a new volume with the size of the volume, which\\\nis marked as snapshot and counts to the volume-quota of the project. The task copies the content\\\nof the volume into it, both stay encrypted in the storage.\\\n\\\nThe virtual_machine is only paused, while its root-disk is copied. Data, which was written shortly\\\nbefore, can still be in the memory of the virtual_machine and is then missing in the snapshot.\\\nRun `sync` inside the virtual_machine right before creating the snapshot.",
         "parameters": [
           {
             "name": "virtual_machine_uuid",
@@ -1344,7 +1804,7 @@
           "task"
         ],
         "summary": "Create new snapshot-restore-task",
-        "description": "Create a new task, which resets the root-disk of an existing virtual_machine to\\\nthe state of a snapshot.\\\n\\\nOnly images, which are marked as snapshot, can be restored.\\\n\\\nThe virtual_machine is shut down, while its root-disk is replaced, and booted again afterwards.",
+        "description": "Create a new task, which resets the root-disk of an existing virtual_machine to\\\nthe state of a snapshot.\\\n\\\nA local root-disk is reset with `image_uuid` to an image, which is marked as snapshot. A root-disk,\\\nwhich is a volume, is reset with `volume_uuid` to an `AVAILABLE` snapshot-volume of the same\\\nproject. Exactly one of both has to be given, and it has to match the disk of the virtual_machine\\\n(`400` otherwise).\\\n\\\nThe virtual_machine is shut down, while its root-disk is replaced, and booted again afterwards.\\\nThe snapshot-volume is not copied into the volume: it is copied within the onsen, while the\\\nvirtual_machine still runs, and the volume is switched to the copy. If the virtual_machine can't\\\nbe booted with the copy, it is booted with its old content again.",
         "parameters": [
           {
             "name": "virtual_machine_uuid",
@@ -1908,6 +2368,27 @@
   },
   "components": {
     "schemas": {
+      "DiskType": {
+        "description": "Kind of the root-disk of a virtual_machine.",
+        "oneOf": [
+          {
+            "title": "LOCAL",
+            "description": "A file on the local disk of the sakura-host with the disk-size of the vm-type",
+            "type": "string",
+            "enum": [
+              "LOCAL"
+            ]
+          },
+          {
+            "title": "VOLUME",
+            "description": "A volume, which is stored by an onsen-host and attached over the network",
+            "type": "string",
+            "enum": [
+              "VOLUME"
+            ]
+          }
+        ]
+      },
       "MigrationCancelReq": {
         "title": "MigrationCancelReq",
         "description": "Request to the source sakura-host to unfreeze a virtual_machine, whose migration failed",
@@ -1930,6 +2411,7 @@
           "created_at",
           "created_by",
           "disk_size",
+          "disk_type",
           "image_uuid",
           "internal_ip",
           "mac_address",
@@ -1952,9 +2434,17 @@
             "type": "string"
           },
           "disk_size": {
-            "description": "Size of the disk in GiB",
+            "description": "Size of the local root-disk in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "image_uuid": {
             "type": "string",
@@ -1999,6 +2489,13 @@
           "uuid": {
             "type": "string",
             "format": "uuid"
+          },
+          "volume_uuid": {
+            "description": "Volume, which is the root-disk, if `disk_type` is `VOLUME`",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -2025,6 +2522,54 @@
             "description": "The virtual_machine keeps its UUID on the new host",
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "MigrationLiveReceiveReq": {
+        "title": "MigrationLiveReceiveReq",
+        "description": "Request to the target sakura-host to prepare the receipt of a running virtual_machine, whose root-disk is a volume",
+        "type": "object",
+        "required": [
+          "migration_token",
+          "source_address",
+          "virtual_machine_uuid"
+        ],
+        "properties": {
+          "migration_token": {
+            "description": "One-time token of the migration, which the source has to present for the channel",
+            "type": "string",
+            "minLength": 16
+          },
+          "source_address": {
+            "description": "Internal address of the source sakura-host, where the description and the seed-image are pulled from",
+            "type": "string",
+            "minLength": 1
+          },
+          "virtual_machine_uuid": {
+            "description": "The virtual_machine keeps its UUID on the new host",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "MigrationLiveSendReq": {
+        "title": "MigrationLiveSendReq",
+        "description": "Request to the source sakura-host to send a running virtual_machine to the target",
+        "type": "object",
+        "required": [
+          "migration_token",
+          "target_address"
+        ],
+        "properties": {
+          "migration_token": {
+            "description": "One-time token of the migration, which the target expects for the channel",
+            "type": "string",
+            "minLength": 16
+          },
+          "target_address": {
+            "description": "Internal address of the target sakura-host, which receives the virtual_machine",
+            "type": "string",
+            "minLength": 1
           }
         }
       },
@@ -2059,9 +2604,18 @@
         ],
         "properties": {
           "disk_size": {
-            "description": "size of the root-disk in GiB",
+            "description": "size of the local root-disk in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "kind of the root-disk",
+            "default": "LOCAL",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "image_uuid": {
             "description": "image, which the virtual_machine was created from",
@@ -2103,6 +2657,13 @@
           "vm_state": {
             "description": "Power-state of the virtual_machine: RESERVED, CREATED, RUNNING, STOPPED, RESTORING or ERROR",
             "type": "string"
+          },
+          "volume_uuid": {
+            "description": "volume, which is the root-disk, if `disk_type` is `VOLUME`",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -2259,14 +2820,20 @@
       "TaskSnapshotRestoreReq": {
         "title": "TaskSnapshotRestoreReq",
         "type": "object",
-        "required": [
-          "image_uuid"
-        ],
         "properties": {
           "image_uuid": {
-            "description": "Image, which must be a snapshot, to reset the root-disk of the virtual_machine to",
+            "description": "Image, which must be a snapshot, to reset the local root-disk of the virtual_machine to",
+            "default": null,
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
+          },
+          "volume_uuid": {
+            "description": "Snapshot-volume, to reset the volume of a virtual_machine, whose root-disk is a volume, to",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -2335,6 +2902,38 @@
             "enum": [
               "BackupRestore"
             ]
+          },
+          {
+            "title": "MigrationLivePrepare",
+            "description": "freezes a running virtual_machine on the source of its live migration",
+            "type": "string",
+            "enum": [
+              "MigrationLivePrepare"
+            ]
+          },
+          {
+            "title": "MigrationLiveReceive",
+            "description": "prepares the target of a live migration to receive the running virtual_machine",
+            "type": "string",
+            "enum": [
+              "MigrationLiveReceive"
+            ]
+          },
+          {
+            "title": "MigrationLiveSend",
+            "description": "sends the running virtual_machine to the target of its live migration",
+            "type": "string",
+            "enum": [
+              "MigrationLiveSend"
+            ]
+          },
+          {
+            "title": "MigrationLiveFinish",
+            "description": "takes the virtual_machine over on the target after its live migration",
+            "type": "string",
+            "enum": [
+              "MigrationLiveFinish"
+            ]
           }
         ]
       },
@@ -2362,6 +2961,7 @@
         "type": "object",
         "required": [
           "disk_size",
+          "disk_type",
           "memory_size",
           "name",
           "number_of_cores",
@@ -2370,9 +2970,17 @@
         ],
         "properties": {
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "memory_size": {
             "description": "memory of the virtual_machine; in bytes from sakura, in MiB from hanami",
@@ -2400,14 +3008,16 @@
         "title": "VirtualMachineCreateTaskReq",
         "type": "object",
         "required": [
-          "image_uuid",
           "public_key_uuid",
           "vm_uuid"
         ],
         "properties": {
           "image_uuid": {
+            "description": "Image, which is installed as root-disk. It is required for a local root-disk and a new volume and must be empty for a volume, which was already used before, because the virtual machine boots from its content.",
+            "default": null,
             "type": "string",
-            "format": "uuid"
+            "format": "uuid",
+            "nullable": true
           },
           "public_key_uuid": {
             "type": "string",
@@ -2416,6 +3026,13 @@
           "vm_uuid": {
             "type": "string",
             "format": "uuid"
+          },
+          "volume_uuid": {
+            "description": "Volume, which is the root-disk, if the virtual machine was reserved with the disk-type `VOLUME`",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         }
       },
@@ -2434,10 +3051,19 @@
         ],
         "properties": {
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64",
-            "minimum": 1.0
+            "minimum": 0.0
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "default": "LOCAL",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "internal_ip": {
             "type": "string",
@@ -2498,6 +3124,7 @@
           "created_at",
           "created_by",
           "disk_size",
+          "disk_type",
           "image_uuid",
           "internal_ip",
           "memory_size",
@@ -2519,9 +3146,17 @@
             "type": "string"
           },
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "image_uuid": {
             "type": "string",

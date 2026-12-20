@@ -169,6 +169,7 @@ because the isolation can only be changed on a host without them.
     | `AINARI_SAKURA_HOSTS`              | number of sakura-hosts, which the test waits for. This setup has only one, the default is 2. |
     | `AINARI_SSH_NETNS`                 | network-namespace, in which the ssh-commands run, because only there the floating ip-addresses are reachable. The test asks for the sudo-password for this at its start and stops immediately, if the namespace doesn't exist. Unset, if the floating ip-addresses are reachable from the host. |
     | `AINARI_VIRTUAL_MACHINES`          | number of virtual machines (default 2, each with 2 cores and 2 GiB memory) |
+    | `AINARI_DISK_SIZE`                 | GiB of the local disks and volumes (default 5, at least the virtual size of the image) |
     | `AINARI_MIKO_ADDRESS`              | address of miko (default `http://127.0.0.1:11417`)                   |
     | `AINARI_USER`, `AINARI_PASSPHRASE` | login (default `asdf` / `asdfasdf`)                                  |
     | `AINARI_NETWORK_SUBNET`            | subnet of the network of the test (default `192.168.100.1/24`)       |

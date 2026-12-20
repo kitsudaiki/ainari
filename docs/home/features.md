@@ -182,6 +182,12 @@ disks for VMs, but entire projects with network-configuration, VM-configuration 
 The VM- and Project-Backups are always encrypted with a key provided by
 the user when creating the backup.
 
+## Encrypted volumes
+
+**Status: <span style="color:#4caf50">implemented</span> (since v0.25.0)**
+
+Remote mounted volumes will be encrypted as LUKS format with AES-256-XTS encryption.
+
 ## Backend in Rust
 
 **Status: <span style="color:#4caf50">Current state</span>**
@@ -253,16 +259,6 @@ So a user can connect over the wireguard tunnel to this VM and access all VMs wi
 tenant network over it. In combination with the tenant network encryption this makes it
 possible to secure the whole traffic even when the wiregard-VM and the target-VM are on
 different compute-hosts.
-
-## Encrypted volumes
-
-**Status: <span style="color:#e53935">planned</span>**
-
-!!! info
-
-    There are no remote mounted volumes in general, so there is nothing to encrypt here currently
-
-Remote mounted volumes will be encrypted as LUKS format with AES-256-XTS encryption.
 
 ## Yubikey support for key management
 

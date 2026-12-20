@@ -25,11 +25,15 @@ installs k3s, cert-manager and the operator of `deploy/operator` and creates the
 | `ainari-mgmt-2`   | `192.168.56.14` | one replica of miko, hanami, ryokan and omamori                             |
 | `ainari-mgmt-3`   | `192.168.56.15` | one replica of miko, hanami, ryokan and omamori                             |
 | `ainari-mysql`    | `192.168.56.16` | the mysql-server of miko, hanami, ryokan and omamori                        |
-| `ainari-onsen`    | `192.168.56.17` | one onsen, which stores the images of the virtual machines                  |
+| `ainari-onsen`    | `192.168.56.17` | one onsen, which stores the images and volumes of the virtual machines      |
 | `ainari-onsen-2`  | `192.168.56.18` | the other onsen                                                             |
 | `ainari-torii`    | `192.168.56.11` | `torii-public`, the gateway at the edge of the network, `192.168.57.11` on the underlay |
 | `ainari-sakura-1` | `192.168.56.12` | one sakura-host with the torii in front of it, `192.168.57.12` on the underlay          |
 | `ainari-sakura-2` | `192.168.56.13` | the other sakura-host with the torii in front of it, `192.168.57.13` on the underlay    |
+
+Both onsen-machines export `/var/lib/ainari/onsen-volumes` over NFS, where their onsen stores the
+volumes of the virtual machines, and every sakura-pod has the sidecar `neko`. So the volumes and
+their live migration run here between separate kernels, unlike in the docker-compose setup.
 
 ## Requirements
 
@@ -139,6 +143,10 @@ make down vagrant
 - `AINARI_SAKURA_HOSTS`: number of sakura-hosts to wait for (default 2)
 - `AINARI_VIRTUAL_MACHINES`: number of virtual machines to create (default 2, each with 2 cores
   and 2 GiB memory within the virtual machines of the sakura-hosts, which have 6 GiB each)
+- `AINARI_DISK_SIZE`: GiB of the local disks and volumes of the virtual machines (default 5). A
+  volume is written completely on the onsen-host and again into the backup, and the disks of the
+  virtual machines of vagrant don't shrink after a deletion, so a larger value needs more space
+  on the host.
 
 ## Running from the tools-container
 

@@ -79,6 +79,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       with a volume), `ainarictl vm migrate --live` and `live` of the Go- and Python-SDK.
     - internal endpoints of ryokan to start and finish the migration of a volume and
       `POST /v1alpha/volume/{uuid}/force_detach/admin` to release a volume of a dead sakura-host
+    - dashboard: tab of the volumes (create, resize, info, delete), selection of the root-disk in
+      the dialog of a new virtual machine (local disk, new or existing volume), snapshot-volumes
+      in the dialogs of the snapshots, option of the live migration and the usage of the
+      volume-quota in the overview
+    - backups of isekai contain virtual machines with a volume, which are restored with a new
+      volume of the same size
+    - operator: `onsen.backend` (`type` `local` with `nfsServer`, `nfsExport` and
+      `volumesHostPath`), `sakura.nekoImage` and `sakura.volumesHostPath` in the `Ainari`-CRD.
+      Every sakura-pod gets the privileged sidecar `neko`.
+    - nix-based image `kitsudaiki/neko` in the CI, in the zarf-package (with the variables
+      `ONSEN_NFS_SERVER` and `ONSEN_NFS_EXPORT`) and in the vagrant-setup, whose onsen-machines
+      export the volumes over NFS
+    - sequence-diagrams of the attachment of a volume and of the live migration
+    - http-tests of the volume-endpoints of ryokan with fakes of miko, omamori and onsen
 
 ### Changed
 
@@ -93,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       restored into a virtual machine with a local disk
     - omamori clones the secret of a resource for a resource of the same kind, like the secret of
       a snapshot-volume for its copy during a restore
+    - the internal reservation of hanami accepts the `disk_size` 0 for a virtual machine with a
+      volume
 - the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
   react on its api anymore, can be killed
 

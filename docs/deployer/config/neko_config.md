@@ -11,7 +11,8 @@ environment-variables.
   logged.
 - Neko needs root with `CAP_SYS_ADMIN`, the loop-devices and `/dev/mapper/control`. Its mounts
   below `NEKO_VOLUME_PATH` have to propagate to sakura (`rshared`), and the devices of the
-  LUKS-mappings in `/dev/mapper` have to be visible to sakura.
+  LUKS-mappings have to be visible to sakura: the symlinks in `/dev/mapper` and the devices
+  `/dev/dm-<n>` they point to, so sakura needs the `/dev` of the host.
 - The NFS-exports of the onsen-hosts have to allow root of the sakura-hosts (`no_root_squash`),
   because neko opens the files of the volumes as root. Only cipher-text is stored in them.
 

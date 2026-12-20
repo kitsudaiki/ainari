@@ -326,7 +326,7 @@
           "secret"
         ],
         "summary": "Clone secret (internal)",
-        "description": "Create a new secret as copy of an existing secret with the same payload,\\\n\\\nwhich is owned by the given resource.",
+        "description": "Create a new secret as copy of an existing secret with the same payload,\\\n\\\nwhich is owned by the given resource. A secret of the user can be cloned for every resource. A\\\nsecret, which is owned by a resource, can only be cloned for a resource of the same kind, like the\\\nsecret of a snapshot-volume for the copy of the snapshot during a restore, so it never becomes a\\\nsecret of the user.",
         "requestBody": {
           "content": {
             "application/json": {

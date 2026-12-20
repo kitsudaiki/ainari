@@ -5,6 +5,10 @@ virtual machine is shut down on its current host, its disk is transferred direct
 and it is booted there again, if it was running before. It keeps its UUID, its internal address,
 its MAC-address, its TAP-device, its proxy-address and its packet-filters.
 
+A volume, which is the root-disk, is not transferred, but closed by the source and opened by the
+target. A running virtual machine with a volume is migrated live by default, see
+[Live migration of a virtual machine](vm_live_migration.md).
+
 hanami orchestrates the migration in a background-job. The sakura-hosts only provide the single
 steps, which run as tasks of the virtual machine, so they are serialized with all other tasks of
 it, like a start or a snapshot.

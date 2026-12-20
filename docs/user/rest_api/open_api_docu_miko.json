@@ -2361,6 +2361,8 @@
           "max_network",
           "max_secret",
           "max_virtual_machine",
+          "max_volume",
+          "max_volume_size",
           "project_id"
         ],
         "properties": {
@@ -2384,6 +2386,16 @@
             "type": "integer",
             "format": "int32"
           },
+          "max_volume": {
+            "description": "maximum number of volumes, including the snapshot-volumes",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_volume_size": {
+            "description": "maximum size of all volumes together in GiB",
+            "type": "integer",
+            "format": "int32"
+          },
           "project_id": {
             "type": "string"
           }
@@ -2397,7 +2409,9 @@
           "max_image",
           "max_network",
           "max_secret",
-          "max_virtual_machine"
+          "max_virtual_machine",
+          "max_volume",
+          "max_volume_size"
         ],
         "properties": {
           "max_floating_ip": {
@@ -2421,6 +2435,17 @@
             "minimum": 0.0
           },
           "max_virtual_machine": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0.0
+          },
+          "max_volume": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0.0
+          },
+          "max_volume_size": {
+            "description": "maximum size of all volumes together in GiB",
             "type": "integer",
             "format": "int32",
             "minimum": 0.0
@@ -2453,6 +2478,8 @@
           "max_network",
           "max_secret",
           "max_virtual_machine",
+          "max_volume",
+          "max_volume_size",
           "project_id",
           "updated_at",
           "updated_by"
@@ -2485,6 +2512,16 @@
             "type": "integer",
             "format": "int32"
           },
+          "max_volume": {
+            "description": "maximum number of volumes, including the snapshot-volumes",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_volume_size": {
+            "description": "maximum size of all volumes together in GiB",
+            "type": "integer",
+            "format": "int32"
+          },
           "project_id": {
             "type": "string"
           },
@@ -2505,7 +2542,9 @@
           "max_image",
           "max_network",
           "max_secret",
-          "max_virtual_machine"
+          "max_virtual_machine",
+          "max_volume",
+          "max_volume_size"
         ],
         "properties": {
           "max_floating_ip": {
@@ -2525,6 +2564,16 @@
             "format": "int32"
           },
           "max_virtual_machine": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_volume": {
+            "description": "maximum number of volumes, including the snapshot-volumes",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_volume_size": {
+            "description": "maximum size of all volumes together in GiB",
             "type": "integer",
             "format": "int32"
           }
