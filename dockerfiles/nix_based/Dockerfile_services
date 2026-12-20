@@ -69,7 +69,7 @@ ARG CARGO_PROFILE=release
 # Components, which are compiled. All of them are compiled by default, so the images of all
 # components share this stage. A build of a single image, like in the CI, where every image is
 # built on its own runner, can restrict it to the component of that image.
-ARG BINARIES="miko omamori izakaya omikuji isekai ryokan onsen hanami sakura"
+ARG BINARIES="miko omamori izakaya omikuji isekai ryokan onsen hanami sakura neko"
 
 # The registry and the target-directory are cache-mounts, so they survive between builds and only
 # the changed crates are compiled again. The target-directory is not part of the image, so the
@@ -328,3 +328,26 @@ USER ainari
 WORKDIR /home/ainari
 
 CMD ["/home/ainari/start_sakura.sh"]
+
+# ==========================================
+# neko
+# ==========================================
+FROM nix AS neko-rootfs
+
+RUN nix build --no-link path:/nix-flake#runtime-neko
+
+COPY --from=builder /out/neko /rootfs/usr/local/bin/neko
+# mount searches the helper of NFS, mount.nfs4, in /sbin, which is a link to /usr/bin of the
+# environment
+RUN /nix-flake/make_rootfs.sh /rootfs runtime-neko && \
+    [ -e /rootfs/sbin/mount.nfs4 ]
+
+FROM scratch AS neko
+
+COPY --from=neko-rootfs /rootfs /
+ENV PATH=/usr/local/bin:/usr/bin \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+
+# Neko is the only component, which runs as root. It only executes the commands of its
+# allow-list and is only reachable over its unix-socket.
+CMD ["/usr/local/bin/neko"]

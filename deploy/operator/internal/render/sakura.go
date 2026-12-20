@@ -25,6 +25,16 @@ import (
 	"github.com/kitsudaiki/ainari/deploy/operator/internal/secrets"
 )
 
+// sakuraVolumeMountPath is the directory within the pod, below which neko mounts the NFS-exports
+// of the onsen-hosts. It is the same in neko and sakura, because the mounts are propagated.
+const sakuraVolumeMountPath = "/var/lib/ainari/sakura/volumes"
+
+// nekoSocketDir is the directory of the unix-socket of neko, which is shared with sakura
+const nekoSocketDir = "/run/ainari/neko"
+
+// nekoSocketGID is the id of the group of the user 'ainari' of sakura, which may use the socket
+const nekoSocketGID = "1000"
+
 // sakura runs the virtual machines. Every pod is a sakura-host with a torii in front of it, which
 // owns the TAP-devices of its virtual machines. Every pod is reached over its own name within
 // the headless service 'sakura'.
@@ -56,6 +66,8 @@ func (r *renderer) sakura() ([]client.Object, error) {
 func (r *renderer) sakuraStatefulSet() *appsv1.StatefulSet {
 	spec := &r.Spec.Sakura
 	privileged := true
+	bidirectional := corev1.MountPropagationBidirectional
+	hostToContainer := corev1.MountPropagationHostToContainer
 
 	// The directories of the pod on the node are created by the kubelet as root, but sakura runs
 	// as a normal user, so they are prepared for it first. The owner is set by name, so it fits
@@ -121,9 +133,39 @@ func (r *renderer) sakuraStatefulSet() *appsv1.StatefulSet {
 			// of the pod on the node
 			{Name: "host-data", MountPath: "/etc/ainari/sakura/", SubPathExpr: "$(POD_NAME)/sakura"},
 			{Name: "sakura-config", MountPath: "/etc/ainari/templates", ReadOnly: true},
+			// the socket of neko, the mounts of the volumes, which neko creates, and the devices
+			// of their LUKS-mappings. The whole /dev of the node is needed, because the
+			// symlinks in /dev/mapper point to /dev/dm-<n>, which neko creates after the start
+			// of the container.
+			{Name: "neko-socket", MountPath: nekoSocketDir},
+			{Name: "volume-mounts", MountPath: sakuraVolumeMountPath, MountPropagation: &hostToContainer},
+			{Name: "host-dev", MountPath: "/dev"},
 		},
 		ReadinessProbe: probe(curlReady(portsOf("sakura").Public), readiness),
 		LivenessProbe:  probe(curlReady(portsOf("sakura").Public), liveness),
+	}
+
+	// Neko is the root-wrapper of sakura, which mounts the NFS-exports of the onsen-hosts, maps
+	// the files of the volumes to loop-devices and opens them with LUKS. Only neko runs as root and
+	// only executes the commands of its allow-list, which sakura sends over the shared socket.
+	neko := corev1.Container{
+		Name:            "neko",
+		Image:           spec.NekoImage,
+		ImagePullPolicy: r.pullPolicy(spec.ImagePullPolicy),
+		SecurityContext: &corev1.SecurityContext{Privileged: &privileged, RunAsUser: &rootUser},
+		Env: []corev1.EnvVar{
+			envValue("RUST_LOG", r.rustLog("debug")),
+			envValue("NEKO_SOCKET_PATH", nekoSocketDir+"/neko.sock"),
+			envValue("NEKO_SOCKET_GID", nekoSocketGID),
+			envValue("NEKO_VOLUME_PATH", sakuraVolumeMountPath),
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: "neko-socket", MountPath: nekoSocketDir},
+			// the mounts are propagated to the node and from there to sakura
+			{Name: "volume-mounts", MountPath: sakuraVolumeMountPath, MountPropagation: &bidirectional},
+			// cryptsetup creates the devices of the LUKS-mappings on the node
+			{Name: "host-dev", MountPath: "/dev"},
+		},
 	}
 
 	// tls-termination of the torii in front of this sakura-host. Hanami reaches it on the same
@@ -138,6 +180,9 @@ func (r *renderer) sakuraStatefulSet() *appsv1.StatefulSet {
 		secretVolume("torii-tls-certs", tlsSecretName("torii")),
 		secretVolume(proxyCertsVolume, tlsSecretName(proxyCertName)),
 		configMapVolume(nginxConfigName("torii"), nginxConfigName("torii")),
+		{Name: "neko-socket", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		hostPathVolume("volume-mounts", spec.VolumesHostPath, &directoryOrCreate),
+		hostPathVolume("host-dev", "/dev", nil),
 	}
 	volumes = append(volumes, toriiVolumes()...)
 	volumes = append(volumes, tlsVolumes("sakura")...)
@@ -148,6 +193,7 @@ func (r *renderer) sakuraStatefulSet() *appsv1.StatefulSet {
 	containers := []corev1.Container{
 		torii,
 		sakura,
+		neko,
 		r.tlsSidecar("tls-termination", nginxConfigName("sakura"), "internal.conf", tlsCertsVolume),
 		r.tlsSidecar("external-tls-termination", nginxConfigName("sakura"), "external.conf", proxyCertsVolume),
 		toriiTLS,

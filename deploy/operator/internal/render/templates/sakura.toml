@@ -22,6 +22,12 @@ file_path = "/etc/ainari/sakura/sakura_db"
 [miko]
 address = {{ quote mikoAddress }}
 
+[volumes]
+# directory, below which neko mounts the NFS-exports of the onsen-hosts
+mount_path = "{{ volumeMountPath }}"
+# unix-socket of the neko-sidecar, which executes the privileged steps of the volumes
+neko_socket_path = "{{ nekoSocketDir }}/neko.sock"
+
 [host]
 reserved_cores = 0
 reserved_memory = 0

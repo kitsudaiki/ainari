@@ -56,7 +56,10 @@ func testSpec() *ainariv1alpha1.AinariSpec {
 				FloatingIPCIDR: "10.0.0.0/24", MLSGrantValidity: 86400, MLSGrantRefreshInterval: 300,
 			},
 		},
-		Sakura:  ainariv1alpha1.SakuraSpec{Replicas: 1, Image: "kitsudaiki/sakura:develop", Domain: "local-sakura", KVMGID: 993, HostDataPath: "/etc/ainari"},
+		Sakura: ainariv1alpha1.SakuraSpec{
+			Replicas: 1, Image: "kitsudaiki/sakura:develop", Domain: "local-sakura", KVMGID: 993, HostDataPath: "/etc/ainari",
+			NekoImage: "kitsudaiki/neko:develop", VolumesHostPath: "/var/lib/ainari/sakura-volumes",
+		},
 		Ryokan:  ainariv1alpha1.RyokanSpec{Replicas: 1, Image: "kitsudaiki/ryokan:develop", Domain: "local-ryokan"},
 		Omamori: ainariv1alpha1.OmamoriSpec{Replicas: 1, Image: "kitsudaiki/omamori:develop", Domain: "local-omamori"},
 		Omikuji: ainariv1alpha1.OmikujiSpec{Replicas: 1, Image: "kitsudaiki/omikuji:develop", Domain: "local-omikuji"},
@@ -71,6 +74,10 @@ func testSpec() *ainariv1alpha1.AinariSpec {
 		Izakaya: ainariv1alpha1.IzakayaSpec{Replicas: 1, Image: "kitsudaiki/izakaya:develop", Domain: "local-izakaya", KeyRotationInterval: 3600, MemberTimeout: 120},
 		Onsen: ainariv1alpha1.OnsenSpec{
 			Replicas: 1, Image: "kitsudaiki/onsen:develop", StorageClass: "local-path", StorageSize: resource.MustParse("1Gi"),
+			Backend: ainariv1alpha1.OnsenBackendSpec{
+				Type:  "local",
+				Local: ainariv1alpha1.OnsenLocalBackendSpec{VolumesHostPath: "/var/lib/ainari/onsen-volumes"},
+			},
 		},
 		Torii: ainariv1alpha1.ToriiSpec{
 			Replicas: 1, Image: "kitsudaiki/torii:develop", Domain: "local-torii",
@@ -401,6 +408,160 @@ func TestRenderOnsenVolumePerPod(t *testing.T) {
 	}
 	if *onsen.Spec.Replicas != 2 {
 		t.Errorf("onsen has %d replicas instead of 2", *onsen.Spec.Replicas)
+	}
+}
+
+// hasVolume checks, if a pod-template has a volume with the given name.
+func hasVolume(template corev1.PodTemplateSpec, name string) bool {
+	for _, volume := range template.Spec.Volumes {
+		if volume.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// hasMount checks, if a container mounts the volume with the given name at the given path.
+func hasMount(container corev1.Container, name string, path string) bool {
+	for _, mount := range container.VolumeMounts {
+		if mount.Name == name && mount.MountPath == path {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRenderOnsenWithoutVolumes(t *testing.T) {
+	objects := renderObjects(t, testSpec())
+	config := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
+	if !strings.Contains(config, `backend = "local"`) || strings.Contains(config, "nfs_export") {
+		t.Errorf("the onsen without NFS-values supports volumes:\n%s", config)
+	}
+	onsen := objects["StatefulSet/onsen"].(*appsv1.StatefulSet)
+	if hasVolume(onsen.Spec.Template, "volumes") || len(onsen.Spec.Template.Spec.InitContainers) != 1 {
+		t.Errorf("the onsen without NFS-values has a directory for the volumes")
+	}
+}
+
+func TestRenderOnsenWithVolumes(t *testing.T) {
+	spec := testSpec()
+	spec.Onsen.Backend.Local.NFSServer = "192.168.56.17"
+	spec.Onsen.Backend.Local.NFSExport = "/var/lib/ainari/onsen-volumes"
+	objects := renderObjects(t, spec)
+
+	config := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
+	for _, wanted := range []string{"[storage.local]", `nfs_server = "192.168.56.17"`, `nfs_export = "/var/lib/ainari/onsen-volumes"`} {
+		if !strings.Contains(config, wanted) {
+			t.Errorf("'%s' is missing in the config of onsen:\n%s", wanted, config)
+		}
+	}
+	// the onsen of the backups never stores volumes
+	backupConfig := objects["ConfigMap/onsen-backup-config"].(*corev1.ConfigMap).Data["onsen.toml"]
+	if strings.Contains(backupConfig, "nfs_export") {
+		t.Errorf("the onsen of the backups supports volumes:\n%s", backupConfig)
+	}
+
+	template := objects["StatefulSet/onsen"].(*appsv1.StatefulSet).Spec.Template
+	if !hasVolume(template, "volumes") {
+		t.Fatalf("the onsen has no directory for the volumes")
+	}
+	for _, volume := range template.Spec.Volumes {
+		if volume.Name == "volumes" && volume.HostPath.Path != "/var/lib/ainari/onsen-volumes" {
+			t.Errorf("the volumes are stored in %s", volume.HostPath.Path)
+		}
+	}
+	mounted := false
+	for _, mount := range template.Spec.Containers[0].VolumeMounts {
+		mounted = mounted || (mount.Name == "volumes" && mount.MountPath == "/etc/ainari/onsen/volumes")
+	}
+	if !mounted {
+		t.Errorf("the directory of the volumes is not mounted into the storage-location of onsen")
+	}
+	initContainers := template.Spec.InitContainers
+	if len(initContainers) != 2 || initContainers[1].Name != "prepare-volumes" || *initContainers[1].SecurityContext.RunAsUser != 0 {
+		t.Errorf("the directory of the volumes is not prepared for onsen: %v", initContainers)
+	}
+}
+
+func TestRenderOnsenVolumesOnEveryNode(t *testing.T) {
+	spec := testSpec()
+	spec.Onsen.Backend.Local.NFSExport = "/var/lib/ainari/onsen-volumes"
+	objects := renderObjects(t, spec)
+
+	// without an NFS-server, every pod reports the address of its own node
+	config := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
+	if !strings.Contains(config, `nfs_server = "@NODE_IP@"`) {
+		t.Errorf("the address of the node is missing in the config of onsen:\n%s", config)
+	}
+	main := objects["StatefulSet/onsen"].(*appsv1.StatefulSet).Spec.Template.Spec.Containers[0]
+	if !strings.Contains(main.Command[2], "@NODE_IP@/$NODE_IP") {
+		t.Errorf("the address of the node is not set at the start: %v", main.Command)
+	}
+	hasNodeIP := false
+	for _, env := range main.Env {
+		hasNodeIP = hasNodeIP || (env.Name == "NODE_IP" && env.ValueFrom.FieldRef.FieldPath == "status.hostIP")
+	}
+	if !hasNodeIP {
+		t.Errorf("onsen doesn't get the address of its node")
+	}
+}
+
+func TestRenderSakuraNeko(t *testing.T) {
+	objects := renderObjects(t, testSpec())
+
+	config := objects["ConfigMap/sakura-config"].(*corev1.ConfigMap).Data["sakura.toml"]
+	for _, wanted := range []string{"[volumes]", `mount_path = "/var/lib/ainari/sakura/volumes"`, `neko_socket_path = "/run/ainari/neko/neko.sock"`} {
+		if !strings.Contains(config, wanted) {
+			t.Errorf("'%s' is missing in the config of sakura:\n%s", wanted, config)
+		}
+	}
+
+	template := objects["StatefulSet/sakura"].(*appsv1.StatefulSet).Spec.Template
+	containers := map[string]corev1.Container{}
+	for _, container := range template.Spec.Containers {
+		containers[container.Name] = container
+	}
+	neko, found := containers["neko"]
+	if !found {
+		t.Fatalf("sakura has no neko-sidecar")
+	}
+	if neko.Image != "kitsudaiki/neko:develop" || !*neko.SecurityContext.Privileged {
+		t.Errorf("neko has the image %s and is not privileged", neko.Image)
+	}
+	env := map[string]string{}
+	for _, value := range neko.Env {
+		env[value.Name] = value.Value
+	}
+	if env["NEKO_VOLUME_PATH"] != "/var/lib/ainari/sakura/volumes" || env["NEKO_SOCKET_GID"] != "1000" {
+		t.Errorf("neko has the env %v", env)
+	}
+
+	// the mounts of neko reach sakura over the node
+	propagation := func(container corev1.Container, volume string) corev1.MountPropagationMode {
+		for _, mount := range container.VolumeMounts {
+			if mount.Name == volume && mount.MountPropagation != nil {
+				return *mount.MountPropagation
+			}
+		}
+		return ""
+	}
+	if propagation(neko, "volume-mounts") != corev1.MountPropagationBidirectional {
+		t.Errorf("the mounts of neko are not propagated to the node")
+	}
+	if propagation(containers["sakura"], "volume-mounts") != corev1.MountPropagationHostToContainer {
+		t.Errorf("sakura doesn't get the new mounts of neko")
+	}
+	// the devices of the LUKS-mappings, which neko creates, are only visible within the /dev of
+	// the node
+	for _, name := range []string{"sakura", "neko"} {
+		if !hasMount(containers[name], "host-dev", "/dev") {
+			t.Errorf("%s doesn't have the /dev of the node", name)
+		}
+	}
+	for _, volume := range []string{"neko-socket", "volume-mounts", "host-dev"} {
+		if !hasVolume(template, volume) {
+			t.Errorf("the pod of sakura has no volume %s", volume)
+		}
 	}
 }
 
