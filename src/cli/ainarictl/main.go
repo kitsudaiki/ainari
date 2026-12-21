@@ -51,6 +51,7 @@ func init() {
 	ainari_resources.Init_Task_Commands(rootCmd)
 	ainari_resources.Init_VirtualMachine_Commands(rootCmd)
 	ainari_resources.Init_Image_Commands(rootCmd)
+	ainari_resources.Init_Volume_Commands(rootCmd)
 	ainari_resources.Init_Proxy_Commands(rootCmd)
 	ainari_resources.Init_Network_Commands(rootCmd)
 	ainari_resources.Init_FloatingIp_Commands(rootCmd)

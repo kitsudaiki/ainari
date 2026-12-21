@@ -27,10 +27,12 @@ use ainari_api_structs::user_context::UserContext;
 #[api_operation(
     tag = "host",
     summary = "Delete host",
-    description = r###"Delete a host from the database."###,
+    description = r###"Delete a host from the database. A host, which still stores volumes, can't be
+deleted (`409`)."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
+    error_code = 409,
     error_code = 500
 )]
 pub async fn delete_host_admin(
@@ -40,8 +42,13 @@ pub async fn delete_host_admin(
     check_admin_context(&context)?;
 
     // delete host from database
-    host_table::delete_host_admin(&host_uuid, &context)
-        .map_err(|e| map_db_uuid_get_delete_error("sakura-host", &host_uuid, e, Some(&context)))?;
+    let deleted = host_table::delete_host_admin(&host_uuid, &context)
+        .map_err(|e| map_db_uuid_get_delete_error("onsen-host", &host_uuid, e, Some(&context)))?;
+    if !deleted {
+        return Err(ErrorResponse::Conflict(format!(
+            "Onsen-host '{host_uuid}' still stores volumes."
+        )));
+    }
 
     Ok(NoContent)
 }

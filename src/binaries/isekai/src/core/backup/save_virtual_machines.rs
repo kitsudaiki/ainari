@@ -21,11 +21,14 @@ use ainari_api_structs::task_structs::TaskBackupSaveReq;
 use ainari_clients::exports::export_virtual_machine;
 use ainari_clients::secret::generate_secret;
 use ainari_clients::virtual_machine::{backup_virtual_machine, get_virtual_machine_host};
+use ainari_clients::volume_attachment::get_volume_internal;
 use ainari_common::error::AinariError;
 
 use super::BackupJob;
 use crate::config;
-use crate::core::bundle::{BackupDisk, BackupVirtualMachine, SakuraMetadata, disk_path};
+use crate::core::bundle::{
+    BackupDisk, BackupVirtualMachine, BackupVolume, SakuraMetadata, disk_path,
+};
 use crate::core::processing::jobs::Job;
 use crate::core::services::Services;
 use crate::database::backup_table;
@@ -99,6 +102,25 @@ async fn save_virtual_machine(
     )
     .await?;
 
+    // the content of a volume is saved like a local disk, only its name and size are kept
+    let volume = match &config.volume_uuid {
+        Some(volume_uuid) => {
+            let volume = get_volume_internal(
+                &services.endpoints.ryokan,
+                &services.token().await?,
+                services.key(),
+                volume_uuid,
+                services.insecure(),
+            )
+            .await?;
+            Some(BackupVolume {
+                name: volume.name,
+                size: volume.size,
+            })
+        }
+        None => None,
+    };
+
     // every disk gets its own secret, which belongs to the backup and not to the project
     let secret = generate_secret(
         &services.endpoints.omamori,
@@ -135,5 +157,6 @@ async fn save_virtual_machine(
             path: disk_path(&virtual_machine.uuid),
             secret_uuid: secret.uuid,
         },
+        volume,
     })
 }

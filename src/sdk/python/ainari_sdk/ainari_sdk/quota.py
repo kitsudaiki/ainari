@@ -53,7 +53,13 @@ def set_quota(context: AccessContext,
               max_image: int,
               max_secret: int,
               max_network: int,
-              max_floating_ip: int) -> dict:
+              max_floating_ip: int,
+              max_volume: int = 0,
+              max_volume_size: int = 0) -> dict:
+    """
+    Sets new limits for the given project. Only admins are allowed to do this. A limit of 0 is not
+    changed. max_volume_size is the size of all volumes of the project together in GiB.
+    """
     path = f"/v1alpha/quota/{project_id}/admin"
     json_body = {
         "max_virtual_machine": max_virtual_machine,
@@ -61,6 +67,8 @@ def set_quota(context: AccessContext,
         "max_secret": max_secret,
         "max_network": max_network,
         "max_floating_ip": max_floating_ip,
+        "max_volume": max_volume,
+        "max_volume_size": max_volume_size,
     }
     return ainari_request.send_put_request(context,
                                            context.miko_address,

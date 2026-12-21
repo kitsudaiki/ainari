@@ -40,6 +40,7 @@ use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::image_structs::{ImageInternalResp, ImageStatus};
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 
 /// Removes all files and directories in the specified target directory.
 ///
@@ -75,6 +76,29 @@ fn reject_migrating(virtual_machine_data: &VirtualMachineEntry) -> Result<(), Er
         )));
     }
     Ok(())
+}
+
+/// Returns the kind of the root-disk of a virtual_machine from the database as value of the api.
+///
+/// # Arguments
+/// * `virtual_machine_data` - The virtual_machine from the database
+/// * `context` - User context of the request
+///
+/// # Returns
+/// * `Ok(DiskType)` - The kind of the root-disk
+/// * `Err(ErrorResponse::InternalError)` - The database contains an unknown value
+fn disk_type_of(
+    virtual_machine_data: &VirtualMachineEntry,
+    context: &UserContext,
+) -> Result<DiskType, ErrorResponse> {
+    virtual_machine_data.disk_type().map_err(|e| {
+        ainari_api::report_internal_error!(
+            Some(context),
+            "Invalid disk-type of virtual_machine with UUID '{}' in database: {e}",
+            virtual_machine_data.uuid
+        );
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })
 }
 
 /// Rejects an image, which is not completely uploaded and encrypted yet, before a task is created

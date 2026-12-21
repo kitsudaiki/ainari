@@ -24,8 +24,9 @@
                 <p>
                     Creates a task, which stores the current state of the
                     root-disk of the virtual machine as a new image, which is
-                    marked as snapshot. The virtual machine is paused, while its
-                    root-disk is copied.
+                    marked as snapshot. The snapshot of a root-disk, which is a
+                    volume, is a new volume with the same size instead. The
+                    virtual machine is paused, while its root-disk is copied.
                 </p>
                 <br />
                 <p>

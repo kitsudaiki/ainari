@@ -67,6 +67,34 @@ pub fn select_onsen(context: &UserContext) -> Result<HostEntry, ErrorResponse> {
     Ok(selected_host)
 }
 
+/// Selects the onsen-host, on which a new volume is stored.
+///
+/// Like for images, the host is picked randomly out of all registered hosts, which support
+/// volumes and are no backup-targets, so neither the free space nor the load of the hosts is taken
+/// into account yet.
+///
+/// # Arguments
+///
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// * `Ok(HostEntry)` - The selected onsen-host.
+/// * `Err(ErrorResponse::Conflict)` - No onsen-host supports volumes.
+/// * `Err(ErrorResponse::InternalError)` - The hosts could not be read.
+pub fn select_volume_host(context: &UserContext) -> Result<HostEntry, ErrorResponse> {
+    let hosts = host_table::list_hosts(context).map_err(|e| {
+        ainari_api::report_internal_error!(
+            Some(context),
+            "Failed to get list of hosts form database: '{e}'"
+        );
+        ErrorResponse::InternalError("Internal Error".to_string())
+    })?;
+
+    pick_volume_host(&hosts)
+        .ok_or_else(|| ErrorResponse::Conflict("No onsen-host supports volumes.".to_string()))
+}
+
 /// Selects the backup-target, on which a new backup is stored.
 ///
 /// Like for images, the host is picked randomly out of all registered backup-targets, so neither
@@ -222,6 +250,25 @@ fn pick_image_host(hosts: &[HostEntry]) -> Option<HostEntry> {
         .map(|host| (*host).clone())
 }
 
+/// Picks a random host out of the given hosts, which supports volumes and is no backup-target.
+///
+/// # Arguments
+///
+/// * `hosts` - The available hosts
+///
+/// # Returns
+///
+/// The picked host, or None, if there is no host for volumes.
+fn pick_volume_host(hosts: &[HostEntry]) -> Option<HostEntry> {
+    let volume_hosts: Vec<&HostEntry> = hosts
+        .iter()
+        .filter(|h| h.supports_volumes && !h.is_backup_target)
+        .collect();
+    volume_hosts
+        .choose(&mut rand::rng())
+        .map(|host| (*host).clone())
+}
+
 /// Picks a random host out of the given hosts, which is a backup-target.
 ///
 /// # Arguments
@@ -250,6 +297,8 @@ mod tests {
             name: "onsen".to_string(),
             address: format!("http://{}:10426", Uuid::new_v4()),
             is_backup_target,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -300,6 +349,21 @@ mod tests {
             "metadata/miko.json.enc"
         );
         assert_eq!(join_path("backups/x", "disks"), "backups/x/disks");
+    }
+
+    #[test]
+    fn test_pick_volume_host() {
+        let mut volume_host = host(false);
+        volume_host.supports_volumes = true;
+        // a backup-target never stores volumes, also if its backend supports them
+        let mut backup_target = host(true);
+        backup_target.supports_volumes = true;
+        let hosts = vec![host(false), backup_target.clone(), volume_host.clone()];
+        for _ in 0..50 {
+            assert_eq!(pick_volume_host(&hosts).unwrap().uuid, volume_host.uuid);
+        }
+        assert!(pick_volume_host(&[]).is_none());
+        assert!(pick_volume_host(&[host(false), backup_target]).is_none());
     }
 
     #[test]

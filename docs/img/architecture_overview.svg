@@ -1,0 +1,239 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1320" viewBox="0 0 1800 1320" font-family="DejaVu Sans, Helvetica, Arial, sans-serif">
+<defs>
+<marker id="user-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#b67ac7"/></marker>
+<marker id="user-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#b67ac7"/></marker>
+<marker id="api-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#333333"/></marker>
+<marker id="api-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#333333"/></marker>
+<marker id="mls-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#ee7f7f"/></marker>
+<marker id="mls-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#ee7f7f"/></marker>
+<marker id="ipsec-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#5c9e44"/></marker>
+<marker id="ipsec-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#5c9e44"/></marker>
+<marker id="plain-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#5fa3ee"/></marker>
+<marker id="plain-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#5fa3ee"/></marker>
+<marker id="db-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#2b35c9"/></marker>
+<marker id="db-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#2b35c9"/></marker>
+<marker id="nfs-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#e0950f"/></marker>
+<marker id="nfs-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#e0950f"/></marker>
+<marker id="grpc-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#8a8a8a"/></marker>
+<marker id="grpc-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="5" markerHeight="5" orient="auto" markerUnits="strokeWidth"><path d="M10,0 L0,5 L10,10 z" fill="#8a8a8a"/></marker>
+</defs>
+<rect x="0" y="0" width="1800" height="1320" rx="0" fill="#ffffff" stroke="none" stroke-width="0"/>
+<text x="30" y="48" font-size="28" text-anchor="start" font-weight="bold" fill="#222" >Ainari – Architecture Overview</text>
+<circle cx="140" cy="196" r="20" fill="none" stroke="#333" stroke-width="3"/>
+<path d="M106,262 v-12 a34,30 0 0,1 68,0 v12 z" fill="none" stroke="#333" stroke-width="3"/>
+<text x="140" y="284" font-size="14" text-anchor="middle" font-weight="normal" fill="#222" >User / Admin</text>
+<rect x="30" y="330" width="220" height="300" rx="22" fill="none" stroke="#333" stroke-width="1.6" stroke-dasharray="6,5"/>
+<text x="140" y="360" font-size="17" text-anchor="middle" font-weight="normal" fill="#333" >Clients</text>
+<rect x="50" y="380" width="180" height="46" rx="4" fill="#e6e6e6" stroke="#666" stroke-width="1.2"/>
+<text x="140" y="409" font-size="15" text-anchor="middle" font-weight="normal" fill="#333" >Browser</text>
+<rect x="50" y="440" width="180" height="46" rx="4" fill="#e6e6e6" stroke="#666" stroke-width="1.2"/>
+<text x="140" y="469" font-size="15" text-anchor="middle" font-weight="normal" fill="#333" >ainarictl (CLI)</text>
+<rect x="50" y="500" width="180" height="46" rx="4" fill="#e6e6e6" stroke="#666" stroke-width="1.2"/>
+<text x="140" y="529" font-size="15" text-anchor="middle" font-weight="normal" fill="#333" >Python-SDK</text>
+<rect x="50" y="560" width="180" height="46" rx="4" fill="#e6e6e6" stroke="#666" stroke-width="1.2"/>
+<text x="140" y="589" font-size="15" text-anchor="middle" font-weight="normal" fill="#333" >Go-SDK</text>
+<path d="M95,920 a35,35 0 0,1 -10,-68 a42,42 0 0,1 70,-28 a38,38 0 0,1 68,22 a32,32 0 0,1 -6,74 z" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.5"/>
+<text x="148" y="880" font-size="18" text-anchor="middle" font-weight="normal" fill="#222" >Internet</text>
+<rect x="378" y="62" width="660" height="310" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<rect x="354" y="86" width="660" height="310" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<rect x="330" y="110" width="660" height="310" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<text x="660.0" y="137" font-size="18" text-anchor="middle" font-weight="normal" fill="#333" >Control plane host</text>
+<rect x="847" y="120" width="133" height="24" rx="12" fill="#ffffff" stroke="#777" stroke-width="1.2"/>
+<text x="913.5" y="137" font-size="13" text-anchor="middle" font-weight="bold" fill="#333" >×N replicated</text>
+<rect x="355" y="165" width="190" height="62" rx="4" fill="#fff2cc" stroke="#d6b656" stroke-width="1.2"/>
+<text x="450.0" y="187.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Miko</text>
+<text x="450.0" y="205.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(authentication, users,</text>
+<text x="450.0" y="219.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >projects, quotas)</text>
+<rect x="565" y="165" width="190" height="62" rx="4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.2"/>
+<text x="660.0" y="194.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Omamori</text>
+<text x="660.0" y="212.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(secret and key management)</text>
+<rect x="775" y="165" width="190" height="62" rx="4" fill="#d5e8d4" stroke="#82b366" stroke-width="1.2"/>
+<text x="870.0" y="194.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Omikuji</text>
+<text x="870.0" y="212.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(error- and audit-logging)</text>
+<rect x="355" y="247" width="190" height="62" rx="4" fill="#e6e6e6" stroke="#888888" stroke-width="1.2"/>
+<text x="450.0" y="276.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Dashboard</text>
+<text x="450.0" y="294.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(web-interface)</text>
+<rect x="565" y="247" width="190" height="62" rx="4" fill="#ccf2f2" stroke="#3a9e9e" stroke-width="1.2"/>
+<text x="660.0" y="269.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Isekai</text>
+<text x="660.0" y="287.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(backup and recovery,</text>
+<text x="660.0" y="301.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >max. 1 replica)</text>
+<rect x="775" y="247" width="190" height="62" rx="4" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.2"/>
+<text x="870.0" y="269.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Ryokan</text>
+<text x="870.0" y="287.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(images, snapshots, volumes,</text>
+<text x="870.0" y="301.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >storage management)</text>
+<rect x="355" y="329" width="190" height="62" rx="4" fill="#e1d5e7" stroke="#9673a6" stroke-width="1.2"/>
+<text x="450.0" y="351.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Hanami</text>
+<text x="450.0" y="369.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(compute and network</text>
+<text x="450.0" y="383.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >management)</text>
+<text x="660.0" y="355" font-size="12" text-anchor="middle" font-weight="normal" fill="#555" font-style="italic">replicas share their state</text>
+<text x="660.0" y="371" font-size="12" text-anchor="middle" font-weight="normal" fill="#555" font-style="italic">in the MySQL-database</text>
+<rect x="775" y="329" width="190" height="62" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="1.2"/>
+<text x="870.0" y="358.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Izakaya</text>
+<text x="870.0" y="376.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(MLS key-exchange server)</text>
+<path d="M545.0,479 v58 a115.0,9 0 0,0 230,0 v-58" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="660" cy="479" rx="115.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="660" y="514.0" font-size="17" text-anchor="middle" font-weight="normal" fill="#222" >MySQL</text>
+<text x="660" y="529.0" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >one database per component</text>
+<rect x="1178" y="72" width="520" height="220" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<rect x="1154" y="96" width="520" height="220" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<rect x="1130" y="120" width="520" height="220" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<text x="1390.0" y="147" font-size="18" text-anchor="middle" font-weight="normal" fill="#333" >Storage host</text>
+<rect x="1606" y="130" width="34" height="24" rx="12" fill="#ffffff" stroke="#777" stroke-width="1.2"/>
+<text x="1623.0" y="147" font-size="13" text-anchor="middle" font-weight="bold" fill="#333" >×N</text>
+<rect x="1155" y="160" width="260" height="160" rx="4" fill="#dae8fc" stroke="#6c8ebf" stroke-width="1.2"/>
+<text x="1285" y="186" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Onsen</text>
+<text x="1285" y="204" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(images, snapshots, backups)</text>
+<ellipse cx="1240" cy="280" rx="26" ry="9" fill="#9aa5b1" stroke="#555"/>
+<rect x="1214" y="260" width="52" height="20" fill="#9aa5b1" stroke="none"/>
+<line x1="1214" y1="260" x2="1214" y2="280" stroke="#555"/>
+<line x1="1266" y1="260" x2="1266" y2="280" stroke="#555"/>
+<ellipse cx="1240" cy="260" rx="26" ry="9" fill="#c4ccd4" stroke="#555"/>
+<path d="M1263,276 v-3 a5,5 0 0,1 10,0 v3" fill="none" stroke="#5c9e44" stroke-width="2"/>
+<rect x="1260" y="276" width="16" height="11" rx="2" fill="#d5e8d4" stroke="#5c9e44" stroke-width="1.5"/>
+<ellipse cx="1330" cy="280" rx="26" ry="9" fill="#9aa5b1" stroke="#555"/>
+<rect x="1304" y="260" width="52" height="20" fill="#9aa5b1" stroke="none"/>
+<line x1="1304" y1="260" x2="1304" y2="280" stroke="#555"/>
+<line x1="1356" y1="260" x2="1356" y2="280" stroke="#555"/>
+<ellipse cx="1330" cy="260" rx="26" ry="9" fill="#c4ccd4" stroke="#555"/>
+<path d="M1353,276 v-3 a5,5 0 0,1 10,0 v3" fill="none" stroke="#5c9e44" stroke-width="2"/>
+<rect x="1350" y="276" width="16" height="11" rx="2" fill="#d5e8d4" stroke="#5c9e44" stroke-width="1.5"/>
+<rect x="1435" y="160" width="190" height="160" rx="4" fill="#ffe6cc" stroke="#d79b00" stroke-width="1.2"/>
+<text x="1530" y="186" font-size="17" text-anchor="middle" font-weight="normal" fill="#222" >NFS export</text>
+<text x="1530" y="204" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(volumes of the VMs)</text>
+<ellipse cx="1530" cy="280" rx="26" ry="9" fill="#9aa5b1" stroke="#555"/>
+<rect x="1504" y="260" width="52" height="20" fill="#9aa5b1" stroke="none"/>
+<line x1="1504" y1="260" x2="1504" y2="280" stroke="#555"/>
+<line x1="1556" y1="260" x2="1556" y2="280" stroke="#555"/>
+<ellipse cx="1530" cy="260" rx="26" ry="9" fill="#c4ccd4" stroke="#555"/>
+<path d="M1553,276 v-3 a5,5 0 0,1 10,0 v3" fill="none" stroke="#5c9e44" stroke-width="2"/>
+<rect x="1550" y="276" width="16" height="11" rx="2" fill="#d5e8d4" stroke="#5c9e44" stroke-width="1.5"/>
+<rect x="330" y="760" width="330" height="230" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<text x="345" y="787" font-size="18" text-anchor="start" font-weight="normal" fill="#333" >Gateway host (edge)</text>
+<rect x="380" y="805" width="230" height="95" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="1.2"/>
+<rect x="372" y="812" width="246" height="20" rx="10" fill="#fbe3e2" stroke="#b85450" stroke-width="1.2"/>
+<text x="495" y="826" font-size="10" text-anchor="middle" font-weight="normal" fill="#222" >Proxy to the VM control endpoints</text>
+<text x="495" y="857" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Torii</text>
+<text x="495" y="873" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(public network gateway)</text>
+<text x="495" y="889" font-size="10" text-anchor="middle" font-weight="normal" fill="#444" >eBPF, floating IPs, NAT</text>
+<path d="M435.0,934 v28 a60.0,9 0 0,0 120,0 v-28" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="495" cy="934" rx="60.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="495" y="957.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >SQLite</text>
+<rect x="985" y="545" width="695" height="665" rx="26" fill="none" stroke="#333" stroke-width="1.6" stroke-dasharray="6,5"/>
+<text x="1005" y="572" font-size="15" text-anchor="start" font-weight="bold" fill="#333" >Compute hosts (×N)</text>
+<rect x="1010" y="585" width="640" height="280" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<text x="1150" y="612" font-size="18" text-anchor="middle" font-weight="normal" fill="#333" >Compute host</text>
+<rect x="1030" y="650" width="170" height="70" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="1.2"/>
+<text x="1115.0" y="676.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Torii</text>
+<text x="1115.0" y="694.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(VMM network gateway)</text>
+<text x="1115.0" y="708.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >eBPF datapath</text>
+<path d="M1060.0,779 v32 a55.0,9 0 0,0 110,0 v-32" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="1115" cy="779" rx="55.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="1115" y="804.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >SQLite</text>
+<rect x="1240" y="625" width="250" height="145" rx="4" fill="#f3dff3" stroke="#9673a6" stroke-width="1.2"/>
+<text x="1365" y="649" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Sakura</text>
+<text x="1365" y="665" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(VM management)</text>
+<circle cx="1320" cy="710" r="24" fill="#ffffff" stroke="#666"/>
+<text x="1320" y="716" font-size="15" text-anchor="middle" font-weight="normal" fill="#222" >VM</text>
+<circle cx="1410" cy="710" r="24" fill="#ffffff" stroke="#666"/>
+<text x="1410" y="716" font-size="15" text-anchor="middle" font-weight="normal" fill="#222" >VM</text>
+<text x="1365" y="757" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" font-style="italic">cloud-hypervisor</text>
+<path d="M1310.0,804 v32 a55.0,9 0 0,0 110,0 v-32" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="1365" cy="804" rx="55.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="1365" y="829.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >SQLite</text>
+<rect x="1525" y="650" width="105" height="100" rx="4" fill="#efe7d6" stroke="#8a7a5a" stroke-width="1.2"/>
+<text x="1577.5" y="690.5" font-size="17" text-anchor="middle" font-weight="normal" fill="#222" >Neko</text>
+<text x="1577.5" y="708.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(root-wrapper:</text>
+<text x="1577.5" y="722.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >NFS, LUKS)</text>
+<path d="M1115,720 L1115,768" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<path d="M1365,770 L1365,793" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<path d="M1202,710 L1294,710" fill="none" stroke="#5fa3ee" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#plain-end)" marker-start="url(#plain-start)"/>
+<path d="M1490,700 L1523,700" fill="none" stroke="#8a8a8a" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5,3" marker-end="url(#grpc-end)"/>
+<text x="1507" y="688" font-size="12" text-anchor="middle" fill="#8a8a8a" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">gRPC</text>
+<path d="M1630,700 L1740,700" fill="none" stroke="#e0950f" stroke-width="2.6" stroke-linejoin="round"/>
+<rect x="1010" y="905" width="640" height="280" rx="4" fill="#f5f5f5" stroke="#777" stroke-width="1.2"/>
+<text x="1150" y="932" font-size="18" text-anchor="middle" font-weight="normal" fill="#333" >Compute host</text>
+<rect x="1030" y="970" width="170" height="70" rx="4" fill="#f8cecc" stroke="#b85450" stroke-width="1.2"/>
+<text x="1115.0" y="996.5" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Torii</text>
+<text x="1115.0" y="1014.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(VMM network gateway)</text>
+<text x="1115.0" y="1028.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >eBPF datapath</text>
+<path d="M1060.0,1099 v32 a55.0,9 0 0,0 110,0 v-32" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="1115" cy="1099" rx="55.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="1115" y="1124.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >SQLite</text>
+<rect x="1240" y="945" width="250" height="145" rx="4" fill="#f3dff3" stroke="#9673a6" stroke-width="1.2"/>
+<text x="1365" y="969" font-size="19" text-anchor="middle" font-weight="normal" fill="#222" >Sakura</text>
+<text x="1365" y="985" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(VM management)</text>
+<circle cx="1320" cy="1030" r="24" fill="#ffffff" stroke="#666"/>
+<text x="1320" y="1036" font-size="15" text-anchor="middle" font-weight="normal" fill="#222" >VM</text>
+<circle cx="1410" cy="1030" r="24" fill="#ffffff" stroke="#666"/>
+<text x="1410" y="1036" font-size="15" text-anchor="middle" font-weight="normal" fill="#222" >VM</text>
+<text x="1365" y="1077" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" font-style="italic">cloud-hypervisor</text>
+<path d="M1310.0,1124 v32 a55.0,9 0 0,0 110,0 v-32" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<ellipse cx="1365" cy="1124" rx="55.0" ry="9" fill="#ffffff" stroke="#333" stroke-width="1.4"/>
+<text x="1365" y="1149.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >SQLite</text>
+<rect x="1525" y="970" width="105" height="100" rx="4" fill="#efe7d6" stroke="#8a7a5a" stroke-width="1.2"/>
+<text x="1577.5" y="1010.5" font-size="17" text-anchor="middle" font-weight="normal" fill="#222" >Neko</text>
+<text x="1577.5" y="1028.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >(root-wrapper:</text>
+<text x="1577.5" y="1042.5" font-size="11" text-anchor="middle" font-weight="normal" fill="#444" >NFS, LUKS)</text>
+<path d="M1115,1040 L1115,1088" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<path d="M1365,1090 L1365,1113" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<path d="M1202,1030 L1294,1030" fill="none" stroke="#5fa3ee" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#plain-end)" marker-start="url(#plain-start)"/>
+<path d="M1490,1020 L1523,1020" fill="none" stroke="#8a8a8a" stroke-width="2.2" stroke-linejoin="round" stroke-dasharray="5,3" marker-end="url(#grpc-end)"/>
+<text x="1507" y="1008" font-size="12" text-anchor="middle" fill="#8a8a8a" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">gRPC</text>
+<path d="M1630,1020 L1740,1020" fill="none" stroke="#e0950f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M140,292 L140,326" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<path d="M250,480 L290,480" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M290,275 L290,822 L370,822" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M290,275 L328,275" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<path d="M290,822 L370,822" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<path d="M620,822 L920,822 L920,637 L1238,637" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<path d="M920,822 L920,957 L1238,957" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<text x="298" y="265" font-size="12" text-anchor="start" fill="#b67ac7" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">HTTPS</text>
+<text x="770" y="813" font-size="12" text-anchor="middle" fill="#b67ac7" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">VM control (end-to-end TLS)</text>
+<path d="M234,870 L378,870" fill="none" stroke="#5fa3ee" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#plain-end)" marker-start="url(#plain-start)"/>
+<path d="M612,870 L960,870 L960,685 L1028,685" fill="none" stroke="#5c9e44" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#ipsec-end)" marker-start="url(#ipsec-start)"/>
+<path d="M960,870 L960,1005 L1028,1005" fill="none" stroke="#5c9e44" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#ipsec-end)"/>
+<text x="770" y="890" font-size="12" text-anchor="middle" fill="#5c9e44" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke">IPsec (underlay)</text>
+<path d="M450,391 L450,732 L545,732 L545,803" fill="none" stroke="#333333" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#api-end)"/>
+<text x="442" y="565" font-size="12" text-anchor="middle" fill="#333333" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 442 565)">configures gateway</text>
+<path d="M965,278 L1128,278" fill="none" stroke="#333333" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#api-end)"/>
+<path d="M990,405 L1050,405 L1050,543" fill="none" stroke="#333333" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#api-end)" marker-start="url(#api-start)"/>
+<text x="1042" y="478" font-size="12" text-anchor="middle" fill="#333333" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 1042 478)">internal API</text>
+<path d="M1300,543 L1300,342" fill="none" stroke="#333333" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#api-end)"/>
+<text x="1292" y="445" font-size="12" text-anchor="middle" fill="#333333" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 1292 445)">images, snapshots</text>
+<path d="M870,393 L870,748 L590,748 L590,803" fill="none" stroke="#ee7f7f" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#mls-end)" marker-start="url(#mls-start)"/>
+<path d="M965,375 L1100,375 L1100,543" fill="none" stroke="#ee7f7f" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#mls-end)" marker-start="url(#mls-start)"/>
+<text x="862" y="600" font-size="12" text-anchor="middle" fill="#ee7f7f" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 862 600)">MLS</text>
+<text x="1092" y="478" font-size="12" text-anchor="middle" fill="#ee7f7f" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 1092 478)">MLS</text>
+<path d="M660,420 L660,468" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<path d="M1740,1020 L1740,300 L1627,300" fill="none" stroke="#e0950f" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#nfs-end)"/>
+<text x="1732" y="860" font-size="12" text-anchor="middle" fill="#e0950f" font-weight="bold" stroke="#ffffff" stroke-width="4" paint-order="stroke" transform="rotate(-90 1732 860)">NFS (LUKS-encrypted volumes)</text>
+<rect x="30" y="1040" width="600" height="255" rx="4" fill="#ffffff" stroke="#333" stroke-width="1.2"/>
+<text x="50" y="1068" font-size="17" text-anchor="start" font-weight="bold" fill="#222" >Legend</text>
+<path d="M50,1095 L140,1095" fill="none" stroke="#b67ac7" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#user-end)"/>
+<text x="160" y="1100" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >User requests (HTTPS)</text>
+<path d="M50,1121 L140,1121" fill="none" stroke="#333333" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#api-end)"/>
+<text x="160" y="1126" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >Internal API (HTTPS)</text>
+<path d="M50,1147 L140,1147" fill="none" stroke="#ee7f7f" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#mls-end)"/>
+<text x="160" y="1152" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >MLS key-exchange</text>
+<path d="M50,1173 L140,1173" fill="none" stroke="#5c9e44" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#ipsec-end)"/>
+<text x="160" y="1178" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >IPsec encrypted tenant traffic</text>
+<path d="M50,1199 L140,1199" fill="none" stroke="#5fa3ee" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#plain-end)"/>
+<text x="160" y="1204" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >Unencrypted tenant traffic</text>
+<path d="M50,1225 L140,1225" fill="none" stroke="#2b35c9" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#db-end)"/>
+<text x="160" y="1230" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >Database access</text>
+<path d="M50,1251 L140,1251" fill="none" stroke="#e0950f" stroke-width="2.6" stroke-linejoin="round" marker-end="url(#nfs-end)"/>
+<text x="160" y="1256" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >NFS-mount of the volumes</text>
+<path d="M50,1277 L140,1277" fill="none" stroke="#8a8a8a" stroke-width="2.6" stroke-linejoin="round" stroke-dasharray="5,3" marker-end="url(#grpc-end)"/>
+<text x="160" y="1282" font-size="15" text-anchor="start" font-weight="normal" fill="#222" >gRPC over unix-socket</text>
+<rect x="660" y="1040" width="300" height="255" rx="4" fill="#ffffff" stroke="#333" stroke-width="1.2"/>
+<text x="680" y="1068" font-size="17" text-anchor="start" font-weight="bold" fill="#222" >Notes</text>
+<text x="680" y="1095" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >• ×N: host exists multiple times</text>
+<text x="680" y="1117" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >• Control plane replicas share</text>
+<text x="693" y="1139" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >their state in MySQL</text>
+<text x="680" y="1161" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >• All components verify tokens</text>
+<text x="693" y="1183" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >with the keys of Miko and sync</text>
+<text x="693" y="1205" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >its revocation-state</text>
+<text x="680" y="1227" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >• All components send their error-</text>
+<text x="693" y="1249" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >and audit-logs to Omikuji</text>
+<text x="680" y="1271" font-size="13" text-anchor="start" font-weight="normal" fill="#222" >• Onsen only gets encrypted data</text>
+</svg>

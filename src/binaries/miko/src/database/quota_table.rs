@@ -18,6 +18,7 @@ use diesel::result::DatabaseErrorKind;
 
 use crate::database::db_handle;
 
+use ainari_api_structs::exports::QuotaExport;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
@@ -33,6 +34,8 @@ table! {
         max_secret -> Integer,
         max_network -> Integer,
         max_floating_ip -> Integer,
+        max_volume -> Integer,
+        max_volume_size -> Integer,
         created_at -> Varchar,
         created_by -> Varchar,
         updated_at -> Varchar,
@@ -55,12 +58,35 @@ pub struct QuotaEntry {
     pub max_secret: i32,
     pub max_network: i32,
     pub max_floating_ip: i32,
+    /// Maximum number of volumes, including the snapshot-volumes
+    pub max_volume: i32,
+    /// Maximum size of all volumes together in GiB
+    pub max_volume_size: i32,
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
     pub created_at: DateTime<Utc>,
     pub created_by: String,
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
     pub updated_at: DateTime<Utc>,
     pub updated_by: String,
+}
+
+impl QuotaEntry {
+    /// Returns the limits of the quota without the metadata of the entry.
+    ///
+    /// # Returns
+    ///
+    /// The limits of the quota.
+    pub fn limits(&self) -> QuotaExport {
+        QuotaExport {
+            max_virtual_machine: self.max_virtual_machine,
+            max_image: self.max_image,
+            max_secret: self.max_secret,
+            max_network: self.max_network,
+            max_floating_ip: self.max_floating_ip,
+            max_volume: self.max_volume,
+            max_volume_size: self.max_volume_size,
+        }
+    }
 }
 
 /// Adds a new quota entry to the database.
@@ -70,11 +96,7 @@ pub struct QuotaEntry {
 ///
 /// # Arguments
 /// * `project_id` - The ID of the project to create the quota for
-/// * `max_virtual_machine` - Maximum number of virtual_machines allowed
-/// * `max_image` - Maximum number of images allowed
-/// * `max_secret` - Maximum number of secrets allowed
-/// * `max_network` - Maximum number of networks allowed
-/// * `max_floating_ip` - Maximum number of floating ip-addresses allowed
+/// * `limits` - The limits of the new quota
 /// * `context` - The user context containing authentication information
 ///
 /// # Returns
@@ -82,11 +104,7 @@ pub struct QuotaEntry {
 /// - An error if the user is not an admin, if the quota already exists, or if the insertion fails
 pub fn add_new_quota(
     project_id: &String,
-    max_virtual_machine: i32,
-    max_image: i32,
-    max_secret: i32,
-    max_network: i32,
-    max_floating_ip: i32,
+    limits: &QuotaExport,
     context: &UserContext,
 ) -> QueryResult<usize> {
     // observers without admin-privileges are only allowed to read
@@ -113,11 +131,13 @@ pub fn add_new_quota(
 
     let quota = QuotaEntry {
         id: project_id.clone(),
-        max_virtual_machine,
-        max_image,
-        max_secret,
-        max_network,
-        max_floating_ip,
+        max_virtual_machine: limits.max_virtual_machine,
+        max_image: limits.max_image,
+        max_secret: limits.max_secret,
+        max_network: limits.max_network,
+        max_floating_ip: limits.max_floating_ip,
+        max_volume: limits.max_volume,
+        max_volume_size: limits.max_volume_size,
         created_at: Utc::now(),
         created_by: context.user_id.clone(),
         updated_at: Utc::now(),
@@ -206,11 +226,7 @@ pub fn list_quotas(context: &UserContext) -> QueryResult<Vec<QuotaEntry>> {
 ///
 /// # Arguments
 /// * `project_id` - The ID of the project to update the quota for
-/// * `new_max_virtual_machine` - New maximum number of virtual_machines allowed
-/// * `new_max_image` - New maximum number of images allowed
-/// * `new_max_secret` - New maximum number of secrets allowed
-/// * `max_new_network` - New maximum number of networks allowed
-/// * `max_new_floating_ip` - New maximum number of floating ip-addresses allowed
+/// * `limits` - The new limits of the quota
 /// * `context` - The user context containing authentication information
 ///
 /// # Returns
@@ -219,11 +235,7 @@ pub fn list_quotas(context: &UserContext) -> QueryResult<Vec<QuotaEntry>> {
 /// - `enums::DbError::InternalError` if an error occurs while updating the database
 pub fn set_quota(
     project_id: &String,
-    new_max_virtual_machine: i32,
-    new_max_image: i32,
-    new_max_secret: i32,
-    max_new_network: i32,
-    max_new_floating_ip: i32,
+    limits: &QuotaExport,
     context: &UserContext,
 ) -> Result<(), enums::DbError> {
     // observers without admin-privileges are only allowed to read
@@ -240,11 +252,13 @@ pub fn set_quota(
 
     match diesel::update(quotas.filter(id.eq(project_id.to_string())))
         .set((
-            max_virtual_machine.eq(new_max_virtual_machine),
-            max_image.eq(new_max_image),
-            max_secret.eq(new_max_secret),
-            max_network.eq(max_new_network),
-            max_floating_ip.eq(max_new_floating_ip),
+            max_virtual_machine.eq(limits.max_virtual_machine),
+            max_image.eq(limits.max_image),
+            max_secret.eq(limits.max_secret),
+            max_network.eq(limits.max_network),
+            max_floating_ip.eq(limits.max_floating_ip),
+            max_volume.eq(limits.max_volume),
+            max_volume_size.eq(limits.max_volume_size),
         ))
         .execute(&mut *conn)
     {
@@ -341,6 +355,8 @@ mod tests {
             max_secret: 45,
             max_network: 50,
             max_floating_ip: 51,
+            max_volume: 52,
+            max_volume_size: 53,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -358,6 +374,8 @@ mod tests {
             );
             assert_eq!(retrieved_quota.max_image, quota.max_image);
             assert_eq!(retrieved_quota.max_secret, quota.max_secret);
+            assert_eq!(retrieved_quota.max_volume, quota.max_volume);
+            assert_eq!(retrieved_quota.max_volume_size, quota.max_volume_size);
             assert_eq!(retrieved_quota.created_by, quota.created_by);
             assert_eq!(retrieved_quota.updated_by, quota.updated_by);
         };
@@ -385,6 +403,8 @@ mod tests {
             max_secret: 45,
             max_network: 50,
             max_floating_ip: 51,
+            max_volume: 52,
+            max_volume_size: 53,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -395,33 +415,22 @@ mod tests {
 
         add_quota(quota.clone()).unwrap();
 
-        let new_max_virtual_machine = 52;
-        let new_max_image = 53;
-        let new_max_secret = 55;
-        let new_max_network = 57;
-        let new_max_floating_ip = 58;
+        let new_limits = QuotaExport {
+            max_virtual_machine: 52,
+            max_image: 53,
+            max_secret: 55,
+            max_network: 57,
+            max_floating_ip: 58,
+            max_volume: 59,
+            max_volume_size: 1000,
+        };
 
         // set new quota
-        assert!(
-            set_quota(
-                &owner_id,
-                new_max_virtual_machine,
-                new_max_image,
-                new_max_secret,
-                new_max_network,
-                new_max_floating_ip,
-                &context
-            )
-            .is_ok()
-        );
+        assert!(set_quota(&owner_id, &new_limits, &context).is_ok());
 
         if let Ok(retrieved_quota) = get_quota(&owner_id, &context) {
             assert_eq!(retrieved_quota.id, quota.id);
-            assert_eq!(retrieved_quota.max_virtual_machine, new_max_virtual_machine);
-            assert_eq!(retrieved_quota.max_image, new_max_image);
-            assert_eq!(retrieved_quota.max_secret, new_max_secret);
-            assert_eq!(retrieved_quota.max_network, new_max_network);
-            assert_eq!(retrieved_quota.max_floating_ip, new_max_floating_ip);
+            assert_eq!(retrieved_quota.limits(), new_limits);
             assert_eq!(retrieved_quota.created_by, quota.created_by);
             assert_eq!(retrieved_quota.updated_by, quota.updated_by);
         };
@@ -450,6 +459,8 @@ mod tests {
             max_secret: 45,
             max_network: 50,
             max_floating_ip: 51,
+            max_volume: 52,
+            max_volume_size: 53,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -463,6 +474,8 @@ mod tests {
             max_secret: 45,
             max_network: 50,
             max_floating_ip: 51,
+            max_volume: 52,
+            max_volume_size: 53,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -503,6 +516,8 @@ mod tests {
             max_secret: 45,
             max_network: 50,
             max_floating_ip: 51,
+            max_volume: 52,
+            max_volume_size: 53,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),

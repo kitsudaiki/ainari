@@ -51,7 +51,9 @@ class Config:
         default_factory=lambda: _env_int("AINARI_VIRTUAL_MACHINES", 2))
     number_of_cores: int = 2
     memory_size: int = 2 * 1024  # MiB
-    disk_size: int = 10  # GiB
+    # GiB, of the local disks and the volumes. A volume has to hold the whole image, whose
+    # virtual size is 3.5 GiB for the default image, and is written completely on the onsen-host.
+    disk_size: int = field(default_factory=lambda: _env_int("AINARI_DISK_SIZE", 5))
 
     # ubuntu-cloud-image, which becomes the boot-disk of the virtual machines
     image_url: str = field(default_factory=lambda: os.getenv(

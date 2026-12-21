@@ -22,14 +22,13 @@ use apistos::info::{Contact, License};
 use apistos::paths::ExternalDocumentation;
 use apistos::spec::Spec;
 use std::net::TcpListener;
-use std::path::PathBuf;
 
 use ainari_api::auth_middleware::*;
 use ainari_api::cors_middleware::cors_middleware;
 use ainari_api::endpoints::get_version_v1_0::GIT_VERSION;
 
-use crate::api::http_endpoints::StorageLocation;
 use crate::config;
+use crate::core::backend::Backend;
 
 use super::routes::v1alpha::v1alpha_routes;
 
@@ -41,10 +40,14 @@ use super::routes::v1alpha::v1alpha_routes;
 /// of a user, which is verified with the keys of miko, and the internal endpoints also the internal
 /// API-key.
 ///
+/// # Arguments
+///
+/// * `backend` - Storage-backend, where the files are stored
+///
 /// # Returns
 ///
 /// `Ok(())` after the server was stopped, or the error, which made the server fail to start.
-pub async fn run_server() -> std::io::Result<()> {
+pub async fn run_server(backend: Backend) -> std::io::Result<()> {
     log::debug!("initialize server");
 
     // get server-address from config
@@ -74,8 +77,7 @@ pub async fn run_server() -> std::io::Result<()> {
     // synced in the background
     api_validation_config.start_token_verifier();
 
-    let storage = StorageLocation(PathBuf::from(&config::CONFIG.storage.location));
-    create_server(public, internal, api_validation_config, storage)?.await
+    create_server(public, internal, api_validation_config, backend)?.await
 }
 
 /// Creates the http-server of the onsen on already bound sockets.
@@ -85,7 +87,7 @@ pub async fn run_server() -> std::io::Result<()> {
 /// * `public` - Socket of the public address
 /// * `internal` - Socket of the internal address
 /// * `api_validation_config` - Settings of the authorization of the requests
-/// * `storage` - Storage-location, where the files are stored
+/// * `backend` - Storage-backend, where the files are stored
 ///
 /// # Returns
 ///
@@ -95,8 +97,10 @@ pub fn create_server(
     public: TcpListener,
     internal: TcpListener,
     api_validation_config: ApiValidationConfig,
-    storage: StorageLocation,
+    backend: Backend,
 ) -> std::io::Result<Server> {
+    let backend = web::Data::new(backend);
+
     // init server with openapi-docu-generator
     let server = HttpServer::new(move || {
         let spec = Spec {
@@ -125,7 +129,7 @@ pub fn create_server(
         App::new()
             .document(spec)
             .app_data(web::Data::new(api_validation_config.clone())) // provide validation configs to the middleware
-            .app_data(web::Data::new(storage.clone()))
+            .app_data(backend.clone())
             .wrap(from_fn(authorization_middleware))
             .wrap(from_fn(cors_middleware))
             .wrap(Logger::default())
@@ -142,12 +146,17 @@ pub fn create_server(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::LocalStorage;
+    use crate::core::backend::local::LocalBackend;
     use ainari_api::testing::FakeMiko;
+    use ainari_api_structs::storage_structs::{StorageBackendType, VolumeConnection, VolumeState};
     use ainari_clients::storage::*;
+    use ainari_clients::volume::*;
     use ainari_common::config::{Api, MikoEndpoint};
     use ainari_common::constants::CHUNK_SIZE;
     use ainari_common::error::AinariError;
     use ainari_common::secret::Secret;
+    use std::path::PathBuf;
     use uuid::Uuid;
 
     /// Onsen on free local ports with a temporary storage-location, which is deleted at the end
@@ -173,8 +182,14 @@ mod tests {
     const API_KEY: &str = "test-internal-api-key";
 
     /// Starts an onsen on free local ports, which verifies the tokens with the keys of a fake
-    /// miko, and waits, until the keys and the state are synced.
+    /// miko, and supports volumes.
     async fn start_onsen() -> TestOnsen {
+        start_onsen_with_volumes(true).await
+    }
+
+    /// Starts an onsen on free local ports, which verifies the tokens with the keys of a fake
+    /// miko, and waits, until the keys and the state are synced.
+    async fn start_onsen_with_volumes(supports_volumes: bool) -> TestOnsen {
         let public = TcpListener::bind("127.0.0.1:0").unwrap();
         let internal = TcpListener::bind("127.0.0.1:0").unwrap();
         let public_address = format!("http://{}", public.local_addr().unwrap());
@@ -201,9 +216,14 @@ mod tests {
         }
 
         let storage = std::env::temp_dir().join(format!("onsen_test_{}", Uuid::new_v4()));
-        std::fs::create_dir_all(&storage).unwrap();
-        let server =
-            create_server(public, internal, config, StorageLocation(storage.clone())).unwrap();
+        let backend = LocalBackend::new(&LocalStorage {
+            location: storage.to_string_lossy().to_string(),
+            nfs_server: supports_volumes.then(|| "10.0.0.5".to_string()),
+            nfs_export: supports_volumes.then(|| "/srv/onsen/volumes".to_string()),
+        })
+        .await
+        .unwrap();
+        let server = create_server(public, internal, config, Backend::Local(backend)).unwrap();
         actix_rt::spawn(server);
 
         TestOnsen {
@@ -320,6 +340,21 @@ mod tests {
             delete_directory(address, &token, &key, "", false).await,
             Err(AinariError::InvalidInput(_))
         ));
+
+        // the directory of the volumes is reserved for the volume-API
+        assert!(matches!(
+            upload_data(address, &token, &key, "volumes/file.bin", vec![1], false).await,
+            Err(AinariError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            delete_directory(address, &token, &key, "volumes", false).await,
+            Err(AinariError::InvalidInput(_))
+        ));
+        assert!(onsen.storage.join("volumes").is_dir());
+        let entries = list_directory(address, &token, &key, "", false)
+            .await
+            .unwrap();
+        assert!(entries.iter().all(|e| e.name != "volumes"));
     }
 
     #[actix_rt::test]
@@ -411,6 +446,152 @@ mod tests {
     }
 
     #[actix_rt::test]
+    async fn test_volumes() {
+        let onsen = start_onsen().await;
+        let token = onsen.token.clone();
+        let key = Secret::from(API_KEY);
+        let address = onsen.address.as_str();
+        let id = Uuid::new_v4();
+        const MIB: u64 = 1024 * 1024;
+
+        let backend = get_storage_backend(address, &token, &key, false)
+            .await
+            .unwrap();
+        assert_eq!(backend.backend_type, StorageBackendType::Local);
+        assert!(backend.supports_volumes);
+        assert!(backend.total_capacity >= backend.free_capacity);
+
+        // the new volume is sparse
+        let info = create_volume(address, &token, &key, &id, 64 * MIB, false)
+            .await
+            .unwrap();
+        assert_eq!(info.backend_id, id);
+        assert_eq!(info.state, VolumeState::Ready);
+        assert_eq!(info.size, 64 * MIB);
+        assert!(info.used_size < 64 * MIB);
+        let file = onsen.storage.join(format!("volumes/{id}.img"));
+        assert_eq!(std::fs::metadata(&file).unwrap().len(), 64 * MIB);
+
+        // a repeated create with the same size is no error, but not with another size
+        create_volume(address, &token, &key, &id, 64 * MIB, false)
+            .await
+            .unwrap();
+        assert!(matches!(
+            create_volume(address, &token, &key, &id, 32 * MIB, false).await,
+            Err(AinariError::Conflict(_))
+        ));
+        assert!(matches!(
+            create_volume(address, &token, &key, &Uuid::new_v4(), 1000, false).await,
+            Err(AinariError::InvalidInput(_))
+        ));
+
+        // a volume only grows
+        let info = resize_volume(address, &token, &key, &id, 128 * MIB, false)
+            .await
+            .unwrap();
+        assert_eq!(info.size, 128 * MIB);
+        assert!(matches!(
+            resize_volume(address, &token, &key, &id, 64 * MIB, false).await,
+            Err(AinariError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            resize_volume(address, &token, &key, &Uuid::new_v4(), 64 * MIB, false).await,
+            Err(AinariError::NotFound(_))
+        ));
+
+        assert_eq!(
+            get_volume_connection(address, &token, &key, &id, false)
+                .await
+                .unwrap(),
+            VolumeConnection::Nfs {
+                server: "10.0.0.5".to_string(),
+                export: "/srv/onsen/volumes".to_string(),
+                file_name: format!("{id}.img"),
+            }
+        );
+
+        // copy within the backend, the content is kept
+        std::fs::write(&file, b"encrypted").unwrap();
+        let copy_id = Uuid::new_v4();
+        copy_volume(address, &token, &key, &id, &copy_id, false)
+            .await
+            .unwrap();
+        let mut info = get_volume_info(address, &token, &key, &copy_id, false)
+            .await
+            .unwrap();
+        for _ in 0..100 {
+            if info.state != VolumeState::Copying {
+                break;
+            }
+            actix_rt::time::sleep(std::time::Duration::from_millis(50)).await;
+            info = get_volume_info(address, &token, &key, &copy_id, false)
+                .await
+                .unwrap();
+        }
+        assert_eq!(info.state, VolumeState::Ready);
+        assert_eq!(
+            std::fs::read(onsen.storage.join(format!("volumes/{copy_id}.img"))).unwrap(),
+            b"encrypted"
+        );
+        assert!(matches!(
+            copy_volume(address, &token, &key, &id, &copy_id, false).await,
+            Err(AinariError::Conflict(_))
+        ));
+        assert!(matches!(
+            copy_volume(
+                address,
+                &token,
+                &key,
+                &Uuid::new_v4(),
+                &Uuid::new_v4(),
+                false
+            )
+            .await,
+            Err(AinariError::NotFound(_))
+        ));
+
+        // delete is idempotent
+        delete_volume(address, &token, &key, &id, false)
+            .await
+            .unwrap();
+        delete_volume(address, &token, &key, &id, false)
+            .await
+            .unwrap();
+        assert!(!file.exists());
+        assert!(matches!(
+            get_volume_info(address, &token, &key, &id, false).await,
+            Err(AinariError::NotFound(_))
+        ));
+        assert!(matches!(
+            get_volume_connection(address, &token, &key, &id, false).await,
+            Err(AinariError::NotFound(_))
+        ));
+    }
+
+    #[actix_rt::test]
+    async fn test_volumes_not_supported() {
+        let onsen = start_onsen_with_volumes(false).await;
+        let token = onsen.token.clone();
+        let key = Secret::from(API_KEY);
+        let address = onsen.address.as_str();
+
+        let backend = get_storage_backend(address, &token, &key, false)
+            .await
+            .unwrap();
+        assert!(!backend.supports_volumes);
+        assert!(matches!(
+            create_volume(address, &token, &key, &Uuid::new_v4(), 1024 * 1024, false).await,
+            Err(AinariError::Conflict(_))
+        ));
+        assert!(!onsen.storage.join("volumes").exists());
+
+        // the files work like before
+        upload_data(address, &token, &key, "file.bin", vec![1], false)
+            .await
+            .unwrap();
+    }
+
+    #[actix_rt::test]
     async fn test_openapi_spec() {
         let onsen = start_onsen().await;
         let client = ainari_clients::prepare_client(&onsen.public_address, false).unwrap();
@@ -426,6 +607,18 @@ mod tests {
             ("/v1alpha/file/internal", vec!["put", "get", "delete"]),
             ("/v1alpha/file/info/internal", vec!["get"]),
             ("/v1alpha/directory/internal", vec!["get", "delete"]),
+            ("/v1alpha/volume/internal", vec!["post"]),
+            (
+                "/v1alpha/volume/{backend_id}/internal",
+                vec!["get", "delete"],
+            ),
+            ("/v1alpha/volume/{backend_id}/size/internal", vec!["put"]),
+            ("/v1alpha/volume/{backend_id}/copy/internal", vec!["post"]),
+            (
+                "/v1alpha/volume/{backend_id}/connection/internal",
+                vec!["get"],
+            ),
+            ("/v1alpha/backend/internal", vec!["get"]),
         ] {
             for method in methods {
                 assert!(

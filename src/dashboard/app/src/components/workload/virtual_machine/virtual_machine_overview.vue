@@ -271,6 +271,7 @@
             v-if="showSnapshotRestoreModal"
             :virtual_machine_uuid="snapshotVirtualMachineUuid"
             :torii_address="snapshotToriiAddress"
+            :disk_type="snapshotDiskType"
             :icons="icons"
             @accept="closeSnapshotModals"
             @cancel="closeSnapshotModals"
@@ -289,6 +290,7 @@ import { getAuthContext } from "@/auth_context";
 import { hanami, hasIsekai, sakura } from "@/api";
 import type {
     BackupJobResp,
+    DiskType,
     TaskResp,
     VirtualMachineBasicResp,
     VirtualMachineState,
@@ -321,6 +323,8 @@ const showSnapshotRestoreModal = ref(false);
 const snapshotVirtualMachineUuid = ref<string | null>(null);
 // the torii-address of the virtual-machine, which is needed to reach its sakura
 const snapshotToriiAddress = ref<string>("");
+// a virtual-machine with a volume restores snapshot-volumes instead of snapshot-images
+const snapshotDiskType = ref<DiskType>("LOCAL");
 // backups are only available, if isekai is deployed
 const isekaiDeployed = hasIsekai();
 const virtualMachineToBackup = ref<VirtualMachineBasicResp | null>(null);
@@ -664,6 +668,7 @@ async function prepareSnapshotModal(
         return false;
     }
     snapshotVirtualMachineUuid.value = virtualMachine.uuid;
+    snapshotDiskType.value = virtualMachine.disk_type;
     return true;
 }
 async function openSnapshotSaveModal(virtualMachine: VirtualMachineBasicResp) {

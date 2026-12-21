@@ -81,6 +81,12 @@ variables:
   - name: STORAGE_CLASS
     description: storage-class of all volumes, the one of the CRD ('local-path'), if empty
     default: ""
+  - name: ONSEN_NFS_SERVER
+    description: address of the NFS-server, which exports the directory of the volumes of the virtual machines on the node of onsen (/var/lib/ainari/onsen-volumes), the address of the node of every pod, if empty
+    default: ""
+  - name: ONSEN_NFS_EXPORT
+    description: path of the NFS-export of the volumes, which the sakura-hosts mount, no volumes, if empty
+    default: ""
 
 components:
   # Required by the operator, because all components talk https to each other with certificates of
@@ -156,6 +162,7 @@ components:
       - docker.io/kitsudaiki/isekai:###ZARF_PKG_TMPL_AINARI_VERSION###
       - docker.io/kitsudaiki/onsen:###ZARF_PKG_TMPL_AINARI_VERSION###
       - docker.io/kitsudaiki/sakura:###ZARF_PKG_TMPL_AINARI_VERSION###
+      - docker.io/kitsudaiki/neko:###ZARF_PKG_TMPL_AINARI_VERSION###
       - docker.io/kitsudaiki/torii:###ZARF_PKG_TMPL_AINARI_VERSION###
       - docker.io/kitsudaiki/ainari_dashboard:###ZARF_PKG_TMPL_AINARI_VERSION###
       # the defaults of global.nginxImage and mysql.image of the CRD

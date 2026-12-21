@@ -117,11 +117,18 @@ spec:
   onsen:
     replicas: 2
     image: ainari/onsen:local
+    # Every onsen stores the volumes in the directory of its virtual machine, which the playbook
+    # exports over NFS. Without nfsServer, every onsen reports the address of its own node.
+    backend:
+      local:
+        nfsExport: /var/lib/ainari/onsen-volumes
+        volumesHostPath: /var/lib/ainari/onsen-volumes
 
   # one sakura-host on each of the two virtual machines with the label sakura-node
   sakura:
     replicas: 2
     image: ainari/sakura:local
+    nekoImage: ainari/neko:local
     # set by the playbook to the group of /dev/kvm on the sakura-hosts
     kvmGid: 992
 

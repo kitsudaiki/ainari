@@ -64,18 +64,16 @@ pub async fn set_quota_admin(
     if body.max_floating_ip != 0 {
         current_quota.max_floating_ip = body.max_floating_ip;
     }
+    if body.max_volume != 0 {
+        current_quota.max_volume = body.max_volume;
+    }
+    if body.max_volume_size != 0 {
+        current_quota.max_volume_size = body.max_volume_size;
+    }
 
     // update values in database
-    quota_table::set_quota(
-        &project_id,
-        current_quota.max_virtual_machine,
-        current_quota.max_image,
-        current_quota.max_secret,
-        current_quota.max_network,
-        current_quota.max_floating_ip,
-        &context,
-    )
-    .map_err(|e| map_db_id_get_delete_error("quota", &project_id, e, Some(&context)))?;
+    quota_table::set_quota(&project_id, &current_quota.limits(), &context)
+        .map_err(|e| map_db_id_get_delete_error("quota", &project_id, e, Some(&context)))?;
 
     // get new quota of the project from database
     let quota = quota_table::get_quota(&project_id, &context)
@@ -88,6 +86,8 @@ pub async fn set_quota_admin(
         max_secret: quota.max_secret,
         max_network: quota.max_network,
         max_floating_ip: quota.max_floating_ip,
+        max_volume: quota.max_volume,
+        max_volume_size: quota.max_volume_size,
         created_by: quota.created_by,
         created_at: quota.created_at,
         updated_by: quota.updated_by,

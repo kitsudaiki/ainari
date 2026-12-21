@@ -20,7 +20,9 @@ use uuid::Uuid;
 use crate::database::backup_table;
 use crate::database::db_handle;
 use crate::database::image_table;
+use crate::database::volume_table;
 
+use ainari_api_structs::storage_structs::StorageBackendType;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::database::DbConnection;
 use ainari_common::enums;
@@ -33,6 +35,8 @@ table! {
         name -> Varchar,
         address -> Varchar,
         is_backup_target -> Bool,
+        backend_type -> Varchar,
+        supports_volumes -> Bool,
         created_at -> Varchar,
         created_by -> Varchar,
         updated_at -> Varchar,
@@ -56,6 +60,10 @@ pub struct HostEntry {
     pub address: String,
     /// True, if the host only stores backups and never normal images or snapshots
     pub is_backup_target: bool,
+    /// Type of the storage-backend of the host, like `LOCAL`
+    pub backend_type: String,
+    /// True, if the storage-backend of the host provides volumes
+    pub supports_volumes: bool,
     /// Timestamp when the host was created
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
     pub created_at: DateTime<Utc>,
@@ -78,6 +86,8 @@ pub struct HostEntry {
 /// * `host_uuid` - The unique identifier for the new host
 /// * `host_name` - The human-readable name of the host
 /// * `host_address` - The network address of the host
+/// * `backend_type` - Type of the storage-backend of the host
+/// * `supports_volumes` - True, if the storage-backend of the host provides volumes
 /// * `context` - The user context containing the ID of the user creating the host
 ///
 /// # Returns
@@ -87,6 +97,8 @@ pub fn add_new_host(
     host_uuid: &Uuid,
     host_name: &str,
     host_address: &str,
+    backend_type: StorageBackendType,
+    supports_volumes: bool,
     context: &UserContext,
 ) -> QueryResult<usize> {
     // observers without admin-privileges are only allowed to read
@@ -99,6 +111,8 @@ pub fn add_new_host(
         name: host_name.to_owned(),
         address: host_address.to_owned(),
         is_backup_target: false,
+        backend_type: backend_type.to_string(),
+        supports_volumes,
         created_at: Utc::now(),
         created_by: context.user_id.clone(),
         updated_at: Utc::now(),
@@ -215,8 +229,8 @@ pub fn list_hosts(_: &UserContext) -> QueryResult<Vec<HostEntry>> {
 
 /// Marks an onsen-host as backup-target or removes the mark (admin function).
 ///
-/// A host can only be marked, while no image or snapshot is stored on it, and only be unmarked,
-/// while no backup is registered on it. The check and the update run in one transaction, so no
+/// A host can only be marked, while no image, snapshot or volume is stored on it, and only be
+/// unmarked, while no backup is registered on it. The check and the update run in one transaction, so no
 /// image or backup can be added to the host in between. Backups, which were copied onto the host,
 /// but are not registered, are checked by the caller over the onsen.
 ///
@@ -229,8 +243,8 @@ pub fn list_hosts(_: &UserContext) -> QueryResult<Vec<HostEntry>> {
 /// # Returns
 ///
 /// * `Ok(true)` if the host was updated
-/// * `Ok(false)` if the host can not be marked, because images are stored on it, or can not be
-///   unmarked, because backups are registered on it
+/// * `Ok(false)` if the host can not be marked, because images or volumes are stored on it, or
+///   can not be unmarked, because backups are registered on it
 /// * `Err(enums::DbError)` if the host doesn't exist or the update failed
 pub fn mark_as_backup_target(
     host_uuid: &Uuid,
@@ -254,7 +268,10 @@ pub fn mark_as_backup_target(
             .select(address)
             .first::<String>(conn)?;
 
-        if backup_target && image_table::count_images_on_onsen(conn, &host_address)? > 0 {
+        if backup_target
+            && (image_table::count_images_on_onsen(conn, &host_address)? > 0
+                || volume_table::count_volumes_on_host(conn, &host)? > 0)
+        {
             return Ok(false);
         }
         if !backup_target && backup_table::count_backups_on_host(conn, &host)? > 0 {
@@ -274,6 +291,51 @@ pub fn mark_as_backup_target(
     match result {
         Ok(changed) => Ok(changed),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
+/// Updates the storage-backend of an onsen-host, which the host reports on every registration.
+///
+/// # Arguments
+///
+/// * `host_uuid` - The UUID of the host
+/// * `new_backend_type` - Type of the storage-backend of the host
+/// * `new_supports_volumes` - True, if the storage-backend of the host provides volumes
+/// * `context` - The user context containing the ID of the user performing the change
+///
+/// # Returns
+///
+/// * `Ok(())` if the host was updated
+/// * `Err(enums::DbError)` if the host doesn't exist or the update failed
+pub fn update_host_backend(
+    host_uuid: &Uuid,
+    new_backend_type: StorageBackendType,
+    new_supports_volumes: bool,
+    context: &UserContext,
+) -> Result<(), enums::DbError> {
+    // observers without admin-privileges are only allowed to read
+    if context.is_read_only() {
+        return Err(enums::DbError::PermissionDenied);
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::hosts::dsl::*;
+
+    match diesel::update(hosts.filter(uuid.eq(host_uuid.to_string())))
+        .set((
+            backend_type.eq(new_backend_type.to_string()),
+            supports_volumes.eq(new_supports_volumes),
+            updated_at.eq(Utc::now().to_rfc3339()),
+            updated_by.eq(context.user_id.clone()),
+        ))
+        .execute(&mut *conn)
+    {
+        Ok(0) => Err(enums::DbError::NotFound),
+        Ok(_) => Ok(()),
         Err(e) => {
             log::error!("Database-error: {e:?}");
             Err(enums::DbError::InternalError)
@@ -327,9 +389,39 @@ pub fn is_backup_target_host(conn: &mut DbConnection, host: &Uuid) -> QueryResul
         .map(|count| count > 0)
 }
 
+/// Checks, if new volumes can be stored on a host, because it supports volumes and is no
+/// backup-target.
+///
+/// It takes the already locked connection, so it can be used within the transaction of another
+/// table.
+///
+/// # Arguments
+///
+/// * `conn` - The locked database-connection
+/// * `host` - UUID of the onsen-host
+///
+/// # Returns
+///
+/// * `QueryResult<bool>` - True, if the host exists and can store volumes
+pub fn is_volume_host(conn: &mut DbConnection, host: &Uuid) -> QueryResult<bool> {
+    use self::hosts::dsl::*;
+
+    hosts
+        .filter(
+            uuid.eq(host.to_string())
+                .and(supports_volumes.eq(true))
+                .and(is_backup_target.eq(false)),
+        )
+        .select(count_star())
+        .first::<i64>(conn)
+        .map(|count| count > 0)
+}
+
 /// Deletes a host from the database (admin function).
 ///
-/// It first verifies the host exists.
+/// A host, which still stores volumes, is not deleted, because the volumes can't be reached
+/// anymore without the host. The check and the deletion run in one transaction, so no volume can
+/// be added to the host in between.
 ///
 /// # Arguments
 ///
@@ -338,8 +430,10 @@ pub fn is_backup_target_host(conn: &mut DbConnection, host: &Uuid) -> QueryResul
 ///
 /// # Returns
 ///
-/// * `Result<(), enums::DbError>` - Ok if successful, or an error
-pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), enums::DbError> {
+/// * `Ok(true)` if the host was deleted
+/// * `Ok(false)` if the host still stores volumes
+/// * `Err(enums::DbError)` if the host doesn't exist or the deletion failed
+pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<bool, enums::DbError> {
     // observers without admin-privileges are only allowed to read
     if context.is_read_only() {
         return Err(enums::DbError::PermissionDenied);
@@ -349,8 +443,15 @@ pub fn delete_host_admin(host_uuid: &Uuid, context: &UserContext) -> Result<(), 
 
     let mut conn = db_handle::DB_CONN.lock();
     use self::hosts::dsl::*;
-    match diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn) {
-        Ok(_) => Ok(()),
+    let result = conn.transaction::<_, diesel::result::Error, _>(|conn| {
+        if volume_table::count_volumes_on_host(conn, host_uuid)? > 0 {
+            return Ok(false);
+        }
+        diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(conn)?;
+        Ok(true)
+    });
+    match result {
+        Ok(deleted) => Ok(deleted),
         Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
         Err(e) => {
             log::error!("Database-error: {e:?}");
@@ -378,6 +479,20 @@ pub fn delete_all_host() -> Result<(), enums::DbError> {
             Err(enums::DbError::InternalError)
         }
     }
+}
+
+/// Removes a host of a test without any checks.
+///
+/// # Arguments
+/// * `host_uuid` - The UUID of the host
+///
+/// # Returns
+/// * `QueryResult<usize>` - The number of removed hosts
+#[cfg(test)]
+pub fn remove_test_host(host_uuid: &Uuid) -> QueryResult<usize> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::hosts::dsl::*;
+    diesel::delete(hosts.filter(uuid.eq(host_uuid.to_string()))).execute(&mut *conn)
 }
 
 #[cfg(test)]
@@ -412,6 +527,8 @@ mod tests {
             name: "Alice".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -457,6 +574,8 @@ mod tests {
             name: "Alice".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -468,6 +587,8 @@ mod tests {
             name: "Bob".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -506,6 +627,8 @@ mod tests {
             name: "Alice".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -522,6 +645,46 @@ mod tests {
 
     #[test]
     #[serial]
+    fn test_add_and_update_host_backend() {
+        let uuid1 = Uuid::new_v4();
+        let context = UserContext {
+            token: "".to_string(),
+            user_id: "test-user".to_string(),
+            project_id: "test-project".to_string(),
+            is_admin: false.to_string(),
+            project_role: ProjectRole::Member.to_string(),
+        };
+
+        hard_delete_host(&uuid1);
+
+        add_new_host(
+            &uuid1,
+            "Alice",
+            "http://127.0.0.1:11426",
+            StorageBackendType::Local,
+            false,
+            &context,
+        )
+        .unwrap();
+        let host = get_host(&uuid1, &context).ok().unwrap();
+        assert_eq!(host.backend_type, "LOCAL");
+        assert!(!host.supports_volumes);
+
+        // the next registration of the host reports the support of volumes
+        assert!(update_host_backend(&uuid1, StorageBackendType::Local, true, &context).is_ok());
+        let host = get_host(&uuid1, &context).ok().unwrap();
+        assert_eq!(host.backend_type, "LOCAL");
+        assert!(host.supports_volumes);
+
+        hard_delete_host(&uuid1);
+        assert!(matches!(
+            update_host_backend(&uuid1, StorageBackendType::Local, true, &context),
+            Err(enums::DbError::NotFound)
+        ));
+    }
+
+    #[test]
+    #[serial]
     fn test_hosts_permissions() {
         let uuid1 = Uuid::new_v4();
         let uuid2 = Uuid::new_v4();
@@ -532,6 +695,8 @@ mod tests {
             name: "Alice".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -543,6 +708,8 @@ mod tests {
             name: "Bob".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -554,6 +721,8 @@ mod tests {
             name: "Poi".to_string(),
             address: "http://127.0.0.1:11420".to_string(),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -618,6 +787,8 @@ mod tests {
             name: "onsen".to_string(),
             address: format!("http://{}:10426", Uuid::new_v4()),
             is_backup_target: false,
+            backend_type: "LOCAL".to_string(),
+            supports_volumes: false,
             created_at: Utc::now(),
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
@@ -813,5 +984,62 @@ mod tests {
 
         hard_delete_images_on(&host.address);
         hard_delete_host(&host.uuid);
+    }
+
+    #[test]
+    #[serial]
+    fn test_host_with_volumes() {
+        let context = admin_context();
+        let host = add_test_host();
+        {
+            // only a host, which supports volumes and is no backup-target, stores volumes
+            let mut conn = db_handle::DB_CONN.lock();
+            assert!(!is_volume_host(&mut conn, &host.uuid).unwrap());
+        }
+        assert!(update_host_backend(&host.uuid, StorageBackendType::Local, true, &context).is_ok());
+        {
+            let mut conn = db_handle::DB_CONN.lock();
+            assert!(is_volume_host(&mut conn, &host.uuid).unwrap());
+            assert!(!is_volume_host(&mut conn, &Uuid::new_v4()).unwrap());
+        }
+
+        let volume_uuid = Uuid::new_v4();
+        let volume = volume_table::new_volume_entry(
+            &volume_uuid,
+            &Uuid::new_v4(),
+            "volume",
+            &host.uuid,
+            "LOCAL",
+            1,
+            &Uuid::new_v4(),
+            &context,
+        );
+        let limits = volume_table::VolumeLimits {
+            max_volume: 1,
+            max_volume_size: 1,
+        };
+        assert_eq!(
+            volume_table::add_volume(volume, &limits, &context).unwrap(),
+            volume_table::VolumeAddResult::Added
+        );
+
+        // a host with volumes is neither marked as backup-target nor deleted
+        assert!(matches!(
+            mark_as_backup_target(&host.uuid, true, &context),
+            Ok(false)
+        ));
+        assert!(matches!(delete_host_admin(&host.uuid, &context), Ok(false)));
+        assert!(get_host(&host.uuid, &context).is_ok());
+
+        // without volumes the host is deleted
+        {
+            use crate::database::volume_table::volumes::dsl::*;
+            let mut conn = db_handle::DB_CONN.lock();
+            diesel::delete(volumes.filter(uuid.eq(volume_uuid.to_string())))
+                .execute(&mut *conn)
+                .unwrap();
+        }
+        assert!(matches!(delete_host_admin(&host.uuid, &context), Ok(true)));
+        assert!(get_host(&host.uuid, &context).is_err());
     }
 }

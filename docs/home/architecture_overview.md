@@ -3,7 +3,7 @@
 Ainari consist of a micro-service architecture. The overview of the current state of the setup is
 shown and described below:
 
-![Overview](/img/ainari_overview.jpg)
+![Overview](/img/architecture_overview_detailed.svg)
 
 ## Core-Components
 
@@ -24,6 +24,12 @@ with a refresh-token. With this token the user can access all other components.
 ### Sakura
 
 Sakura is the compute hosts of this IaaS stack. It manage the cloud hypervisor VMs.
+
+The root-disk of a virtual machine is a local disk of the host or a volume of an Onsen. Sakura
+opens a volume with LUKS, so only this host sees its plain data. The privileged steps, like the
+NFS-mount and LUKS, are executed by the root-wrapper Neko, which runs beside Sakura. Virtual
+machines with a volume can be migrated live to another host
+(see [Attachment of a volume](../developer/sequence_diagrams/volume_attach.md)).
 
 ### Hanami
 
@@ -57,11 +63,17 @@ read the files over this API on behalf of the user, which is secured by TLS like
 other components.
 All images and snapshots are already encrypted, before they are sent to the Onsen.
 
+An Onsen can also store volumes, the network-disks of the virtual machines, in its storage-backend
+(local files, which the Sakura-hosts mount over NFS). It only stores their cipher-text.
+
 ### Ryokan
 
 Ryokan manage the Onsen-hosts. Images for new virtual machines
 can be uploaded, and will be converted and against a key from Omamori encrypted before the files are
 placed in the Onsen.
+
+Ryokan also manages the volumes: which Onsen stores a volume, its secret in Omamori and to which
+virtual machine it is attached, so a volume is used by at most one virtual machine.
 
 ### Omikuji
 

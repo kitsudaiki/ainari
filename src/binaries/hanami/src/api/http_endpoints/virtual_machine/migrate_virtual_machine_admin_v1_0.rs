@@ -29,6 +29,7 @@ use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::migration_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_clients::token_session::TokenSession;
 use ainari_common::enums::DbError;
 
@@ -37,11 +38,18 @@ use ainari_common::enums::DbError;
     summary = "Migrate virtual_machine",
     description = r###"Move a virtual_machine to another sakura-host. This can only be done by an admin.
 
-The migration is a cold migration, which runs in the background after the request was accepted:
-the virtual_machine is shut down gracefully on its current host, its disk is transferred directly
-to the target host and it is booted there again, if it was running before. It keeps its UUID, its
-address, its proxy-address and its packet-filters. While it is migrated, it can not be started,
-stopped, deleted or get new packet-filters.
+The migration runs in the background after the request was accepted. The virtual_machine keeps its
+UUID, its address, its proxy-address and its packet-filters. While it is migrated, it can not be
+started, stopped, deleted or get new packet-filters.
+
+- cold migration: the virtual_machine is shut down gracefully on its current host, its local disk
+  is transferred directly to the target host and it is booted there again, if it was running
+  before. A volume is not transferred, but opened by the target host.
+- live migration (`live`): a running virtual_machine with a volume as root-disk is moved without
+  stopping it. Its memory is sent over an encrypted channel between the hosts, it is only paused
+  for the last part of the transfer. Without `live`, a running virtual_machine with a volume is
+  migrated live, `live` set to `false` forces a cold migration. A virtual_machine with a local disk
+  can't be migrated live (`409`), a stopped one is always migrated cold.
 
 The target host must have enough free resources for the virtual_machine. A virtual_machine on an
 isolated host can only be moved to another isolated host, which is free or isolated for its
@@ -73,6 +81,15 @@ pub async fn migrate_virtual_machine_admin(
                     Some(&context),
                 )
             })?;
+
+    let is_volume = virtual_machine_data.disk_type == DiskType::Volume.to_string();
+    if body.live == Some(true) && !is_volume {
+        return Err(ErrorResponse::Conflict(format!(
+            "Virtual_machine '{virtual_machine_uuid}' has a local disk and can only be migrated \
+             cold."
+        )));
+    }
+    let live = body.live.unwrap_or(is_volume);
 
     let source_uuid = virtual_machine_data.sakura_host_uuid;
     let target_uuid = body.target_host_uuid;
@@ -157,6 +174,7 @@ pub async fn migrate_virtual_machine_admin(
             target,
             address,
             resources,
+            live,
         },
         session,
         guard,

@@ -43,3 +43,10 @@ reserved_disk = 20
 binary_path = "/usr/local/bin/cloud-hypervisor"
 # path of the firmware, which boots the virtual machines
 firmware_path = "/usr/local/share/CLOUDHV.fd"
+
+[volumes]
+# directory, below which the NFS-exports of the onsen-hosts are mounted, the same as
+# NEKO_VOLUME_PATH of neko
+mount_path = "/var/lib/ainari/sakura/volumes"
+# unix-socket of neko, which executes the privileged steps of the volumes
+neko_socket_path = "/run/ainari/neko/neko.sock"

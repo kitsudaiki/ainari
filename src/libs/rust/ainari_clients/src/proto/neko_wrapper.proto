@@ -22,6 +22,9 @@ service NekoRootWrapper {
 message CommandRequest {
     string command = 1;
     repeated string args = 2;
+    // written into the standard-input of the command, like the key of a LUKS-volume. It is never
+    // logged, so secrets are only given this way and never as argument.
+    bytes stdin = 3;
 }
 
 message CommandResponse {

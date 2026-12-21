@@ -56,7 +56,7 @@ The browser of the dashboard has its own certificate-store, see
 ## Create virtual machines
 
 Still within the container, create an ssh-key, an image, a network and two virtual machines with
-floating ip-addresses:
+floating ip-addresses. The second one gets a volume as root-disk instead of a local disk:
 
 ```bash
 python3 testing/local_stack/prepare_resources.py

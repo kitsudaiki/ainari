@@ -18,6 +18,15 @@
 //! together with sakura, for example when its container or pod is restarted. Their disks are on
 //! the persistent storage of the host, so the virtual_machines continue with their data, when
 //! they are booted again. Their network is restored by hanami, when the host registers itself.
+//!
+//! The LUKS-mapping of a volume is an object of the kernel, so it survives a restart of sakura
+//! and is used again. After a reboot of the host it is gone and can only be opened again with
+//! the key of the volume, which requires the token of a user. Such a virtual_machine is marked as
+//! stopped, so its user starts it again.
+//!
+//! A virtual_machine, whose restore was interrupted, stays `RESTORING` and is not started here,
+//! because aborting the restore in ryokan requires the token of a user as well. Its next start
+//! aborts the restore and boots it with its old content.
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -29,9 +38,10 @@ use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums::ProjectRole;
 
 use super::start_ch_virtual_machine::start_ch_virtual_machine;
-use super::vm_socket_path;
+use super::{set_vm_state, vm_socket_path};
+use crate::core::volume;
 use crate::database::virtual_machine_table;
-use crate::database::virtual_machine_table::VirtualMachineState;
+use crate::database::virtual_machine_table::{VirtualMachineEntry, VirtualMachineState};
 
 /// Starts the background-thread, which boots the virtual_machines again, which were running,
 /// before sakura was restarted.
@@ -74,10 +84,39 @@ async fn restart_virtual_machines() {
             continue;
         }
 
+        if !root_disk_available(&virtual_machine) {
+            log::warn!(
+                "The volume of VM {uuid} is not open anymore, so it is stopped until it is \
+                 started by its user"
+            );
+            if let Err(e) = set_vm_state(&uuid, VirtualMachineState::Stopped, &context) {
+                log::error!("Failed to mark VM {uuid} as stopped: {e}");
+            }
+            continue;
+        }
+
         log::info!("Start VM {uuid} again, which was running before the restart of sakura");
         if let Err(e) = start_ch_virtual_machine(&uuid, &context).await {
             log::error!("Failed to start VM {uuid} again after the restart of sakura: {e}");
         }
+    }
+}
+
+/// Checks, if the root-disk of a virtual_machine can be used without opening a volume again.
+///
+/// # Arguments
+/// * `virtual_machine` - Database-entry of the virtual_machine
+///
+/// # Returns
+/// True for a local root-disk and for a volume, whose mapping is still open.
+fn root_disk_available(virtual_machine: &VirtualMachineEntry) -> bool {
+    match (
+        &virtual_machine.volume_uuid,
+        &virtual_machine.root_disk_path,
+    ) {
+        (None, _) => true,
+        (Some(_), Some(root_disk_path)) => volume::is_open(root_disk_path),
+        (Some(_), None) => false,
     }
 }
 

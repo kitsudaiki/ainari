@@ -117,6 +117,39 @@ pub static CONFIG: Lazy<Config> = Lazy::new(|| {
     }
 });
 
+/// Address of miko, which is replaced by a fake miko in the http-tests
+#[cfg(test)]
+static MIKO_OVERRIDE: std::sync::Mutex<Option<ainari_config::MikoEndpoint>> =
+    std::sync::Mutex::new(None);
+
+/// Returns the endpoint of miko, where the endpoints of the other components and the quota are
+/// read from.
+///
+/// # Returns
+///
+/// The endpoint of the config, or the fake miko of a http-test.
+pub fn miko_endpoint() -> ainari_config::MikoEndpoint {
+    #[cfg(test)]
+    if let Some(endpoint) = MIKO_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return endpoint;
+    }
+    CONFIG.miko.clone()
+}
+
+/// Replaces the endpoint of miko in a http-test.
+///
+/// # Arguments
+///
+/// * `endpoint` - The endpoint of the fake miko, or None for the endpoint of the config
+#[cfg(test)]
+pub fn set_miko_endpoint(endpoint: Option<ainari_config::MikoEndpoint>) {
+    *MIKO_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = endpoint;
+}
+
 /// Global singleton for internal API key.
 /// Loads the key from the "INTERNAL_API_KEY" environment variable.
 ///

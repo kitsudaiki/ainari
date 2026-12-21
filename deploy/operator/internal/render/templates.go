@@ -54,6 +54,8 @@ func (r *renderer) templateFuncs() template.FuncMap {
 		"internalAddress": r.internalAddress,
 		"api":             r.apiConfig,
 		"mysql":           r.mysqlConfig,
+		"volumeMountPath": func() string { return sakuraVolumeMountPath },
+		"nekoSocketDir":   func() string { return nekoSocketDir },
 	}
 }
 

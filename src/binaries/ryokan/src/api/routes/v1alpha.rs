@@ -22,6 +22,7 @@ use crate::api::http_endpoints::backup::*;
 use crate::api::http_endpoints::image::*;
 use crate::api::http_endpoints::onsen_host::*;
 use crate::api::http_endpoints::project::*;
+use crate::api::http_endpoints::volume::*;
 
 /// Builds the `/v1alpha`-scope with all endpoints of the ryokan.
 ///
@@ -57,6 +58,63 @@ pub fn v1alpha_routes() -> Scope {
                     resource("")
                         .route(get().to(list_image_v1_0::list_image))
                         .route(post().to(create_image_v1_0::upload_binary)),
+                ),
+        )
+        .service(
+            scope("/volume")
+                .service(
+                    resource("/count").route(get().to(get_volume_count_v1_0::get_volume_count)),
+                )
+                .service(resource("/snapshot/internal").route(post().to(
+                    create_snapshot_volume_internal_v1_0::create_snapshot_volume_internal,
+                )))
+                .service(
+                    resource("/{volume_uuid}")
+                        .route(get().to(get_volume_v1_0::get_volume))
+                        .route(delete().to(delete_volume_v1_0::delete_volume)),
+                )
+                .service(
+                    resource("/{volume_uuid}/size")
+                        .route(put().to(resize_volume_v1_0::resize_volume)),
+                )
+                .service(
+                    resource("/{volume_uuid}/internal")
+                        .route(get().to(get_volume_internal_v1_0::get_volume_internal)),
+                )
+                .service(
+                    resource("/{volume_uuid}/attach/internal")
+                        .route(post().to(attach_volume_internal_v1_0::attach_volume_internal)),
+                )
+                .service(resource("/{volume_uuid}/attached/internal").route(
+                    post().to(attached_volume_internal_v1_0::attached_volume_internal),
+                ))
+                .service(
+                    resource("/{volume_uuid}/detach/internal")
+                        .route(post().to(detach_volume_internal_v1_0::detach_volume_internal)),
+                )
+                .service(resource("/{volume_uuid}/status/internal").route(
+                    put().to(update_volume_status_internal_v1_0::update_volume_status_internal),
+                ))
+                .service(
+                    resource("/{volume_uuid}/restore/internal")
+                        .route(post().to(restore_volume_internal_v1_0::restore_volume_internal)),
+                )
+                .service(resource("/{volume_uuid}/migration/internal").route(
+                    post().to(start_volume_migration_internal_v1_0::start_volume_migration_internal),
+                ))
+                .service(resource("/{volume_uuid}/migration/finish/internal").route(post().to(
+                    finish_volume_migration_internal_v1_0::finish_volume_migration_internal,
+                )))
+                .service(resource("/{volume_uuid}/force_detach/admin").route(
+                    post().to(force_detach_volume_admin_v1_0::force_detach_volume_admin),
+                ))
+                .service(resource("/{volume_uuid}/restore/finish/internal").route(
+                    post().to(finish_restore_volume_internal_v1_0::finish_restore_volume_internal),
+                ))
+                .service(
+                    resource("")
+                        .route(get().to(list_volume_v1_0::list_volume))
+                        .route(post().to(create_volume_v1_0::create_volume)),
                 ),
         )
         .service(

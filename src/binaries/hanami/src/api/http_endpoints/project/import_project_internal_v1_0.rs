@@ -505,6 +505,7 @@ mod tests {
                     number_of_cores: 2,
                     memory_size: 2048,
                     disk_size: 20,
+                    disk_type: "LOCAL".to_string(),
                 })
                 .execute(&mut *conn)
                 .unwrap();

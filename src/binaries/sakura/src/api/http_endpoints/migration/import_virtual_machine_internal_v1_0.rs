@@ -122,7 +122,7 @@ pub async fn import_virtual_machine_internal(
 ///
 /// # Returns
 /// The new database-entry
-fn imported_entry(
+pub(super) fn imported_entry(
     description: MigrationDescriptionResp,
     context: &UserContext,
 ) -> VirtualMachineEntry {
@@ -133,6 +133,8 @@ fn imported_entry(
         number_of_cores: description.number_of_cores,
         memory_size: description.memory_size,
         disk_size: description.disk_size,
+        disk_type: description.disk_type.to_string(),
+        volume_uuid: description.volume_uuid,
         image_uuid: description.image_uuid,
         public_key_uuid: description.public_key_uuid,
         network_uuid: description.network_uuid,

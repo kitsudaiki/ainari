@@ -57,6 +57,7 @@ pub async fn update_vm_type_admin(
     let name = body.name.unwrap_or(current.name);
     let number_of_cores = body.number_of_cores.unwrap_or(current.number_of_cores);
     let amount_of_memory = body.amount_of_memory.unwrap_or(current.amount_of_memory);
+    let disk_size = body.disk_size.unwrap_or(current.disk_size);
 
     // update values in database
     vm_type_table::update_vm_type(
@@ -64,6 +65,7 @@ pub async fn update_vm_type_admin(
         &name,
         number_of_cores,
         amount_of_memory,
+        disk_size,
         &context,
     )
     .map_err(|e| map_db_uuid_get_delete_error("vm-type", &vm_type_uuid, e, Some(&context)))?;
@@ -77,6 +79,7 @@ pub async fn update_vm_type_admin(
         name: vm_type.name,
         number_of_cores: vm_type.number_of_cores,
         amount_of_memory: vm_type.amount_of_memory,
+        disk_size: vm_type.disk_size,
         created_by: vm_type.created_by,
         created_at: vm_type.created_at,
         updated_by: vm_type.updated_by,

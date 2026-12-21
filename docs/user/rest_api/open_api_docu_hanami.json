@@ -82,7 +82,7 @@
           "virtual_machine"
         ],
         "summary": "Reserve new virtual_machine",
-        "description": "Reserve a new virtual_machine together with its address within the given network.\\\n\\\nThe number of cores and the memory of the virtual_machine are taken from the given vm-type. The\\\nvirtual_machine is placed on a random sakura-host, which has enough free cores, memory and\\\ndisk-space for it. The image and the public-key are not set here, but by the following\\\ncreate-call.\\\n\\\nWith `host_uuid` an admin places the virtual_machine on this specific sakura-host instead. The\\\nrequest fails with `409`, if the host has not enough free resources or its isolation doesn't\\\nmatch `isolated_host`, and with `404`, if the host doesn't exist. Other users are not allowed\\\nto set `host_uuid`.",
+        "description": "Reserve a new virtual_machine together with its address within the given network.\\\n\\\nThe number of cores, the memory and the size of a local root-disk of the virtual_machine are taken\\\nfrom the given vm-type. The virtual_machine is placed on a random sakura-host, which has enough\\\nfree cores, memory and disk-space for it. With `disk_type` `VOLUME` the root-disk is a volume\\\ninstead, so no local disk-space is checked or allocated on the host. The image, the public-key and\\\nthe volume are not set here, but by the following create-call of the sakura-host.\\\n\\\nWith `host_uuid` an admin places the virtual_machine on this specific sakura-host instead. The\\\nrequest fails with `409`, if the host has not enough free resources or its isolation doesn't\\\nmatch `isolated_host`, and with `404`, if the host doesn't exist. Other users are not allowed\\\nto set `host_uuid`.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -105,6 +105,7 @@
                     "created_at",
                     "created_by",
                     "disk_size",
+                    "disk_type",
                     "image_uuid",
                     "internal_ip",
                     "memory_size",
@@ -126,9 +127,17 @@
                       "type": "string"
                     },
                     "disk_size": {
-                      "description": "size of the disk of the virtual_machine in GiB",
+                      "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
                       "type": "integer",
                       "format": "int64"
+                    },
+                    "disk_type": {
+                      "description": "Kind of the root-disk of the virtual_machine",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/DiskType"
+                        }
+                      ]
                     },
                     "image_uuid": {
                       "type": "string",
@@ -272,7 +281,7 @@
           "virtual_machine"
         ],
         "summary": "Reserve new virtual_machine (internal)",
-        "description": "Reserve a new virtual_machine for another component, for example to restore it\\\nfrom a backup.\\\n\\\nIt works like the reservation of the users, but the number of cores and the memory in MiB are given\\\ndirectly instead of a vm-type. With `uuid`, `internal_ip` and `mac_address` the virtual_machine\\\nkeeps the original values of the backup. A UUID, which is used by an active virtual_machine or by\\\nanother project, or an address, which is already used, is rejected with `409`. The UUID of a\\\ndeleted virtual_machine of the same project can be used again. The values, which are not given,\\\nare selected like for a new virtual_machine.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "description": "Reserve a new virtual_machine for another component, for example to restore it\\\nfrom a backup.\\\n\\\nIt works like the reservation of the users, but the number of cores, the memory in MiB and the size\\\nof the local root-disk in GiB are given directly instead of a vm-type, so a restored\\\nvirtual_machine gets its original size. With `disk_type` `VOLUME` the disk-size is ignored and no\\\nlocal disk-space is allocated. With `uuid`, `internal_ip` and `mac_address` the virtual_machine\\\nkeeps the original values of the backup. A UUID, which is used by an active virtual_machine or by\\\nanother project, or an address, which is already used, is rejected with `409`. The UUID of a\\\ndeleted virtual_machine of the same project can be used again. The values, which are not given,\\\nare selected like for a new virtual_machine.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -295,6 +304,7 @@
                     "created_at",
                     "created_by",
                     "disk_size",
+                    "disk_type",
                     "image_uuid",
                     "internal_ip",
                     "memory_size",
@@ -316,9 +326,17 @@
                       "type": "string"
                     },
                     "disk_size": {
-                      "description": "size of the disk of the virtual_machine in GiB",
+                      "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
                       "type": "integer",
                       "format": "int64"
+                    },
+                    "disk_type": {
+                      "description": "Kind of the root-disk of the virtual_machine",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/DiskType"
+                        }
+                      ]
                     },
                     "image_uuid": {
                       "type": "string",
@@ -545,7 +563,7 @@
           "virtual_machine"
         ],
         "summary": "Migrate virtual_machine",
-        "description": "Move a virtual_machine to another sakura-host. This can only be done by an admin.\\\n\\\nThe migration is a cold migration, which runs in the background after the request was accepted:\\\nthe virtual_machine is shut down gracefully on its current host, its disk is transferred directly\\\nto the target host and it is booted there again, if it was running before. It keeps its UUID, its\\\naddress, its proxy-address and its packet-filters. While it is migrated, it can not be started,\\\nstopped, deleted or get new packet-filters.\\\n\\\nThe target host must have enough free resources for the virtual_machine. A virtual_machine on an\\\nisolated host can only be moved to another isolated host, which is free or isolated for its\\\nproject. A virtual_machine on a shared host can only be moved to another shared host. If the\\\nmigration fails, the virtual_machine is started on its current host again.",
+        "description": "Move a virtual_machine to another sakura-host. This can only be done by an admin.\\\n\\\nThe migration runs in the background after the request was accepted. The virtual_machine keeps its\\\nUUID, its address, its proxy-address and its packet-filters. While it is migrated, it can not be\\\nstarted, stopped, deleted or get new packet-filters.\\\n\\\n- cold migration: the virtual_machine is shut down gracefully on its current host, its local disk\\\n  is transferred directly to the target host and it is booted there again, if it was running\\\n  before. A volume is not transferred, but opened by the target host.\\\n- live migration (`live`): a running virtual_machine with a volume as root-disk is moved without\\\n  stopping it. Its memory is sent over an encrypted channel between the hosts, it is only paused\\\n  for the last part of the transfer. Without `live`, a running virtual_machine with a volume is\\\n  migrated live, `live` set to `false` forces a cold migration. A virtual_machine with a local disk\\\n  can't be migrated live (`409`), a stopped one is always migrated cold.\\\n\\\nThe target host must have enough free resources for the virtual_machine. A virtual_machine on an\\\nisolated host can only be moved to another isolated host, which is free or isolated for its\\\nproject. A virtual_machine on a shared host can only be moved to another shared host. If the\\\nmigration fails, the virtual_machine is started on its current host again.",
         "parameters": [
           {
             "name": "virtual_machine_uuid",
@@ -1998,7 +2016,7 @@
           "vm_type"
         ],
         "summary": "Create new vm-type",
-        "description": "Create a new vm-type, which defines the number of cores and the amount of\\\nmemory in MiB of a virtual-machine. This can only be done by an admin.",
+        "description": "Create a new vm-type, which defines the number of cores, the amount of\\\nmemory in MiB and the size of a local root-disk in GiB of a virtual-machine. The disk-size is\\\nnot used for virtual-machines with a volume as root-disk. This can only be done by an admin.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2021,6 +2039,7 @@
                     "amount_of_memory",
                     "created_at",
                     "created_by",
+                    "disk_size",
                     "name",
                     "number_of_cores",
                     "updated_at",
@@ -2039,6 +2058,11 @@
                     },
                     "created_by": {
                       "type": "string"
+                    },
+                    "disk_size": {
+                      "description": "size of the local root-disk of the virtual_machines of the vm-type in GiB",
+                      "type": "integer",
+                      "format": "int64"
                     },
                     "name": {
                       "type": "string"
@@ -2408,6 +2432,27 @@
             "minimum": 0.0
           }
         }
+      },
+      "DiskType": {
+        "description": "Kind of the root-disk of a virtual_machine.",
+        "oneOf": [
+          {
+            "title": "LOCAL",
+            "description": "A file on the local disk of the sakura-host with the disk-size of the vm-type",
+            "type": "string",
+            "enum": [
+              "LOCAL"
+            ]
+          },
+          {
+            "title": "VOLUME",
+            "description": "A volume, which is stored by an onsen-host and attached over the network",
+            "type": "string",
+            "enum": [
+              "VOLUME"
+            ]
+          }
+        ]
       },
       "FilterDirection": {
         "description": "Direction of the traffic of a virtual_machine, which a packet filter applies to.\n\nA virtual_machine has exactly one filter per direction, so the direction is part of what identifies a filter.",
@@ -3414,6 +3459,7 @@
         "type": "object",
         "required": [
           "disk_size",
+          "disk_type",
           "memory_size",
           "name",
           "number_of_cores",
@@ -3422,9 +3468,17 @@
         ],
         "properties": {
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "memory_size": {
             "description": "memory of the virtual_machine; in bytes from sakura, in MiB from hanami",
@@ -3452,17 +3506,19 @@
         "title": "VirtualMachineCreateReq",
         "type": "object",
         "required": [
-          "disk_size",
           "name",
           "network_uuid",
           "vm_type_uuid"
         ],
         "properties": {
-          "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
-            "type": "integer",
-            "format": "int64",
-            "minimum": 1.0
+          "disk_type": {
+            "description": "Kind of the root-disk. A volume is not given here, but to the create-call of the sakura-host.",
+            "default": "LOCAL",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "host_uuid": {
             "description": "Sakura-host, which has to run the virtual_machine, instead of a randomly selected one. Only admins are allowed to set it.",
@@ -3486,11 +3542,12 @@
             "format": "uuid"
           },
           "vm_type_uuid": {
-            "description": "vm-type, which defines the number of cores and the memory of the virtual_machine",
+            "description": "vm-type, which defines the number of cores, the memory and the size of a local root-disk of the virtual_machine",
             "type": "string",
             "format": "uuid"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "VirtualMachineHostResp": {
         "title": "VirtualMachineHostResp",
@@ -3539,6 +3596,12 @@
           "target_host_uuid"
         ],
         "properties": {
+          "live": {
+            "description": "Migrate a running virtual_machine live without stopping it, which is only possible for a virtual_machine with a volume as root-disk. Without it, a running virtual_machine with a volume is migrated live and every other one cold.",
+            "default": null,
+            "type": "boolean",
+            "nullable": true
+          },
           "target_host_uuid": {
             "description": "The sakura-host, which runs the virtual_machine after the migration",
             "type": "string",
@@ -3583,10 +3646,19 @@
         ],
         "properties": {
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, at least 1 for a local disk. It is ignored for a volume, which doesn't use local disk-space.",
             "type": "integer",
             "format": "int64",
-            "minimum": 1.0
+            "minimum": 0.0
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "default": "LOCAL",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "internal_ip": {
             "description": "internal IP-address within the network. Without it, the next free one is used.",
@@ -3642,6 +3714,7 @@
           "created_at",
           "created_by",
           "disk_size",
+          "disk_type",
           "image_uuid",
           "internal_ip",
           "memory_size",
@@ -3663,9 +3736,17 @@
             "type": "string"
           },
           "disk_size": {
-            "description": "size of the disk of the virtual_machine in GiB",
+            "description": "size of the local root-disk of the virtual_machine in GiB, 0 for a volume",
             "type": "integer",
             "format": "int64"
+          },
+          "disk_type": {
+            "description": "Kind of the root-disk of the virtual_machine",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DiskType"
+              }
+            ]
           },
           "image_uuid": {
             "type": "string",
@@ -3716,6 +3797,7 @@
         "type": "object",
         "required": [
           "amount_of_memory",
+          "disk_size",
           "name",
           "number_of_cores",
           "uuid"
@@ -3723,6 +3805,11 @@
         "properties": {
           "amount_of_memory": {
             "description": "memory of the vm-type in MiB",
+            "type": "integer",
+            "format": "int64"
+          },
+          "disk_size": {
+            "description": "size of the local root-disk of the virtual_machines of the vm-type in GiB",
             "type": "integer",
             "format": "int64"
           },
@@ -3744,12 +3831,19 @@
         "type": "object",
         "required": [
           "amount_of_memory",
+          "disk_size",
           "name",
           "number_of_cores"
         ],
         "properties": {
           "amount_of_memory": {
             "description": "memory of the vm-type in MiB",
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1.0
+          },
+          "disk_size": {
+            "description": "size of the local root-disk of the virtual_machines of the vm-type in GiB",
             "type": "integer",
             "format": "int64",
             "minimum": 1.0
@@ -3788,6 +3882,7 @@
           "amount_of_memory",
           "created_at",
           "created_by",
+          "disk_size",
           "name",
           "number_of_cores",
           "updated_at",
@@ -3806,6 +3901,11 @@
           },
           "created_by": {
             "type": "string"
+          },
+          "disk_size": {
+            "description": "size of the local root-disk of the virtual_machines of the vm-type in GiB",
+            "type": "integer",
+            "format": "int64"
           },
           "name": {
             "type": "string"
@@ -3834,6 +3934,13 @@
         "properties": {
           "amount_of_memory": {
             "description": "memory of the vm-type in MiB",
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1.0,
+            "nullable": true
+          },
+          "disk_size": {
+            "description": "size of the local root-disk of the virtual_machines of the vm-type in GiB",
             "type": "integer",
             "format": "int64",
             "minimum": 1.0,

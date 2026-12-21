@@ -33,10 +33,11 @@ var (
 	vmTypeName           string
 	vmTypeNumberOfCores  int32
 	vmTypeAmountOfMemory int64
+	vmTypeDiskSize       int64
 )
 
 var createVmTypeCmd = &cobra.Command{
-	Use:   "create -c NUMBER_OF_CORES -m AMOUNT_OF_MEMORY NAME",
+	Use:   "create -c NUMBER_OF_CORES -m AMOUNT_OF_MEMORY -d DISK_SIZE NAME",
 	Short: "Create a new vm-type.",
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -46,7 +47,7 @@ var createVmTypeCmd = &cobra.Command{
 			os.Exit(1)
 		}
 		name := args[0]
-		content, err := ainari_sdk.CreateVmType(context, name, vmTypeNumberOfCores, vmTypeAmountOfMemory)
+		content, err := ainari_sdk.CreateVmType(context, name, vmTypeNumberOfCores, vmTypeAmountOfMemory, vmTypeDiskSize)
 		if err == nil {
 			ainarictl_common.PrintSingle(content)
 		} else {
@@ -57,7 +58,7 @@ var createVmTypeCmd = &cobra.Command{
 }
 
 var updateVmTypeCmd = &cobra.Command{
-	Use:   "update [-n NAME] [-c NUMBER_OF_CORES] [-m AMOUNT_OF_MEMORY] VM_TYPE_UUID",
+	Use:   "update [-n NAME] [-c NUMBER_OF_CORES] [-m AMOUNT_OF_MEMORY] [-d DISK_SIZE] VM_TYPE_UUID",
 	Short: "Update the values of a specific vm-type. Only the given values are changed.",
 	Args:  cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
@@ -72,6 +73,7 @@ var updateVmTypeCmd = &cobra.Command{
 		var name *string
 		var numberOfCores *int32
 		var amountOfMemory *int64
+		var diskSize *int64
 		if cmd.Flags().Changed("name") {
 			name = &vmTypeName
 		}
@@ -81,8 +83,11 @@ var updateVmTypeCmd = &cobra.Command{
 		if cmd.Flags().Changed("memory") {
 			amountOfMemory = &vmTypeAmountOfMemory
 		}
+		if cmd.Flags().Changed("disk_size") {
+			diskSize = &vmTypeDiskSize
+		}
 
-		content, err := ainari_sdk.UpdateVmType(context, vmTypeUuid, name, numberOfCores, amountOfMemory)
+		content, err := ainari_sdk.UpdateVmType(context, vmTypeUuid, name, numberOfCores, amountOfMemory, diskSize)
 		if err == nil {
 			ainarictl_common.PrintSingle(content)
 		} else {
@@ -154,7 +159,7 @@ var deleteVmTypeCmd = &cobra.Command{
 
 var vmTypeCmd = &cobra.Command{
 	Use:   "vm_type",
-	Short: "Manage the vm-types, which define the cores and memory of virtual machines.",
+	Short: "Manage the vm-types, which define the cores, memory and local disk of virtual machines.",
 }
 
 func Init_VmType_Commands(rootCmd *cobra.Command) {
@@ -164,12 +169,15 @@ func Init_VmType_Commands(rootCmd *cobra.Command) {
 	createVmTypeCmd.Flags().Int32VarP(&vmTypeNumberOfCores, "cores", "c", 0, "Number of cpu-cores of the vm-type (mandatory)")
 	createVmTypeCmd.Flags().Int64VarP(&vmTypeAmountOfMemory, "memory", "m", 0, "Amount of memory in MiB of the vm-type (mandatory)")
 	cobra.CheckErr(createVmTypeCmd.MarkFlagRequired("cores"))
+	createVmTypeCmd.Flags().Int64VarP(&vmTypeDiskSize, "disk_size", "d", 0, "Size of the local root-disk in GiB of the vm-type (mandatory)")
 	cobra.CheckErr(createVmTypeCmd.MarkFlagRequired("memory"))
+	cobra.CheckErr(createVmTypeCmd.MarkFlagRequired("disk_size"))
 
 	vmTypeCmd.AddCommand(updateVmTypeCmd)
 	updateVmTypeCmd.Flags().StringVarP(&vmTypeName, "name", "n", "", "New name of the vm-type")
 	updateVmTypeCmd.Flags().Int32VarP(&vmTypeNumberOfCores, "cores", "c", 0, "New number of cpu-cores of the vm-type")
 	updateVmTypeCmd.Flags().Int64VarP(&vmTypeAmountOfMemory, "memory", "m", 0, "New amount of memory in MiB of the vm-type")
+	updateVmTypeCmd.Flags().Int64VarP(&vmTypeDiskSize, "disk_size", "d", 0, "New size of the local root-disk in GiB of the vm-type")
 
 	vmTypeCmd.AddCommand(getVmTypeCmd)
 

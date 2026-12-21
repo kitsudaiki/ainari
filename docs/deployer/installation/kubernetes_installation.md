@@ -172,6 +172,7 @@ tags in the following steps.
         image: kitsudaiki/onsen:VERSION
       sakura:
         image: kitsudaiki/sakura:VERSION
+        nekoImage: kitsudaiki/neko:VERSION
         # output of 'stat -c %g /dev/kvm' on the sakura-nodes
         kvmGid: KVM_GID
       torii:
@@ -264,6 +265,23 @@ tags in the following steps.
           be marked once after the installation, see [Backup-targets](#backup-targets).
         - The parameters of the key-derivation of the passphrases of the backups are set with
           `isekai.kdf`.
+
+    - Volumes
+
+        - Volumes are the network-disks of the virtual machines, which are stored by the onsen
+          of the images and encrypted by the sakura-hosts. They are only available with
+          `onsen.backend.local.nfsExport`.
+        - Every pod of the onsen stores the volumes in the directory
+          `onsen.backend.local.volumesHostPath` of its node (default
+          `/var/lib/ainari/onsen-volumes`). This directory has to be exported as `nfsExport` over
+          NFS by every node with the label `onsen-node`, with
+          `rw,sync,no_subtree_check,no_root_squash`, which is set up by the deployer, not by the
+          operator.
+        - Without `onsen.backend.local.nfsServer`, every pod reports the address of its own node
+          as NFS-server. A fixed `nfsServer` only fits a single replica.
+        - Every sakura-pod gets the privileged sidecar `neko` (`sakura.nekoImage`), which mounts
+          the NFS-export below `sakura.volumesHostPath` of the node and opens the volumes with
+          LUKS. The sakura-nodes need the kernel-modules `nfs` and `dm-crypt`.
 
     - Without gateway
 

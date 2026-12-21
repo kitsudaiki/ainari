@@ -40,6 +40,10 @@
                             <td>{{ vm_type_info.amount_of_memory }} MiB</td>
                         </tr>
                         <tr>
+                            <td>Disk Size</td>
+                            <td>{{ vm_type_info.disk_size }} GiB</td>
+                        </tr>
+                        <tr>
                             <td>Created At</td>
                             <td>{{ vm_type_info.created_at }}</td>
                         </tr>

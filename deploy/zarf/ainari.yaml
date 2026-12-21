@@ -47,8 +47,13 @@ spec:
     image: kitsudaiki/isekai:###ZARF_CONST_AINARI_VERSION###
   onsen:
     image: kitsudaiki/onsen:###ZARF_CONST_AINARI_VERSION###
+    backend:
+      local:
+        nfsServer: "###ZARF_VAR_ONSEN_NFS_SERVER###"
+        nfsExport: "###ZARF_VAR_ONSEN_NFS_EXPORT###"
   sakura:
     image: kitsudaiki/sakura:###ZARF_CONST_AINARI_VERSION###
+    nekoImage: kitsudaiki/neko:###ZARF_CONST_AINARI_VERSION###
     kvmGid: ###ZARF_VAR_KVM_GID###
   torii:
     image: kitsudaiki/torii:###ZARF_CONST_AINARI_VERSION###

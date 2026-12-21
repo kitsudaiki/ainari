@@ -28,6 +28,10 @@
                     booted again afterwards. All changes since the snapshot are
                     lost.
                 </p>
+                <p v-if="disk_type === 'VOLUME'">
+                    The root-disk is a volume, so only snapshot-volumes can be
+                    restored. The volume keeps its UUID and its name.
+                </p>
                 <br />
                 <div class="field-row">
                     <label for="snapshot">Snapshot: </label>
@@ -77,12 +81,14 @@
 import { ref, onMounted } from "vue";
 
 import { ryokan, sakura } from "@/api";
-import type { ImageBasicResp } from "@/api";
+import type { DiskType } from "@/api";
 import { handleAxiosError } from "@/handleAxiosError";
 
 interface Props {
     virtual_machine_uuid: string | null;
     torii_address: string;
+    /** kind of the root-disk, which decides between snapshot-images and snapshot-volumes */
+    disk_type: DiskType;
     icons: { acceptIcon: string; cancelIcon: string };
 }
 const props = defineProps<Props>();
@@ -93,16 +99,28 @@ const emit = defineEmits<{
 
 const errorPopupMsg = ref<string>("");
 const snapshotError = ref(false);
-const snapshots = ref<ImageBasicResp[]>([]);
+/** Snapshot, which can be selected, either an image or a volume */
+interface Snapshot {
+    uuid: string;
+    name: string;
+}
+const snapshots = ref<Snapshot[]>([]);
 const selectedSnapshotUuid = ref<string>("");
 
 async function fetchSnapshots() {
     try {
-        // snapshots are images, but only the images, which are marked as snapshot, can be
-        // restored
-        snapshots.value = (await ryokan.listImages()).filter(
-            (image) => image.is_snapshot,
-        );
+        if (props.disk_type === "VOLUME") {
+            // only a complete snapshot-volume can be restored
+            snapshots.value = (await ryokan.listVolumes()).filter(
+                (volume) => volume.is_snapshot && volume.volume_status === "AVAILABLE",
+            );
+        } else {
+            // snapshots are images, but only the images, which are marked as snapshot, can be
+            // restored
+            snapshots.value = (await ryokan.listImages()).filter(
+                (image) => image.is_snapshot,
+            );
+        }
     } catch (err) {
         errorPopupMsg.value = handleAxiosError(
             err,
@@ -122,7 +140,9 @@ async function handleAccept() {
         await sakura.createSnapshotRestoreTask(
             props.torii_address,
             props.virtual_machine_uuid,
-            { image_uuid: selectedSnapshotUuid.value },
+            props.disk_type === "VOLUME"
+                ? { volume_uuid: selectedSnapshotUuid.value }
+                : { image_uuid: selectedSnapshotUuid.value },
         );
 
         emit("accept");

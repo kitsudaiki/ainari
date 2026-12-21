@@ -74,6 +74,14 @@ pub enum TaskType {
     BackupSave = 11,
     /// replaces the root-disk of a virtual_machine with the one of a backup of isekai
     BackupRestore = 12,
+    /// freezes a running virtual_machine on the source of its live migration
+    MigrationLivePrepare = 13,
+    /// prepares the target of a live migration to receive the running virtual_machine
+    MigrationLiveReceive = 14,
+    /// sends the running virtual_machine to the target of its live migration
+    MigrationLiveSend = 15,
+    /// takes the virtual_machine over on the target after its live migration
+    MigrationLiveFinish = 16,
 }
 
 #[cfg(feature = "diesel")]
@@ -123,6 +131,10 @@ impl fmt::Display for TaskType {
             TaskType::MigrationCancel => "MigrationCancelTask",
             TaskType::BackupSave => "BackupSaveTask",
             TaskType::BackupRestore => "BackupRestoreTask",
+            TaskType::MigrationLivePrepare => "MigrationLivePrepareTask",
+            TaskType::MigrationLiveReceive => "MigrationLiveReceiveTask",
+            TaskType::MigrationLiveSend => "MigrationLiveSendTask",
+            TaskType::MigrationLiveFinish => "MigrationLiveFinishTask",
         };
         write!(f, "{s}")
     }
@@ -146,6 +158,10 @@ impl FromStr for TaskType {
             "MigrationCancelTask" => Ok(TaskType::MigrationCancel),
             "BackupSaveTask" => Ok(TaskType::BackupSave),
             "BackupRestoreTask" => Ok(TaskType::BackupRestore),
+            "MigrationLivePrepareTask" => Ok(TaskType::MigrationLivePrepare),
+            "MigrationLiveReceiveTask" => Ok(TaskType::MigrationLiveReceive),
+            "MigrationLiveSendTask" => Ok(TaskType::MigrationLiveSend),
+            "MigrationLiveFinishTask" => Ok(TaskType::MigrationLiveFinish),
             _ => Err(()),
         }
     }
@@ -229,8 +245,16 @@ impl FromStr for TaskState {
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct VirtualMachineCreateTaskReq {
     pub vm_uuid: Uuid,
-    pub image_uuid: Uuid,
+    /// Image, which is installed as root-disk. It is required for a local root-disk and a new
+    /// volume and must be empty for a volume, which was already used before, because the virtual
+    /// machine boots from its content.
+    #[serde(default)]
+    pub image_uuid: Option<Uuid>,
     pub public_key_uuid: Uuid,
+    /// Volume, which is the root-disk, if the virtual machine was reserved with the disk-type
+    /// `VOLUME`
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
@@ -265,8 +289,12 @@ pub struct TaskBackupRestoreReq {
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct TaskSnapshotRestoreReq {
-    /// Image, which must be a snapshot, to reset the root-disk of the virtual_machine to
-    pub image_uuid: Uuid,
+    /// Image, which must be a snapshot, to reset the local root-disk of the virtual_machine to
+    #[serde(default)]
+    pub image_uuid: Option<Uuid>,
+    /// Snapshot-volume, to reset the volume of a virtual_machine, whose root-disk is a volume, to
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
@@ -326,6 +354,10 @@ mod tests {
             TaskType::MigrationCancel,
             TaskType::BackupSave,
             TaskType::BackupRestore,
+            TaskType::MigrationLivePrepare,
+            TaskType::MigrationLiveReceive,
+            TaskType::MigrationLiveSend,
+            TaskType::MigrationLiveFinish,
         ] {
             assert_eq!(
                 task_type.to_string().parse::<TaskType>(),

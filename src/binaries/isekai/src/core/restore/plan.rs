@@ -679,6 +679,7 @@ mod tests {
         NetworkFilterExport, PublicKeyExport, SakuraVirtualMachineExport,
     };
     use ainari_api_structs::network_filter_structs::FilterDirection;
+    use ainari_api_structs::virtual_machine_structs::DiskType;
     use std::net::Ipv4Addr;
 
     /// UUIDs of the resources of the test-backup.
@@ -713,6 +714,8 @@ mod tests {
             max_secret: max,
             max_network: max,
             max_floating_ip: max,
+            max_volume: max,
+            max_volume_size: max,
         }
     }
 
@@ -820,6 +823,8 @@ mod tests {
                         number_of_cores: 1,
                         memory_size: 1 << 30,
                         disk_size: 10,
+                        disk_type: DiskType::Local,
+                        volume_uuid: None,
                         image_uuid: ids.image,
                         public_key_uuid: ids.key,
                         network_uuid: ids.network,
@@ -830,6 +835,7 @@ mod tests {
                         path: disk_path(&ids.vm),
                         secret_uuid: ids.disk_secret,
                     },
+                    volume: None,
                 }],
             },
         }

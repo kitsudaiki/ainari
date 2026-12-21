@@ -67,10 +67,11 @@ use ainari_common::enums::DbError;
     summary = "Reserve new virtual_machine",
     description = r###"Reserve a new virtual_machine together with its address within the given network.
 
-The number of cores and the memory of the virtual_machine are taken from the given vm-type. The
-virtual_machine is placed on a random sakura-host, which has enough free cores, memory and
-disk-space for it. The image and the public-key are not set here, but by the following
-create-call.
+The number of cores, the memory and the size of a local root-disk of the virtual_machine are taken
+from the given vm-type. The virtual_machine is placed on a random sakura-host, which has enough
+free cores, memory and disk-space for it. With `disk_type` `VOLUME` the root-disk is a volume
+instead, so no local disk-space is checked or allocated on the host. The image, the public-key and
+the volume are not set here, but by the following create-call of the sakura-host.
 
 With `host_uuid` an admin places the virtual_machine on this specific sakura-host instead. The
 request fails with `409`, if the host has not enough free resources or its isolation doesn't
@@ -95,7 +96,8 @@ pub async fn reserve_virtual_machine(
         check_admin_context(&context)?;
     }
 
-    // the vm-type defines the number of cores and the memory of the virtual_machine
+    // the vm-type defines the number of cores, the memory and the local disk of the
+    // virtual_machine
     let vm_type = vm_type_table::get_vm_type(&body.vm_type_uuid).map_err(|e| {
         map_db_uuid_get_delete_error("vm-type", &body.vm_type_uuid, e, Some(&context))
     })?;
@@ -106,13 +108,29 @@ pub async fn reserve_virtual_machine(
         network_uuid: body.network_uuid,
         number_of_cores: vm_type.number_of_cores,
         memory_size: vm_type.amount_of_memory,
-        disk_size: body.disk_size,
+        disk_type: body.disk_type,
+        disk_size: allocated_disk_size(body.disk_type, vm_type.disk_size),
         isolated_host: body.isolated_host,
         host_uuid: body.host_uuid,
         internal_ip: None,
         mac_address: None,
     };
     Ok(CreatedJson(reserve(&request, &context).await?))
+}
+
+/// Returns the local disk-space, which a virtual_machine allocates on its sakura-host.
+///
+/// # Arguments
+/// * `disk_type` - Kind of the root-disk of the virtual_machine
+/// * `disk_size` - Size of a local root-disk in GiB
+///
+/// # Returns
+/// The disk-size for a local root-disk, 0 for a volume, which doesn't use local disk-space.
+pub fn allocated_disk_size(disk_type: DiskType, disk_size: i64) -> i64 {
+    match disk_type {
+        DiskType::Local => disk_size,
+        DiskType::Volume => 0,
+    }
 }
 
 /// Values of a virtual_machine, which is reserved.
@@ -124,7 +142,9 @@ pub struct ReserveRequest {
     pub number_of_cores: i32,
     /// memory of the virtual_machine in MiB
     pub memory_size: i64,
-    /// size of the disk of the virtual_machine in GiB
+    /// Kind of the root-disk of the virtual_machine
+    pub disk_type: DiskType,
+    /// size of the local root-disk of the virtual_machine in GiB, 0 for a volume
     pub disk_size: i64,
     /// Place the virtual_machine on a host, which is isolated for the project
     pub isolated_host: bool,
@@ -208,6 +228,7 @@ pub async fn reserve(
         &request.name,
         &sakura_uuid,
         &proxy_uuid,
+        request.disk_type,
         &allocated_resources,
         context,
     )
@@ -248,14 +269,15 @@ fn check_predefined_uuid(uuid: &Uuid, context: &UserContext) -> Result<(), Error
 /// the new virtual_machine on it
 ///
 /// Only hosts, which have enough free cores, memory and disk-space for the new virtual_machine,
-/// are considered and a random one of them is selected. With `isolated_host` only hosts, which
+/// are considered (without local disk, the disk-space is not checked) and a random one of them is selected. With `isolated_host` only hosts, which
 /// are isolated for the project of the context, are considered, otherwise only not isolated ones. The check and the allocation happen
 /// atomically within the database, so parallel requests can not over-allocate a host.
 ///
 /// # Arguments
 /// * `number_of_cores` - Requested number of cores of the new virtual_machine
 /// * `memory_size` - Requested memory of the new virtual_machine in MiB
-/// * `disk_size` - Requested disk-size of the new virtual_machine in GiB
+/// * `disk_size` - Requested size of the local disk of the new virtual_machine in GiB, 0 for a
+///   volume
 /// * `isolated_host` - Use only hosts, which are isolated for the project of the context
 /// * `host_uuid` - Use only this host, which was requested by an admin
 /// * `context` - User context containing authentication information
@@ -502,19 +524,23 @@ async fn finish_reservation(
     prepare_network(&endpoints, selected_host, vm_address, encrypted, context).await?;
 
     // send request to the selected sakura-host to create a virtual_machine
+    let create_req = VirtualMachineInternalCreateReq {
+        name: request.name.clone(),
+        network_uuid: request.network_uuid,
+        number_of_cores,
+        memory_size: memory_size_bytes,
+        disk_type: request.disk_type,
+        disk_size: request.disk_size,
+        internal_ip: vm_address.internal_ip,
+        tap_name: vm_address.tap_name.clone(),
+        mac_address: vm_address.mac_address.clone(),
+        uuid: request.uuid,
+    };
     let mut virtual_machine_resp = virtual_machine_clients::create_virtual_machine(
         &selected_host.address,
         &context.token,
         &config::INTERNAL_API_KEY,
-        &request.name,
-        &request.network_uuid,
-        number_of_cores,
-        memory_size_bytes,
-        request.disk_size,
-        &vm_address.internal_ip,
-        &vm_address.tap_name,
-        &vm_address.mac_address,
-        request.uuid.as_ref(),
+        &create_req,
         config::CONFIG.skip_tls_verification,
     )
     .await
@@ -909,6 +935,13 @@ mod tests {
     use diesel::prelude::*;
     use serial_test::serial;
 
+    #[test]
+    fn test_allocated_disk_size() {
+        // only a local root-disk uses disk-space of the host
+        assert_eq!(allocated_disk_size(DiskType::Local, 20), 20);
+        assert_eq!(allocated_disk_size(DiskType::Volume, 20), 0);
+    }
+
     fn add_meta_virtual_machine(project: &str) -> Uuid {
         let vm_uuid = Uuid::new_v4();
         let mut conn = db_handle::DB_CONN.lock();
@@ -928,6 +961,7 @@ mod tests {
                 number_of_cores: 1,
                 memory_size: 512,
                 disk_size: 10,
+                disk_type: "LOCAL".to_string(),
             })
             .execute(&mut *conn)
             .unwrap();

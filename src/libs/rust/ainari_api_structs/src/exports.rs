@@ -18,6 +18,8 @@ use apistos::ApiComponent;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+use crate::virtual_machine_structs::DiskType;
 use validator::Validate;
 
 use crate::network_filter_structs::{FilterDirection, IpRangeRule, PortRangeRule};
@@ -36,6 +38,11 @@ pub struct QuotaExport {
     pub max_network: i32,
     #[validate(range(min = 0))]
     pub max_floating_ip: i32,
+    #[validate(range(min = 0))]
+    pub max_volume: i32,
+    /// maximum size of all volumes together in GiB
+    #[validate(range(min = 0))]
+    pub max_volume_size: i32,
 }
 
 /// Project with its quota, like it is exported from miko into a backup. Users and their
@@ -204,8 +211,14 @@ pub struct SakuraVirtualMachineExport {
     pub number_of_cores: i32,
     /// memory of the virtual_machine in bytes
     pub memory_size: i64,
-    /// size of the root-disk in GiB
+    /// size of the local root-disk in GiB, 0 for a volume
     pub disk_size: i64,
+    /// kind of the root-disk
+    #[serde(default)]
+    pub disk_type: DiskType,
+    /// volume, which is the root-disk, if `disk_type` is `VOLUME`
+    #[serde(default)]
+    pub volume_uuid: Option<Uuid>,
     /// image, which the virtual_machine was created from
     pub image_uuid: Uuid,
     pub public_key_uuid: Uuid,

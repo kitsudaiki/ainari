@@ -24,6 +24,10 @@ import (
 	"github.com/kitsudaiki/ainari/deploy/operator/internal/secrets"
 )
 
+// onsenVolumesPath is the directory of the volumes within the storage-location of onsen, which is
+// reserved for them by onsen
+const onsenVolumesPath = "/etc/ainari/onsen/volumes"
+
 // onsenStorage is a statefulset of onsen: the one for the images of ryokan or the one for the
 // backups of isekai. Both use the image of onsen and register themselves at ryokan, where an
 // admin marks the pods of the backups as backup-targets.
@@ -33,6 +37,8 @@ type onsenStorage struct {
 	replicas     int32
 	storageClass string
 	storageSize  resource.Quantity
+	// the onsen stores the volumes of the virtual machines in a directory of its node
+	volumes bool
 }
 
 // onsenTemplateData is the data of the template of the config of onsen.
@@ -42,6 +48,8 @@ type onsenTemplateData struct {
 	Service string
 	// port of the tls-termination of the internal api of every pod
 	Port int32
+	// the onsen stores the volumes of the virtual machines
+	Volumes bool
 }
 
 // onsen stores the images of ryokan and, with its second statefulset, the backups of isekai. Every
@@ -52,11 +60,12 @@ func (r *renderer) onsen() ([]client.Object, error) {
 
 	var objects []client.Object
 	for _, storage := range []onsenStorage{
-		{"onsen", r.Spec.Onsen.Replicas, r.Spec.Onsen.StorageClass, r.Spec.Onsen.StorageSize},
-		{"onsen-backup", backups.Replicas, backups.StorageClass, backups.StorageSize},
+		{"onsen", r.Spec.Onsen.Replicas, r.Spec.Onsen.StorageClass, r.Spec.Onsen.StorageSize,
+			r.Spec.Onsen.Backend.SupportsVolumes()},
+		{"onsen-backup", backups.Replicas, backups.StorageClass, backups.StorageSize, false},
 	} {
 		config, err := r.execute("onsen.toml", onsenTemplateData{
-			renderer: r, Service: storage.name, Port: internalTLSPort,
+			renderer: r, Service: storage.name, Port: internalTLSPort, Volumes: storage.volumes,
 		})
 		if err != nil {
 			return nil, err
@@ -88,11 +97,16 @@ func (r *renderer) onsenStatefulSet(storage onsenStorage, configName string) *ap
 		Name:            "onsen",
 		Image:           spec.Image,
 		ImagePullPolicy: r.pullPolicy(spec.ImagePullPolicy),
-		// the config contains the address of this pod, which is only known, when it starts
+		// the config contains the address of this pod and of its node, which are only known, when
+		// it starts
 		Command: []string{"/bin/sh", "-c",
-			`sed "s/@HOSTNAME@/$HOSTNAME/g" /etc/ainari/templates/onsen.toml > /tmp/onsen.toml && ` +
+			`sed -e "s/@HOSTNAME@/$HOSTNAME/g" -e "s/@NODE_IP@/$NODE_IP/g" ` +
+				`/etc/ainari/templates/onsen.toml > /tmp/onsen.toml && ` +
 				`exec /home/ainari/start_onsen.sh`},
 		Env: []corev1.EnvVar{
+			{Name: "NODE_IP", ValueFrom: &corev1.EnvVarSource{
+				FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.hostIP"},
+			}},
 			envValue("CONFIG_FILE", "/tmp/onsen.toml"),
 			envValue("RUST_LOG", r.rustLog("debug,h2=info")),
 			envInternalAPIKey(),
@@ -109,6 +123,29 @@ func (r *renderer) onsenStatefulSet(storage onsenStorage, configName string) *ap
 	tls := r.tlsSidecar("tls-termination", nginxConfigName(storage.name), "internal.conf", tlsCertsVolume)
 	tls.Ports = []corev1.ContainerPort{{Name: "tls", ContainerPort: internalTLSPort}}
 
+	initContainers := []corev1.Container{r.waitForMiko()}
+	volumes := append([]corev1.Volume{
+		configMapVolume("onsen-config", configName),
+	}, tlsVolumes(storage.name)...)
+	if storage.volumes {
+		// The volumes are stored in a directory of the node, which the deployer exports over NFS.
+		// The directory is created by the kubelet as root, but onsen runs as a normal user.
+		directoryOrCreate := corev1.HostPathDirectoryOrCreate
+		volumes = append(volumes,
+			hostPathVolume("volumes", spec.Backend.Local.VolumesHostPath, &directoryOrCreate))
+		main.VolumeMounts = append(main.VolumeMounts,
+			corev1.VolumeMount{Name: "volumes", MountPath: onsenVolumesPath})
+		rootUser := int64(0)
+		initContainers = append(initContainers, corev1.Container{
+			Name:            "prepare-volumes",
+			Image:           spec.Image,
+			ImagePullPolicy: r.pullPolicy(spec.ImagePullPolicy),
+			SecurityContext: &corev1.SecurityContext{RunAsUser: &rootUser},
+			Command:         []string{"/bin/sh", "-c", "chown ainari:ainari " + onsenVolumesPath},
+			VolumeMounts:    []corev1.VolumeMount{{Name: "volumes", MountPath: onsenVolumesPath}},
+		})
+	}
+
 	return &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Name: storage.name, Labels: appLabels(storage.name)},
 		Spec: appsv1.StatefulSetSpec{
@@ -120,11 +157,9 @@ func (r *renderer) onsenStatefulSet(storage onsenStorage, configName string) *ap
 				ObjectMeta: metav1.ObjectMeta{Labels: appLabels(storage.name)},
 				Spec: corev1.PodSpec{
 					Affinity:       r.affinity(storage.name, storage.name+"-node"),
-					InitContainers: []corev1.Container{r.waitForMiko()},
+					InitContainers: initContainers,
 					Containers:     []corev1.Container{main, tls},
-					Volumes: append([]corev1.Volume{
-						configMapVolume("onsen-config", configName),
-					}, tlsVolumes(storage.name)...),
+					Volumes:        volumes,
 				},
 			},
 			VolumeClaimTemplates: []corev1.PersistentVolumeClaim{

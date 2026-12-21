@@ -29,6 +29,7 @@ table! {
         name -> Varchar,
         number_of_cores -> Integer,
         amount_of_memory -> BigInt,
+        disk_size -> BigInt,
         owner_id -> Varchar,
         project_id -> Varchar,
         created_at -> Varchar,
@@ -48,6 +49,8 @@ pub struct VmTypeEntry {
     pub name: String,
     pub number_of_cores: i32,
     pub amount_of_memory: i64,
+    /// Size of the local root-disk of the virtual_machines of the VM-type in GiB
+    pub disk_size: i64,
     pub owner_id: String,
     pub project_id: String,
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
@@ -68,6 +71,7 @@ pub struct VmTypeEntry {
 /// * `vm_type_name` - The name of the VM-type
 /// * `number_of_cores` - The number of CPU-cores of the VM-type
 /// * `amount_of_memory` - The amount of memory of the VM-type
+/// * `disk_size` - The size of the local root-disk of the VM-type in GiB
 /// * `context` - The user context containing information about the user and project
 ///
 /// # Returns
@@ -77,6 +81,7 @@ pub fn add_new_vm_type(
     vm_type_name: &str,
     number_of_cores: i32,
     amount_of_memory: i64,
+    disk_size: i64,
     context: &UserContext,
 ) -> QueryResult<usize> {
     // observers without admin-privileges are only allowed to read
@@ -89,6 +94,7 @@ pub fn add_new_vm_type(
         name: vm_type_name.to_string().clone(),
         number_of_cores,
         amount_of_memory,
+        disk_size,
         owner_id: context.user_id.clone(),
         project_id: context.project_id.clone(),
         created_at: Utc::now(),
@@ -159,7 +165,7 @@ pub fn list_vm_types() -> QueryResult<Vec<VmTypeEntry>> {
 
 /// Updates the values of a VM-type in the database.
 ///
-/// The name, the number of cores and the amount of memory are always overwritten, so the caller
+/// The name, the number of cores, the amount of memory and the disk-size are always overwritten, so the caller
 /// has to provide the current values for the ones, which should not change.
 ///
 /// # Arguments
@@ -167,6 +173,7 @@ pub fn list_vm_types() -> QueryResult<Vec<VmTypeEntry>> {
 /// * `new_name` - The new name of the VM-type
 /// * `new_number_of_cores` - The new number of CPU-cores of the VM-type
 /// * `new_amount_of_memory` - The new amount of memory of the VM-type
+/// * `new_disk_size` - The new size of the local root-disk of the VM-type in GiB
 /// * `context` - The user context containing information about the user and their permissions
 ///
 /// # Returns
@@ -176,6 +183,7 @@ pub fn update_vm_type(
     new_name: &str,
     new_number_of_cores: i32,
     new_amount_of_memory: i64,
+    new_disk_size: i64,
     context: &UserContext,
 ) -> Result<(), enums::DbError> {
     // observers without admin-privileges are only allowed to read
@@ -193,6 +201,7 @@ pub fn update_vm_type(
             name.eq(new_name),
             number_of_cores.eq(new_number_of_cores),
             amount_of_memory.eq(new_amount_of_memory),
+            disk_size.eq(new_disk_size),
             updated_at.eq(Utc::now().to_rfc3339()),
             updated_by.eq(context.user_id.clone()),
         ))
@@ -336,6 +345,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -382,6 +392,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -395,6 +406,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -440,6 +452,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -481,6 +494,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -494,6 +508,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: "other-user".to_string(),
             project_id: project_id.clone(),
             created_at: Utc::now(),
@@ -507,6 +522,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: owner_id.clone(),
             project_id: "other-project".to_string(),
             created_at: Utc::now(),
@@ -547,6 +563,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: "test-user-42".to_string(),
             project_id: "test_permissions_1".to_string(),
             created_at: Utc::now(),
@@ -560,6 +577,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: "test-user-43".to_string(),
             project_id: "test_permissions_1".to_string(),
             created_at: Utc::now(),
@@ -573,6 +591,7 @@ mod tests {
             name: name.clone(),
             number_of_cores,
             amount_of_memory,
+            disk_size: 10,
             owner_id: "test-user-44".to_string(),
             project_id: "test_permissions_2".to_string(),
             created_at: Utc::now(),
@@ -607,15 +626,16 @@ mod tests {
         );
 
         // update-test, which changes all values and the update-information
-        assert!(update_vm_type(&uuid1, "updated-vm-type", 8, 16384, &context).is_ok());
+        assert!(update_vm_type(&uuid1, "updated-vm-type", 8, 16384, 20, &context).is_ok());
         let updated = get_vm_type(&uuid1).ok().expect("vm-type not found");
         assert_eq!(updated.name, "updated-vm-type");
         assert_eq!(updated.number_of_cores, 8);
         assert_eq!(updated.amount_of_memory, 16384);
+        assert_eq!(updated.disk_size, 20);
         assert_eq!(updated.updated_by, "test-user-42");
 
         // update-test with unknown uuid
-        let result = update_vm_type(&Uuid::new_v4(), "unknown", 1, 1, &context);
+        let result = update_vm_type(&Uuid::new_v4(), "unknown", 1, 1, 1, &context);
         assert!(matches!(result, Err(enums::DbError::NotFound)));
 
         // observers are not allowed to update or delete
@@ -626,7 +646,7 @@ mod tests {
             is_admin: false.to_string(),
             project_role: ProjectRole::Observer.to_string(),
         };
-        let result = update_vm_type(&uuid2, "observer-vm-type", 1, 1, &context);
+        let result = update_vm_type(&uuid2, "observer-vm-type", 1, 1, 1, &context);
         assert!(matches!(result, Err(enums::DbError::PermissionDenied)));
         let result = delete_vm_type(&uuid2, &context);
         assert!(matches!(result, Err(enums::DbError::PermissionDenied)));

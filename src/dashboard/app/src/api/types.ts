@@ -200,6 +200,10 @@ export interface QuotaSetReq {
     max_secret: number;
     max_network: number;
     max_floating_ip: number;
+    /** maximum number of volumes, including the snapshot-volumes */
+    max_volume: number;
+    /** maximum size of all volumes together in GiB */
+    max_volume_size: number;
 }
 
 /** Mirror of `quota_structs::QuotaBasicResp`. */
@@ -219,13 +223,16 @@ export interface QuotaResp extends QuotaBasicResp {
 // virtual-machine (hanami)
 //=============================================================================
 
+/** Mirror of `virtual_machine_structs::DiskType`. */
+export type DiskType = "LOCAL" | "VOLUME";
+
 /** Mirror of `virtual_machine_structs::VirtualMachineCreateReq`. */
 export interface VirtualMachineCreateReq {
     name: string;
-    /** vm-type, which defines the number of cores and the memory */
+    /** vm-type, which defines the number of cores, the memory and the local disk-size */
     vm_type_uuid: string;
-    /** disk-size in GiB */
-    disk_size: number;
+    /** kind of the root-disk, `LOCAL` by default */
+    disk_type?: DiskType;
     network_uuid: string;
     /** place the virtual machine on a host, which is isolated for the project */
     isolated_host?: boolean;
@@ -240,7 +247,8 @@ export interface VirtualMachineBasicResp {
     number_of_cores: number;
     /** memory in MiB */
     memory_size: number;
-    /** disk-size in GiB */
+    disk_type: DiskType;
+    /** size of the local root-disk in GiB, 0 for a volume */
     disk_size: number;
 }
 
@@ -262,7 +270,8 @@ export interface VirtualMachineResp {
     number_of_cores: number;
     /** memory in MiB */
     memory_size: number;
-    /** disk-size in GiB */
+    disk_type: DiskType;
+    /** size of the local root-disk in GiB, 0 for a volume */
     disk_size: number;
     image_uuid: string;
     network_uuid: string;
@@ -300,6 +309,8 @@ export interface ProxyResp extends ProxyBasicResp {
 export interface VirtualMachineMigrateReq {
     /** sakura-host, which runs the virtual machine after the migration */
     target_host_uuid: string;
+    /** migrate a running virtual machine with a volume live; without it hanami decides */
+    live?: boolean;
 }
 
 /** Mirror of `migration_structs::VirtualMachineMigrateResp`. */
@@ -319,6 +330,8 @@ export interface VmTypeCreateReq {
     number_of_cores: number;
     /** memory in MiB */
     amount_of_memory: number;
+    /** size of the local root-disk in GiB */
+    disk_size: number;
 }
 
 /**
@@ -466,6 +479,59 @@ export interface ImageBasicResp {
     is_snapshot: boolean;
 }
 
+/**
+ * Mirror of `volume_structs::VolumeStatus`. Only an `AVAILABLE` volume can be attached, resized or
+ * deleted.
+ */
+export type VolumeStatus =
+    | "CREATING"
+    | "AVAILABLE"
+    | "ATTACHING"
+    | "IN_USE"
+    | "DETACHING"
+    | "RESIZING"
+    | "RESTORING"
+    | "DELETING"
+    | "ERROR";
+
+/** Mirror of `volume_structs::VolumeBasicResp`. */
+export interface VolumeBasicResp {
+    uuid: string;
+    name: string;
+    /** size in GiB */
+    size: number;
+    volume_status: VolumeStatus;
+    /** True, if the volume is a snapshot of the root-disk of a virtual-machine. */
+    is_snapshot: boolean;
+    /** virtual-machine, which uses the volume as root-disk */
+    attached_vm_uuid: string | null;
+}
+
+/** Mirror of `volume_structs::VolumeResp`. */
+export interface VolumeResp extends VolumeBasicResp {
+    /** type of the storage-backend, which stores the volume, like `LOCAL` */
+    backend_type: string;
+    /** True, if the volume was already formatted by a sakura-host. */
+    is_initialized: boolean;
+    created_at: string;
+    created_by: string;
+    updated_at: string;
+    updated_by: string;
+}
+
+/** Mirror of `volume_structs::VolumeCreateReq`. */
+export interface VolumeCreateReq {
+    name: string;
+    /** size in GiB */
+    size: number;
+}
+
+/** Mirror of `volume_structs::VolumeResizeReq`. */
+export interface VolumeResizeReq {
+    /** new size in GiB, which must be bigger than the current size */
+    size: number;
+}
+
 /** Mirror of `image_structs::ImageResp`. */
 export interface ImageResp {
     uuid: string;
@@ -560,11 +626,17 @@ export interface HostResp extends HostBasicResp {
 export interface OnsenHostBasicResp extends HostBasicResp {
     /** host only stores backups and never normal images or snapshots */
     is_backup_target: boolean;
+    /** type of the storage-backend of the host, like `LOCAL` */
+    backend_type: string;
+    /** storage-backend of the host provides volumes */
+    supports_volumes: boolean;
 }
 
 /** Mirror of `host_structs::HostResp` of an onsen-host of the ryokan. */
 export interface OnsenHostResp extends HostResp {
     is_backup_target: boolean;
+    backend_type: string;
+    supports_volumes: boolean;
 }
 
 /** Mirror of `host_structs::HostBackupTargetUpdateReq`. */
@@ -604,7 +676,11 @@ export type TaskType =
     | "MigrationRemove"
     | "MigrationCancel"
     | "BackupSave"
-    | "BackupRestore";
+    | "BackupRestore"
+    | "MigrationLivePrepare"
+    | "MigrationLiveReceive"
+    | "MigrationLiveSend"
+    | "MigrationLiveFinish";
 
 /** Mirror of `task_structs::TaskState`. */
 export type TaskState =
@@ -635,8 +711,11 @@ export interface TaskResp extends TaskBasicResp {
 /** Mirror of `task_structs::VirtualMachineCreateTaskReq`. */
 export interface VirtualMachineCreateTaskReq {
     vm_uuid: string;
-    image_uuid: string;
+    /** image, which is installed; empty for a volume, which was already used */
+    image_uuid?: string;
     public_key_uuid: string;
+    /** volume, which is the root-disk of a virtual-machine with the disk-type `VOLUME` */
+    volume_uuid?: string;
 }
 
 /** Mirror of `task_structs::TaskSnapshotSaveReq`. */
@@ -648,8 +727,10 @@ export interface TaskSnapshotSaveReq {
 
 /** Mirror of `task_structs::TaskSnapshotRestoreReq`. */
 export interface TaskSnapshotRestoreReq {
-    /** Image, which must be a snapshot. */
-    image_uuid: string;
+    /** Image, which must be a snapshot, for a local root-disk. */
+    image_uuid?: string;
+    /** Snapshot-volume for a root-disk, which is a volume. */
+    volume_uuid?: string;
 }
 
 //=============================================================================

@@ -360,6 +360,394 @@
           }
         ]
       }
+    },
+    "/v1alpha/volume/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Create volume (internal)",
+        "description": "Create an empty volume with the given size in bytes within the\\\nstorage-backend. The size must be a multiple of 512. The volume is addressed by its `backend_id`.\\\n\\\nCreating an already existing volume with the same size is no error, so a failed request can be\\\nrepeated. A volume with another size, or a volume, into which a copy runs, is a conflict. A\\\nbackend without support of volumes rejects the request with a conflict as well.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeCreateInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "VolumeInfoResp",
+                  "description": "Information about a volume within the storage-backend.",
+                  "type": "object",
+                  "required": [
+                    "backend_id",
+                    "size",
+                    "state",
+                    "used_size"
+                  ],
+                  "properties": {
+                    "backend_id": {
+                      "description": "name of the volume within the backend",
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "size": {
+                      "description": "size of the volume in bytes",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    },
+                    "state": {
+                      "description": "state of the volume",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/VolumeState"
+                        }
+                      ]
+                    },
+                    "used_size": {
+                      "description": "space in bytes, which the volume really uses in the storage",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{backend_id}/internal": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Get volume (internal)",
+        "description": "Get the state, the size and the used space of a volume within the\\\nstorage-backend.\\\n\\\nThe state reports a copy into the volume: `COPYING`, while the copy runs, and `READY`, when the\\\nvolume is complete. A copy, which failed or was interrupted by a restart of the onsen, is reported\\\nonce as `FAILED` and its incomplete volume is removed, so the volume is not found afterwards.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "parameters": [
+          {
+            "name": "backend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInfoResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Delete volume (internal)",
+        "description": "Delete a volume from the storage-backend. Deleting a not existing volume is\\\nno error. A copy, which runs into the volume, fails.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "parameters": [
+          {
+            "name": "backend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{backend_id}/size/internal": {
+      "put": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Resize volume (internal)",
+        "description": "Grow a volume within the storage-backend to the given size in bytes, which\\\nmust be a multiple of 512. A volume can only grow, a smaller size is rejected.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "parameters": [
+          {
+            "name": "backend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeResizeInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInfoResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{backend_id}/copy/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Copy volume (internal)",
+        "description": "Start the copy of a whole volume into the new volume `target_backend_id`\\\nwithin the same storage-backend. The copy runs in the background, so the request returns\\\n`202 Accepted` directly. The state of the copy is reported by the get-request of the target.\\\n\\\nThe content of a volume is encrypted, so the copy needs no key. An already existing target is a\\\nconflict.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "parameters": [
+          {
+            "name": "backend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeCopyInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{backend_id}/connection/internal": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Get volume-connection (internal)",
+        "description": "Get the information, how a sakura-host connects to a volume. Its `type`\\\ndepends on the storage-backend, like `nfs` for the local backend. A volume, into which a copy\\\nstill runs, is a conflict.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "parameters": [
+          {
+            "name": "backend_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/backend/internal": {
+      "get": {
+        "tags": [
+          "backend"
+        ],
+        "summary": "Get storage-backend (internal)",
+        "description": "Get the type of the storage-backend of this onsen, if it supports volumes,\\\nand its total and free capacity in bytes.\\\n\\\nThis is an internal call, which is protected by the internal api-key and the token of a user.",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageBackendResp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -381,6 +769,56 @@
             "type": "boolean"
           }
         }
+      },
+      "StorageBackendResp": {
+        "title": "StorageBackendResp",
+        "description": "Information about the storage-backend of an onsen-host.",
+        "type": "object",
+        "required": [
+          "backend_type",
+          "free_capacity",
+          "supports_volumes",
+          "total_capacity"
+        ],
+        "properties": {
+          "backend_type": {
+            "description": "type of the storage-backend",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StorageBackendType"
+              }
+            ]
+          },
+          "free_capacity": {
+            "description": "free capacity of the storage in bytes",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "supports_volumes": {
+            "description": "true, if the backend provides volumes, which the sakura-hosts can attach",
+            "type": "boolean"
+          },
+          "total_capacity": {
+            "description": "total capacity of the storage in bytes",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
+      "StorageBackendType": {
+        "description": "Type of the storage-backend of an onsen-host.",
+        "oneOf": [
+          {
+            "title": "LOCAL",
+            "description": "Files and volumes on the local disk of the onsen-host",
+            "type": "string",
+            "enum": [
+              "LOCAL"
+            ]
+          }
+        ]
       },
       "StorageDirectoryEntry": {
         "description": "Entry of a directory within the storage-location.",
@@ -464,6 +902,163 @@
             "type": "string"
           }
         }
+      },
+      "VolumeConnection": {
+        "title": "VolumeConnection",
+        "description": "Information, how a sakura-host connects to a volume. The variant depends on the storage-backend of the onsen-host, which stores the volume.",
+        "oneOf": [
+          {
+            "title": "nfs",
+            "description": "The volume is a file within an NFS-export",
+            "type": "object",
+            "required": [
+              "export",
+              "file_name",
+              "server",
+              "type"
+            ],
+            "properties": {
+              "export": {
+                "description": "path of the export on the NFS-server",
+                "type": "string"
+              },
+              "file_name": {
+                "description": "name of the file of the volume within the export",
+                "type": "string"
+              },
+              "server": {
+                "description": "address of the NFS-server",
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "nfs"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "VolumeCopyInternalReq": {
+        "title": "VolumeCopyInternalReq",
+        "description": "Request to copy a whole volume within the storage-backend.",
+        "type": "object",
+        "required": [
+          "target_backend_id"
+        ],
+        "properties": {
+          "target_backend_id": {
+            "description": "name of the new volume within the backend, which gets the copy",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeCreateInternalReq": {
+        "title": "VolumeCreateInternalReq",
+        "description": "Request to create an empty volume within the storage-backend.",
+        "type": "object",
+        "required": [
+          "backend_id",
+          "size"
+        ],
+        "properties": {
+          "backend_id": {
+            "description": "name of the volume within the backend",
+            "type": "string",
+            "format": "uuid"
+          },
+          "size": {
+            "description": "size of the volume in bytes, a multiple of 512",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 512.0
+          }
+        }
+      },
+      "VolumeInfoResp": {
+        "title": "VolumeInfoResp",
+        "description": "Information about a volume within the storage-backend.",
+        "type": "object",
+        "required": [
+          "backend_id",
+          "size",
+          "state",
+          "used_size"
+        ],
+        "properties": {
+          "backend_id": {
+            "description": "name of the volume within the backend",
+            "type": "string",
+            "format": "uuid"
+          },
+          "size": {
+            "description": "size of the volume in bytes",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "state": {
+            "description": "state of the volume",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeState"
+              }
+            ]
+          },
+          "used_size": {
+            "description": "space in bytes, which the volume really uses in the storage",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
+      "VolumeResizeInternalReq": {
+        "title": "VolumeResizeInternalReq",
+        "description": "Request to grow a volume within the storage-backend.",
+        "type": "object",
+        "required": [
+          "size"
+        ],
+        "properties": {
+          "size": {
+            "description": "new size of the volume in bytes, a multiple of 512, which is not smaller than the current size",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 512.0
+          }
+        }
+      },
+      "VolumeState": {
+        "description": "State of a volume within the storage-backend.",
+        "oneOf": [
+          {
+            "title": "READY",
+            "description": "The volume is complete and can be used",
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          {
+            "title": "COPYING",
+            "description": "The volume is the target of a copy, which is still running",
+            "type": "string",
+            "enum": [
+              "COPYING"
+            ]
+          },
+          {
+            "title": "FAILED",
+            "description": "The copy into the volume failed. The incomplete volume is removed with this response, so the volume doesn't exist anymore afterwards.",
+            "type": "string",
+            "enum": [
+              "FAILED"
+            ]
+          }
+        ]
       }
     },
     "securitySchemes": {

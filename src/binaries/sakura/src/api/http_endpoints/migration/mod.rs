@@ -12,18 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Internal endpoints for the cold migration of a virtual_machine to another sakura-host.
+//! Internal endpoints for the cold and the live migration of a virtual_machine to another
+//! sakura-host.
 //!
 //! They are only called by hanami, which orchestrates the migration, and by the target host,
 //! which pulls the description and the files of the virtual_machine from the source host. See
 //! `core::virtual_machine::cloud_hypervisor::migration` for the steps.
 
 pub mod cancel_migration_internal_v1_0;
+pub mod finish_live_migration_internal_v1_0;
 pub mod get_migration_file_internal_v1_0;
 pub mod get_migration_internal_v1_0;
+pub mod get_migration_stream_internal_v1_0;
 pub mod import_virtual_machine_internal_v1_0;
+pub mod prepare_live_migration_internal_v1_0;
 pub mod prepare_migration_internal_v1_0;
+pub mod receive_live_migration_internal_v1_0;
 pub mod remove_migrated_virtual_machine_internal_v1_0;
+pub mod send_live_migration_internal_v1_0;
 
 use uuid::Uuid;
 

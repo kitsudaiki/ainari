@@ -44,6 +44,10 @@
                             <td>{{ info.memory_size }} MiB</td>
                         </tr>
                         <tr>
+                            <td>Disk Type</td>
+                            <td>{{ info.disk_type }}</td>
+                        </tr>
+                        <tr>
                             <td>Disk Size</td>
                             <td>{{ info.disk_size }} GiB</td>
                         </tr>

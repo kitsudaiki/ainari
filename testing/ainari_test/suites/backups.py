@@ -38,6 +38,7 @@ from ainari_sdk import secret
 from ainari_sdk import task
 from ainari_sdk import user
 from ainari_sdk import virtual_machine
+from ainari_sdk import volume
 
 from ainari_test.checks import (CheckFailed, SkipTest, check, check_equal, check_in, check_not_in,
                                 exists, expect_error)
@@ -46,6 +47,7 @@ from ainari_test.ssh import SshError
 from ainari_test.waiting import wait_for_vm_state, wait_until
 
 from . import hosts
+from . import volumes
 
 suite = Suite("backups", "backup and restore of virtual machines and projects with isekai",
               depends=("ssh",))
@@ -472,6 +474,16 @@ def restore_into_other_project(ctx):
     check_equal(virtual_machine.get_virtual_machine(ctx.api, entry["uuid"])["vm_state"],
                 "RUNNING", "state of the original virtual machine")
 
+    # the copy is deleted again, because the two sakura-hosts of the vagrant-setup have no room
+    # for it beside the virtual machines of the following tests
+    usage_before_delete = hosts.usage_by_host(ctx)
+    virtual_machine.delete_virtual_machine(target_context, mapped[entry["uuid"]])
+    ctx.cleanup.discard(mapped[entry["uuid"]])
+    wait_until(lambda: list(hosts.usage_changes(usage_before_delete,
+                                                hosts.usage_by_host(ctx)).values())
+               == [hosts.vm_resources(ctx, -1)],
+               ctx.config.delete_timeout, "resources of the restored virtual machine are released")
+
 
 @suite.test("restore a deleted virtual machine", requires=("vm_backup", "floating_ips"))
 def restore_deleted_vm(ctx):
@@ -554,6 +566,76 @@ def restore_deleted_vm(ctx):
         except SshError:
             check(False, f"{other['name']} can not ping the restored {entry['name']} "
                          f"({entry['internal_ip']})")
+
+
+def delete_vm_and_volume(ctx, context, vm_uuid: str, volume_uuid: str):
+    """
+    Deletes a virtual machine with a volume and its volume, after it was detached.
+    """
+    virtual_machine.delete_virtual_machine(context, vm_uuid)
+    ctx.cleanup.discard(vm_uuid)
+    wait_until(lambda: volume.get_volume(context, volume_uuid)["volume_status"] == "AVAILABLE",
+               ctx.config.delete_timeout, f"volume {volume_uuid} detached")
+    volume.delete_volume(context, volume_uuid)
+    ctx.cleanup.discard(volume_uuid)
+
+
+@suite.test("backup and restore of a virtual machine with a volume",
+            requires=("backup_target", "image"))
+def backup_volume_vm(ctx):
+    if not any(entry["supports_volumes"] and not entry["is_backup_target"]
+               for entry in host.list_onsen_hosts(ctx.api)["hosts"]):
+        raise SkipTest("no onsen-host supports volumes")
+    vm_uuid = volumes.create_volume_vm(ctx, "backup-volume-vm", image_uuid=ctx.state["image"],
+                                       volume_size=ctx.config.disk_size)
+    wait_for_vm_state(ctx.api, vm_uuid, "RUNNING", ctx.config.vm_create_timeout)
+    root_name = f"{ctx.name('backup-volume-vm')}-root"
+    source = [entry for entry in volume.list_volumes(ctx.api)["volumes"]
+              if entry["name"] == root_name][0]
+
+    result = backup.create_virtual_machine_backup(ctx.api, vm_uuid, ctx.name("volume-backup"),
+                                                  ctx.config.backup_passphrase)
+    backup_uuid = register_backup(ctx, result)
+    wait_for_job(ctx, result["job"]["uuid"])
+
+    target_project = ctx.name("volume-restore")
+    project.create_project(ctx.api, target_project, f"restore of {ctx.test_id}")
+    ctx.cleanup.add("project", target_project, target_project,
+                    lambda: project.delete_project(ctx.api, target_project),
+                    lambda: exists(project.get_project, ctx.api, target_project))
+    target_context = project_context(ctx, target_project)
+    lock_key = register_unlock(ctx, target_project)
+    before = list_resources(target_context)
+    result = backup.restore_backup(ctx.api, backup_uuid, ctx.config.backup_passphrase,
+                                   target_project_id=target_project)
+    try:
+        job = wait_for_job(ctx, result["job"]["uuid"])
+    finally:
+        register_new_resources(ctx, target_context, before)
+    check_unlocked(ctx, target_project, "after the restore")
+    ctx.cleanup.discard(lock_key)
+
+    # the restored virtual machine got a new volume with the content and the size of the backup
+    mapped = {item["old_uuid"]: item["new_uuid"] for item in job["id_map"]
+              if item["resource_type"] == "virtual_machine"}
+    check_in(vm_uuid, mapped, "virtual machine in the id-map")
+    restored_uuid = mapped[vm_uuid]
+    restored = wait_for_vm_state(target_context, restored_uuid, "RUNNING",
+                                 ctx.config.vm_create_timeout)
+    check_equal(restored["disk_type"], "VOLUME", "disk-type of the restored virtual machine")
+    restored_volumes = [entry for entry in volume.list_volumes(target_context)["volumes"]
+                        if entry["attached_vm_uuid"] == restored_uuid]
+    check_equal(len(restored_volumes), 1, "volumes of the restored virtual machine")
+    restored_volume = restored_volumes[0]
+    check(restored_volume["uuid"] != source["uuid"],
+          "restored virtual machine uses the old volume")
+    check_equal(restored_volume["size"], source["size"], "size of the restored volume")
+    check_equal(restored_volume["name"], root_name, "name of the restored volume")
+    check_equal(volume.get_volume(ctx.api, source["uuid"])["attached_vm_uuid"], vm_uuid,
+                "virtual machine of the original volume")
+
+    delete_vm_and_volume(ctx, target_context, restored_uuid, restored_volume["uuid"])
+    delete_vm_and_volume(ctx, ctx.api, vm_uuid, source["uuid"])
 
 
 @suite.test("backup of the project locks it", requires=("vm_backup",),

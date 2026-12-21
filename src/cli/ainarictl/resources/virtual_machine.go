@@ -31,19 +31,28 @@ import (
 
 var (
 	virtual_machineVmTypeUuid    string
-	virtual_machineDiskSize      int64
 	virtual_machineNetworkUuid   string
 	virtual_machineImageUuid     string
 	virtual_machinePublicKeyUuid string
 	virtual_machineIsolatedHost  bool
 	virtual_machineHostUuid      string
 	virtual_machineTargetHost    string
+	virtual_machineLiveMigration bool
+	virtual_machineVolumeSize    int
+	virtual_machineVolumeUuid    string
 )
 
 var createVirtualMachineCmd = &cobra.Command{
-	Use:   "create -t VM_TYPE_UUID -d DISK_SIZE -u NETWORK_UUID -i IMAGE_UUID -k PUBLIC_KEY_UUID [--isolated_host] [--host HOST_UUID] NAME",
+	Use:   "create -t VM_TYPE_UUID -u NETWORK_UUID [-i IMAGE_UUID] -k PUBLIC_KEY_UUID [--volume_size GIB | --volume VOLUME_UUID] [--isolated_host] [--host HOST_UUID] NAME",
 	Short: "Create a new virtual machine.",
-	Args:  cobra.ExactArgs(1),
+	Long: `Create a new virtual machine.
+
+Without --volume_size and --volume, the root-disk is a local disk of the sakura-host with the
+disk-size of the vm-type. With --volume_size, a new volume with this size in GiB is created as
+root-disk, into which the image is installed. It is deleted again, if the virtual machine can't be
+created. With --volume, an existing volume is the root-disk: a new volume needs an image, a volume,
+which was already used, needs none, because the virtual machine boots from its content.`,
+	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		context, err := Login()
 		if err != nil {
@@ -52,32 +61,24 @@ var createVirtualMachineCmd = &cobra.Command{
 		}
 		virtual_machineName := args[0]
 
-		// reserve the virtual machine on one of the sakura-hosts
-		content, err := ainari_sdk.ReserveVirtualMachine(context,
-			virtual_machineName,
-			virtual_machineVmTypeUuid,
-			virtual_machineDiskSize,
-			virtual_machineNetworkUuid,
-			virtual_machineIsolatedHost,
-			virtual_machineHostUuid)
+		// reserve the virtual machine on one of the sakura-hosts, create it there and remove an own
+		// volume again, if this fails
+		content, err := ainari_sdk.CreateFullVirtualMachine(context, ainari_sdk.VirtualMachineRequest{
+			Name:          virtual_machineName,
+			VmTypeUuid:    virtual_machineVmTypeUuid,
+			NetworkUuid:   virtual_machineNetworkUuid,
+			ImageUuid:     virtual_machineImageUuid,
+			PublicKeyUuid: virtual_machinePublicKeyUuid,
+			IsolatedHost:  virtual_machineIsolatedHost,
+			HostUuid:      virtual_machineHostUuid,
+			VolumeSize:    virtual_machineVolumeSize,
+			VolumeUuid:    virtual_machineVolumeUuid,
+		})
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
 		}
-
-		virtual_machineUuid, toriiAddress := getVirtualMachineAccess(content)
-
-		// install image and public-key in the reserved virtual machine and boot it
-		_, err = ainari_sdk.CreateVirtualMachine(context,
-			toriiAddress,
-			virtual_machineUuid,
-			virtual_machineImageUuid,
-			virtual_machinePublicKeyUuid)
-		if err != nil {
-			fmt.Println(err)
-			fmt.Printf("virtual machine '%v' is still reserved and has to be deleted manually\n", virtual_machineUuid)
-			os.Exit(1)
-		}
+		virtual_machineUuid, _ := getVirtualMachineAccess(content)
 
 		// the output of the reservation doesn't contain the image yet, so the virtual machine is
 		// requested again after the creation was started
@@ -222,12 +223,14 @@ var rebootVirtualMachineCmd = newVirtualMachinePowerCmd(
 	ainari_sdk.RebootVirtualMachine)
 
 var migrateVirtualMachineCmd = &cobra.Command{
-	Use:   "migrate -t TARGET_HOST_UUID VIRTUAL_MACHINE_UUID",
+	Use:   "migrate -t TARGET_HOST_UUID [--live[=false]] VIRTUAL_MACHINE_UUID",
 	Short: "Move a virtual machine to another sakura-host (admin only).",
 	Long: `Move a virtual machine to another sakura-host. This can only be done by an admin.
 
-The virtual machine is shut down, its disk is transferred to the target host and it is booted
-there again, if it was running before. It keeps its address, its proxy-address and its
+A cold migration shuts the virtual machine down, transfers its local disk to the target host and
+boots it there again, if it was running before. A running virtual machine with a volume is
+migrated live without stopping it, which --live=false turns into a cold migration. --live is
+rejected for a virtual machine with a local disk. It keeps its address, its proxy-address and its
 packet-filters. The migration runs in the background: the virtual machine is in the state
 MIGRATING, until it is running or stopped on the target host again. If the migration fails, the
 virtual machine is started on its current host again.`,
@@ -239,7 +242,11 @@ virtual machine is started on its current host again.`,
 			os.Exit(1)
 		}
 		virtual_machineUuid := args[0]
-		content, err := ainari_sdk.MigrateVirtualMachine(context, virtual_machineUuid, virtual_machineTargetHost)
+		var live *bool
+		if cmd.Flags().Changed("live") {
+			live = &virtual_machineLiveMigration
+		}
+		content, err := ainari_sdk.MigrateVirtualMachine(context, virtual_machineUuid, virtual_machineTargetHost, live)
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -276,17 +283,17 @@ func Init_VirtualMachine_Commands(rootCmd *cobra.Command) {
 	rootCmd.AddCommand(virtual_machineCmd)
 
 	virtual_machineCmd.AddCommand(createVirtualMachineCmd)
-	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineVmTypeUuid, "vm_type", "t", "", "UUID of the vm-type, which defines the cores and memory of the virtual machine (mandatory)")
-	createVirtualMachineCmd.Flags().Int64VarP(&virtual_machineDiskSize, "disk", "d", 0, "Size of the disk in GiB of the virtual machine (mandatory)")
+	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineVmTypeUuid, "vm_type", "t", "", "UUID of the vm-type, which defines the cores, memory and disk-size of the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineNetworkUuid, "network", "u", "", "UUID of the network of the virtual machine (mandatory)")
-	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineImageUuid, "image", "i", "", "UUID of the image of the virtual machine (mandatory)")
+	createVirtualMachineCmd.Flags().StringVarP(&virtual_machineImageUuid, "image", "i", "", "UUID of the image of the virtual machine (mandatory, except for a volume, which was already used)")
 	createVirtualMachineCmd.Flags().StringVarP(&virtual_machinePublicKeyUuid, "public_key", "k", "", "UUID of the public-key, which is deployed in the virtual machine (mandatory)")
 	createVirtualMachineCmd.Flags().BoolVar(&virtual_machineIsolatedHost, "isolated_host", false, "Place the virtual machine only on a host, which is isolated for the project")
 	createVirtualMachineCmd.Flags().StringVar(&virtual_machineHostUuid, "host", "", "UUID of the sakura-host, which runs the virtual machine (admin only, fails without enough free resources on it)")
+	createVirtualMachineCmd.Flags().IntVar(&virtual_machineVolumeSize, "volume_size", 0, "Size in GiB of a new volume, which is the root-disk of the virtual machine")
+	createVirtualMachineCmd.Flags().StringVar(&virtual_machineVolumeUuid, "volume", "", "UUID of an existing volume, which is the root-disk of the virtual machine")
+	createVirtualMachineCmd.MarkFlagsMutuallyExclusive("volume_size", "volume")
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("vm_type"))
-	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("disk"))
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("network"))
-	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("image"))
 	cobra.CheckErr(createVirtualMachineCmd.MarkFlagRequired("public_key"))
 
 	virtual_machineCmd.AddCommand(getVirtualMachineCmd)
@@ -306,4 +313,5 @@ func Init_VirtualMachine_Commands(rootCmd *cobra.Command) {
 	virtual_machineCmd.AddCommand(migrateVirtualMachineCmd)
 	migrateVirtualMachineCmd.Flags().StringVarP(&virtual_machineTargetHost, "target", "t", "", "UUID of the sakura-host, which runs the virtual machine afterwards (mandatory)")
 	cobra.CheckErr(migrateVirtualMachineCmd.MarkFlagRequired("target"))
+	migrateVirtualMachineCmd.Flags().BoolVar(&virtual_machineLiveMigration, "live", false, "Migrate a running virtual machine with a volume live (default), false forces a cold migration")
 }

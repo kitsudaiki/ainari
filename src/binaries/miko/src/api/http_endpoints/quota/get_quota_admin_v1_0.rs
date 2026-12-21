@@ -51,6 +51,8 @@ pub async fn get_quota_admin(
         max_secret: quota.max_secret,
         max_network: quota.max_network,
         max_floating_ip: quota.max_floating_ip,
+        max_volume: quota.max_volume,
+        max_volume_size: quota.max_volume_size,
         created_by: quota.created_by,
         created_at: quota.created_at,
         updated_by: quota.updated_by,

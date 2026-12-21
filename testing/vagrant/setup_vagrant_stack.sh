@@ -59,7 +59,7 @@ PROXY_DOMAIN="192-168-56-11.sslip.io"
 CA_CERT="$WORK_DIR/ainari-vagrant-ca.crt"
 CA_KEY="$WORK_DIR/ainari-vagrant-ca.key"
 
-IMAGES=(miko omamori izakaya omikuji isekai ryokan onsen hanami sakura torii dashboard operator)
+IMAGES=(miko omamori izakaya omikuji isekai ryokan onsen hanami sakura neko torii dashboard operator)
 
 SUDO=""
 if [ "$EUID" -ne 0 ]; then

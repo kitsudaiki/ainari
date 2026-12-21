@@ -101,6 +101,8 @@ const DEFAULT_QUOTA: QuotaExport = QuotaExport {
     max_secret: 10,
     max_network: 10,
     max_floating_ip: 10,
+    max_volume: 10,
+    max_volume_size: 100,
 };
 
 /// Adds a new project together with the given quota to the database.
@@ -145,15 +147,7 @@ pub fn add_new_project_with_quota(
     };
 
     // the quota limits the resources of the project, so each project gets its own one
-    quota_table::add_new_quota(
-        project_id,
-        quota.max_virtual_machine,
-        quota.max_image,
-        quota.max_secret,
-        quota.max_network,
-        quota.max_floating_ip,
-        context,
-    )?;
+    quota_table::add_new_quota(project_id, quota, context)?;
 
     let project = ProjectEntry {
         id: project_id.clone(),

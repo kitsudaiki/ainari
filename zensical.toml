@@ -51,6 +51,7 @@ nav = [
     ] },
     { "Configuration" = [
       "deployer/config/sakura_config.md",
+      "deployer/config/neko_config.md",
       "deployer/config/hanami_config.md",
       "deployer/config/miko_config.md",
       "deployer/config/ryokan_config.md",
@@ -90,6 +91,8 @@ nav = [
       { "Sequence diagrams" = [
         "developer/sequence_diagrams/network_crypto_key_exchange.md",
         "developer/sequence_diagrams/vm_migration.md",
+        "developer/sequence_diagrams/vm_live_migration.md",
+        "developer/sequence_diagrams/volume_attach.md",
         "developer/sequence_diagrams/backup_create.md",
         "developer/sequence_diagrams/backup_restore.md",
       ] },

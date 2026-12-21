@@ -24,21 +24,23 @@ import (
 	"fmt"
 )
 
-// CreateVmType creates a new vm-type, which defines the number of cores and the amount of memory
-// in MiB of a virtual machine. Only admins are allowed to do this.
-func CreateVmType(context AccessContext, name string, numberOfCores int32, amountOfMemory int64) (map[string]interface{}, error) {
+// CreateVmType creates a new vm-type, which defines the number of cores, the amount of memory in
+// MiB and the size of the local root-disk in GiB of a virtual machine. Only admins are allowed to
+// do this.
+func CreateVmType(context AccessContext, name string, numberOfCores int32, amountOfMemory int64, diskSize int64) (map[string]interface{}, error) {
 	path := "v1alpha/vm_type/admin"
 	jsonBody := map[string]interface{}{
 		"name":             name,
 		"number_of_cores":  numberOfCores,
 		"amount_of_memory": amountOfMemory,
+		"disk_size":        diskSize,
 	}
 	return SendPost(context, context.HanamiAddress, path, jsonBody)
 }
 
 // UpdateVmType updates the values of a vm-type. Only the values, which are not nil, are changed.
 // Only admins are allowed to do this.
-func UpdateVmType(context AccessContext, vmTypeUuid string, name *string, numberOfCores *int32, amountOfMemory *int64) (map[string]interface{}, error) {
+func UpdateVmType(context AccessContext, vmTypeUuid string, name *string, numberOfCores *int32, amountOfMemory *int64, diskSize *int64) (map[string]interface{}, error) {
 	path := fmt.Sprintf("v1alpha/vm_type/%s/admin", vmTypeUuid)
 	jsonBody := map[string]interface{}{}
 	if name != nil {
@@ -49,6 +51,9 @@ func UpdateVmType(context AccessContext, vmTypeUuid string, name *string, number
 	}
 	if amountOfMemory != nil {
 		jsonBody["amount_of_memory"] = *amountOfMemory
+	}
+	if diskSize != nil {
+		jsonBody["disk_size"] = *diskSize
 	}
 	return SendPut(context, context.HanamiAddress, path, jsonBody)
 }

@@ -576,6 +576,8 @@ jobs:
           - { component: "omikuji",     file: "Dockerfile_services", target: "omikuji", platform: "linux/arm64", runner: "ubuntu-24.04-arm", regitry: "kitsudaiki/omikuji"            }
           - { component: "onsen",       file: "Dockerfile_services", target: "onsen", platform: "linux/amd64", runner: "ubuntu-24.04",     regitry: "kitsudaiki/onsen"              }
           - { component: "onsen",       file: "Dockerfile_services", target: "onsen", platform: "linux/arm64", runner: "ubuntu-24.04-arm", regitry: "kitsudaiki/onsen"              }
+          - { component: "neko",        file: "Dockerfile_services", target: "neko", platform: "linux/amd64", runner: "ubuntu-24.04",     regitry: "kitsudaiki/neko"               }
+          - { component: "neko",        file: "Dockerfile_services", target: "neko", platform: "linux/arm64", runner: "ubuntu-24.04-arm", regitry: "kitsudaiki/neko"               }
           - { component: "dashboard",   file: "Dockerfile_dashboard", target: "", platform: "linux/amd64", runner: "ubuntu-24.04",     regitry: "kitsudaiki/ainari_dashboard"   }
           - { component: "dashboard",   file: "Dockerfile_dashboard", target: "", platform: "linux/arm64", runner: "ubuntu-24.04-arm", regitry: "kitsudaiki/ainari_dashboard"   }
           - { component: "operator",    file: "Dockerfile_operator", target: "", platform: "linux/amd64", runner: "ubuntu-24.04",     regitry: "kitsudaiki/ainari_operator"    }
@@ -672,6 +674,7 @@ jobs:
           - { component: "isekai",    regitry: "kitsudaiki/isekai"           }
           - { component: "omikuji",   regitry: "kitsudaiki/omikuji"          }
           - { component: "onsen",     regitry: "kitsudaiki/onsen"            }
+          - { component: "neko",      regitry: "kitsudaiki/neko"             }
           - { component: "dashboard", regitry: "kitsudaiki/ainari_dashboard" }
           - { component: "operator",  regitry: "kitsudaiki/ainari_operator"  }
     steps:
@@ -772,6 +775,7 @@ jobs:
           - { component: "isekai",    regitry: "kitsudaiki/isekai"           }
           - { component: "omikuji",   regitry: "kitsudaiki/omikuji"          }
           - { component: "onsen",     regitry: "kitsudaiki/onsen"            }
+          - { component: "neko",      regitry: "kitsudaiki/neko"             }
           - { component: "dashboard", regitry: "kitsudaiki/ainari_dashboard" }
           - { component: "operator",  regitry: "kitsudaiki/ainari_operator"  }
     steps:

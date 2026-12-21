@@ -277,6 +277,15 @@ in
         '')
       ]
     );
+    # Neko executes the privileged steps of the volumes for sakura: cryptsetup for LUKS and
+    # nfs-utils for the NFS-mounts. losetup and mount are part of util-linux of the base.
+    runtime-neko = mkRuntime "neko" (
+      serviceLibraries
+      ++ [
+        pkgs.cryptsetup
+        pkgs.nfs-utils
+      ]
+    );
     runtime-torii = mkRuntime "torii" (
       serviceLibraries
       ++ (with pkgs; [

@@ -80,7 +80,6 @@ def reserve(ctx):
         result = virtual_machine.reserve_virtual_machine(ctx.api,
                                                          name,
                                                          ctx.state["vm_type"],
-                                                         config.disk_size,
                                                          ctx.state["network"],
                                                          host_uuid=host_uuid)
         register_virtual_machine(ctx, name, result["uuid"])
@@ -129,11 +128,12 @@ def reservation_allocates_resources(ctx):
 def too_large(ctx):
     # no host has that many cores, so hanami can not find a host for it
     name = ctx.name("too-large")
-    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 100000, ctx.config.memory_size)["uuid"]
+    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 100000, ctx.config.memory_size,
+                                          ctx.config.disk_size)["uuid"]
     register_vm_type(ctx, name, vm_type_uuid)
     error = expect_error(ainari_exceptions.ConflictException,
                          virtual_machine.reserve_virtual_machine, ctx.api,
-                         name, vm_type_uuid, ctx.config.disk_size, ctx.state["network"])
+                         name, vm_type_uuid, ctx.state["network"])
     ctx.log(f"rejected: {error}")
 
 
@@ -143,13 +143,14 @@ def too_large_on_host(ctx):
     # the host exists, but has not enough cores, so nothing is allocated on it
     host_uuid = ctx.state["hosts"][0]["uuid"]
     name = ctx.name("too-large-on-host")
-    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 100000, ctx.config.memory_size)["uuid"]
+    vm_type_uuid = vm_type.create_vm_type(ctx.api, name, 100000, ctx.config.memory_size,
+                                          ctx.config.disk_size)["uuid"]
     register_vm_type(ctx, name, vm_type_uuid)
 
     before = hosts.usage_by_host(ctx)
     error = expect_error(ainari_exceptions.ConflictException,
                          virtual_machine.reserve_virtual_machine, ctx.api,
-                         name, vm_type_uuid, ctx.config.disk_size, ctx.state["network"],
+                         name, vm_type_uuid, ctx.state["network"],
                          host_uuid=host_uuid)
     ctx.log(f"rejected: {error}")
     check_equal(hosts.usage_changes(before, hosts.usage_by_host(ctx)), {},
@@ -161,7 +162,7 @@ def unknown_host(ctx):
     before = hosts.usage_by_host(ctx)
     expect_error(ainari_exceptions.NotFoundException,
                  virtual_machine.reserve_virtual_machine, ctx.api,
-                 ctx.name("unknown-host"), ctx.state["vm_type"], ctx.config.disk_size,
+                 ctx.name("unknown-host"), ctx.state["vm_type"],
                  ctx.state["network"], host_uuid=str(uuid.uuid4()))
     check_equal(hosts.usage_changes(before, hosts.usage_by_host(ctx)), {},
                 "allocated resources after the rejection")
@@ -171,7 +172,7 @@ def unknown_host(ctx):
 def unknown_vm_type(ctx):
     expect_error(ainari_exceptions.NotFoundException,
                  virtual_machine.reserve_virtual_machine, ctx.api,
-                 ctx.name("unknown-type"), str(uuid.uuid4()), ctx.config.disk_size,
+                 ctx.name("unknown-type"), str(uuid.uuid4()),
                  ctx.state["network"])
 
 

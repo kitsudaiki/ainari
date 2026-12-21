@@ -22,6 +22,10 @@ import type {
     ImageBasicResp,
     ImageResp,
     ImageType,
+    VolumeBasicResp,
+    VolumeCreateReq,
+    VolumeResizeReq,
+    VolumeResp,
 } from "./types";
 
 //=============================================================================
@@ -99,6 +103,53 @@ export async function deleteImage(uuid: string): Promise<void> {
 /** `GET /v1alpha/image/count` */
 export async function getImageCount(): Promise<number> {
     const resp = await ryokanClient().get("/v1alpha/image/count");
+    return resp.data.number_of_items;
+}
+
+//=============================================================================
+// volume
+//=============================================================================
+
+/**
+ * `POST /v1alpha/volume`
+ *
+ * Creates a new, empty volume, which is `AVAILABLE`, when it is returned.
+ */
+export async function createVolume(body: VolumeCreateReq): Promise<VolumeResp> {
+    const resp = await ryokanClient().post("/v1alpha/volume", body);
+    return resp.data;
+}
+
+/** `GET /v1alpha/volume` */
+export async function listVolumes(): Promise<VolumeBasicResp[]> {
+    const resp = await ryokanClient().get("/v1alpha/volume");
+    return resp.data.volumes;
+}
+
+/** `GET /v1alpha/volume/{volume_uuid}` */
+export async function getVolume(uuid: string): Promise<VolumeResp> {
+    const resp = await ryokanClient().get(`/v1alpha/volume/${uuid}`);
+    return resp.data;
+}
+
+/**
+ * `PUT /v1alpha/volume/{volume_uuid}/size`
+ *
+ * Grows a volume, which is `AVAILABLE`. A volume never shrinks.
+ */
+export async function resizeVolume(uuid: string, body: VolumeResizeReq): Promise<VolumeResp> {
+    const resp = await ryokanClient().put(`/v1alpha/volume/${uuid}/size`, body);
+    return resp.data;
+}
+
+/** `DELETE /v1alpha/volume/{volume_uuid}` */
+export async function deleteVolume(uuid: string): Promise<void> {
+    await ryokanClient().delete(`/v1alpha/volume/${uuid}`);
+}
+
+/** `GET /v1alpha/volume/count` */
+export async function getVolumeCount(): Promise<number> {
+    const resp = await ryokanClient().get("/v1alpha/volume/count");
     return resp.data.number_of_items;
 }
 

@@ -24,6 +24,7 @@ use ainari_common::functions::create_directory;
 use super::super::create_ch_virtual_machine::spawn_vmm_with_vm;
 use super::super::{mark_error_on_failure, set_vm_state, vm_directory};
 use super::transfer::receive_file;
+use super::volume::{confirm_volume_migration, open_migrated_volume};
 use crate::core::processing::task_session::TaskSession;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::VirtualMachineState;
@@ -32,7 +33,8 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 ///
 /// The database-entry of the virtual_machine was already created with the same identity as on
 /// the source by the import-endpoint. Its seed-image and its root-disk are pulled from the source
-/// and it is booted afterwards, if it was running before the migration. The seed-image is copied
+/// and it is booted afterwards, if it was running before the migration. A volume, which is the
+/// root-disk, is not transferred, but opened on this host and confirmed in ryokan at the end. The seed-image is copied
 /// instead of being built again, so the public-key of the virtual_machine is not required here.
 ///
 /// The virtual_machine is marked as error, if the import failed, so hanami removes it again.
@@ -69,9 +71,11 @@ async fn import(
     let vm_dir = vm_directory(uuid);
     create_directory(&vm_dir).await?;
 
+    let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
+        .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
+
     // the same paths, which a newly created virtual_machine gets
     let seed_path = format!("{vm_dir}/seed.iso");
-    let root_disk_path = format!("{vm_dir}/boot_disk");
 
     log::info!("Import VM {uuid} from {source_address}");
     receive_file(
@@ -82,18 +86,25 @@ async fn import(
         &seed_path,
     )
     .await?;
-    receive_file(
-        source_address,
-        &session.token(context).await?,
-        uuid,
-        MigrationFile::RootDisk,
-        &root_disk_path,
-    )
-    .await?;
+    let root_disk_path = match virtual_machine_data.volume_uuid {
+        Some(volume_uuid) => {
+            open_migrated_volume(uuid, &volume_uuid, &session.token(context).await?).await?
+        }
+        None => {
+            let root_disk_path = format!("{vm_dir}/boot_disk");
+            receive_file(
+                source_address,
+                &session.token(context).await?,
+                uuid,
+                MigrationFile::RootDisk,
+                &root_disk_path,
+            )
+            .await?;
+            root_disk_path
+        }
+    };
     log::info!("Received the files of VM {uuid}");
 
-    let virtual_machine_data = virtual_machine_table::get_virtual_machine(uuid, context)
-        .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
     virtual_machine_table::update_virtual_machine(
         uuid,
         &virtual_machine_data.image_uuid,
@@ -104,20 +115,26 @@ async fn import(
     )
     .map_err(|e| map_db_uuid_get_delete_ainari_error("virtual_machine", uuid, e))?;
 
-    if !boot {
-        set_vm_state(uuid, VirtualMachineState::Stopped, context)?;
-        log::info!("VM {uuid} imported, it stays stopped like on the source");
-        return Ok(());
+    if boot {
+        let (client, _) =
+            spawn_vmm_with_vm(uuid, &virtual_machine_data, &root_disk_path, &seed_path).await?;
+        client
+            .boot_vm()
+            .await
+            .map_err(|e| AinariError::internal(format!("Boot VM {uuid} failed: {e:?}")))?;
     }
 
-    let (client, _) =
-        spawn_vmm_with_vm(uuid, &virtual_machine_data, &root_disk_path, &seed_path).await?;
-    client
-        .boot_vm()
-        .await
-        .map_err(|e| AinariError::internal(format!("Boot VM {uuid} failed: {e:?}")))?;
-    set_vm_state(uuid, VirtualMachineState::Running, context)?;
+    // only now the volume belongs to this host, a failure before keeps it on the source
+    if let Some(volume_uuid) = &virtual_machine_data.volume_uuid {
+        confirm_volume_migration(uuid, volume_uuid, &session.token(context).await?).await?;
+    }
 
-    log::info!("VM {uuid} imported and started");
+    if boot {
+        set_vm_state(uuid, VirtualMachineState::Running, context)?;
+        log::info!("VM {uuid} imported and started");
+    } else {
+        set_vm_state(uuid, VirtualMachineState::Stopped, context)?;
+        log::info!("VM {uuid} imported, it stays stopped like on the source");
+    }
     Ok(())
 }

@@ -679,6 +679,43 @@ spec:
                 description: OnsenSpec configures onsen, which stores the images of
                   ryokan.
                 properties:
+                  backend:
+                    default: {}
+                    description: |-
+                      storage-backend of the onsen of the images, which also stores the volumes of the virtual
+                      machines, if it supports them. The onsen of the backups never stores volumes.
+                    properties:
+                      local:
+                        default: {}
+                        description: |-
+                          OnsenLocalBackendSpec configures the local storage-backend. The files are stored on the volume
+                          of the pod. The volumes of the virtual machines are files in a directory of the node, which the
+                          deployer exports over NFS to the sakura-hosts. Without nfsExport, the onsen supports no volumes.
+                        properties:
+                          nfsExport:
+                            description: path of the NFS-export, which the sakura-hosts
+                              mount
+                            type: string
+                          nfsServer:
+                            description: |-
+                              address of the NFS-server, which exports volumesHostPath of the node of the onsen. Without
+                              it, every pod reports the address of its own node, so multiple replicas on different nodes,
+                              which all export the directory, are possible.
+                            type: string
+                          volumesHostPath:
+                            default: /var/lib/ainari/onsen-volumes
+                            description: directory on the node of the onsen, which
+                              holds the volumes and is exported over NFS
+                            type: string
+                        type: object
+                      type:
+                        default: local
+                        description: type of the storage-backend, only "local" at
+                          the moment
+                        enum:
+                        - local
+                        type: string
+                    type: object
                   image:
                     default: kitsudaiki/onsen:develop
                     type: string
@@ -772,11 +809,23 @@ spec:
                     format: int32
                     minimum: 0
                     type: integer
+                  nekoImage:
+                    default: kitsudaiki/neko:develop
+                    description: |-
+                      image of neko, the root-wrapper, which runs as privileged sidecar of sakura and mounts and
+                      opens the volumes of the virtual machines
+                    type: string
                   replicas:
                     default: 1
                     format: int32
                     minimum: 0
                     type: integer
+                  volumesHostPath:
+                    default: /var/lib/ainari/sakura-volumes
+                    description: |-
+                      directory on the node, below which neko mounts the NFS-exports of the onsen-hosts. The
+                      mounts are propagated from neko to sakura.
+                    type: string
                 type: object
               torii:
                 default: {}

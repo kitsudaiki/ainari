@@ -17,8 +17,10 @@ use uuid::Uuid;
 use ainari_api::omikuji_logging::report_internal_error;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_api_structs::volume_structs::VolumeStatus;
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::delete_image;
+use ainari_clients::volume_attachment::{delete_volume_in_ryokan, set_snapshot_volume_status};
 use ainari_common::error::AinariError;
 
 use crate::config;
@@ -27,6 +29,10 @@ use crate::core::virtual_machine::cloud_hypervisor::create_ch_virtual_machine::c
 use crate::core::virtual_machine::cloud_hypervisor::delete_ch_virtual_machine::delete_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::migration::ensure_not_migrating;
 use crate::core::virtual_machine::cloud_hypervisor::migration::import::import_ch_virtual_machine;
+use crate::core::virtual_machine::cloud_hypervisor::migration::live::{
+    finish_live_ch_virtual_machine, prepare_live_ch_migration, receive_live_ch_virtual_machine,
+    send_live_ch_virtual_machine,
+};
 use crate::core::virtual_machine::cloud_hypervisor::migration::prepare::{
     cancel_ch_migration, prepare_ch_migration,
 };
@@ -34,9 +40,11 @@ use crate::core::virtual_machine::cloud_hypervisor::migration::remove::remove_mi
 use crate::core::virtual_machine::cloud_hypervisor::reboot_ch_virtual_machine::reboot_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::restore_ch_virtual_machine::restore_ch_virtual_machine;
 use crate::core::virtual_machine::cloud_hypervisor::save_ch_virtual_machine::{
-    save_backup_disk, save_snapshot_image,
+    save_backup_disk, save_snapshot_image, save_snapshot_volume,
 };
-use crate::core::virtual_machine::cloud_hypervisor::start_ch_virtual_machine::start_ch_virtual_machine;
+use crate::core::virtual_machine::cloud_hypervisor::start_ch_virtual_machine::{
+    start_ch_virtual_machine, start_ch_virtual_machine_in_session,
+};
 use crate::core::virtual_machine::cloud_hypervisor::stop_ch_virtual_machine::stop_ch_virtual_machine;
 use crate::database::task_table;
 use crate::database::virtual_machine_table::{self, VirtualMachineState};
@@ -75,6 +83,9 @@ pub struct CloudHypervisorVirtualMachinePowerInfo {
 pub enum SnapshotKind {
     /// Image, which was already registered in ryokan as snapshot and gets the root-disk as content
     Image { image_uuid: Uuid },
+    /// Snapshot-volume, which was already registered in ryokan and gets the content of the volume,
+    /// which is the root-disk
+    Volume { volume_uuid: Uuid },
     /// Backup, which gets the root-disk as one of its disks
     BackupDisk { backup_uuid: Uuid },
 }
@@ -96,12 +107,21 @@ pub struct CloudHypervisorVirtualMachineSnapshotInfo {
     pub context: UserContext,
 }
 
+/// Snapshot, which replaces the content of the root-disk of a virtual_machine.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RestoreSource {
+    /// Image, which is a snapshot and replaces the local root-disk
+    Image { image_uuid: Uuid },
+    /// Snapshot-volume, whose copy replaces the content of the volume, which is the root-disk
+    Volume { volume_uuid: Uuid },
+}
+
 #[derive(Debug)]
 pub struct CloudHypervisorVirtualMachineRestoreInfo {
     #[allow(dead_code)]
     pub vm_uuid: Uuid,
-    /// Image, which is a snapshot and replaces the root-disk of the virtual_machine
-    pub image_uuid: Uuid,
+    /// Snapshot, which replaces the root-disk of the virtual_machine
+    pub source: RestoreSource,
     #[allow(dead_code)]
     pub description: String,
     pub context: UserContext,
@@ -143,6 +163,35 @@ pub struct CloudHypervisorVirtualMachineMigrationImportInfo {
     pub context: UserContext,
 }
 
+/// Information of the task, which prepares the target of a live migration
+#[derive(Debug)]
+pub struct CloudHypervisorVirtualMachineLiveReceiveInfo {
+    #[allow(dead_code)]
+    pub vm_uuid: Uuid,
+    /// Internal address of the source host, where the seed-image is pulled from
+    pub source_address: String,
+    /// One-time token, which the source presents for the channel of the migration
+    pub migration_token: String,
+    #[allow(dead_code)]
+    pub description: String,
+    pub context: UserContext,
+}
+
+/// Information of the task, which sends a running virtual_machine to the target of its live
+/// migration
+#[derive(Debug)]
+pub struct CloudHypervisorVirtualMachineLiveSendInfo {
+    #[allow(dead_code)]
+    pub vm_uuid: Uuid,
+    /// Internal address of the target host
+    pub target_address: String,
+    /// One-time token, which the target expects for the channel of the migration
+    pub migration_token: String,
+    #[allow(dead_code)]
+    pub description: String,
+    pub context: UserContext,
+}
+
 #[derive(Debug)]
 #[allow(clippy::enum_variant_names)]
 pub enum TaskVariant {
@@ -157,6 +206,10 @@ pub enum TaskVariant {
     CloudHypervisorVirtualMachineMigrationCancel(CloudHypervisorVirtualMachineMigrationCancelInfo),
     CloudHypervisorVirtualMachineMigrationImport(CloudHypervisorVirtualMachineMigrationImportInfo),
     CloudHypervisorVirtualMachineMigrationRemove(CloudHypervisorVirtualMachineMigrationInfo),
+    CloudHypervisorVirtualMachineLivePrepare(CloudHypervisorVirtualMachineMigrationInfo),
+    CloudHypervisorVirtualMachineLiveReceive(CloudHypervisorVirtualMachineLiveReceiveInfo),
+    CloudHypervisorVirtualMachineLiveSend(CloudHypervisorVirtualMachineLiveSendInfo),
+    CloudHypervisorVirtualMachineLiveFinish(CloudHypervisorVirtualMachineMigrationInfo),
 }
 
 impl TaskVariant {
@@ -175,7 +228,11 @@ impl TaskVariant {
             | TaskVariant::CloudHypervisorVirtualMachineStop(info)
             | TaskVariant::CloudHypervisorVirtualMachineReboot(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationPrepare(info)
-            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(info) => &info.context,
+            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(info)
+            | TaskVariant::CloudHypervisorVirtualMachineLivePrepare(info)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(info) => &info.context,
+            TaskVariant::CloudHypervisorVirtualMachineLiveReceive(info) => &info.context,
+            TaskVariant::CloudHypervisorVirtualMachineLiveSend(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationCancel(info) => &info.context,
             TaskVariant::CloudHypervisorVirtualMachineMigrationImport(info) => &info.context,
         }
@@ -191,9 +248,14 @@ impl TaskVariant {
         matches!(
             self,
             TaskVariant::CloudHypervisorVirtualMachineCreate(_)
+                | TaskVariant::CloudHypervisorVirtualMachineDelete(_)
+                | TaskVariant::CloudHypervisorVirtualMachineStart(_)
                 | TaskVariant::CloudHypervisorVirtualMachineSnapshot(_)
                 | TaskVariant::CloudHypervisorVirtualMachineRestore(_)
                 | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveReceive(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveSend(_)
+                | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(_)
         )
     }
 
@@ -219,7 +281,11 @@ impl TaskVariant {
             | TaskVariant::CloudHypervisorVirtualMachineMigrationPrepare(_)
             | TaskVariant::CloudHypervisorVirtualMachineMigrationCancel(_)
             | TaskVariant::CloudHypervisorVirtualMachineMigrationImport(_)
-            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(_) => None,
+            | TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLivePrepare(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveReceive(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveSend(_)
+            | TaskVariant::CloudHypervisorVirtualMachineLiveFinish(_) => None,
         }
     }
 }
@@ -343,7 +409,7 @@ impl Task {
                 handle_vm_creation(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineDelete(task_info) => {
-                handle_vm_deletion(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_deletion(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineSnapshot(task_info) => {
                 handle_vm_snapshot(&self.resouce_uuid, task_info, session).await
@@ -352,7 +418,7 @@ impl Task {
                 handle_vm_restore(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineStart(task_info) => {
-                handle_vm_start(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
+                handle_vm_start(&self.resouce_uuid, task_info, session).await
             }
             TaskVariant::CloudHypervisorVirtualMachineStop(task_info) => {
                 handle_vm_stop(&self.uuid, &self.resouce_uuid, &mut self.meta, task_info).await
@@ -378,6 +444,33 @@ impl Task {
             }
             TaskVariant::CloudHypervisorVirtualMachineMigrationRemove(task_info) => {
                 remove_migrated_ch_virtual_machine(&self.resouce_uuid, &task_info.context).await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLivePrepare(task_info) => {
+                prepare_live_ch_migration(&self.resouce_uuid, &task_info.context).await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveReceive(task_info) => {
+                receive_live_ch_virtual_machine(
+                    &self.resouce_uuid,
+                    &task_info.source_address,
+                    &task_info.migration_token,
+                    &task_info.context,
+                    session,
+                )
+                .await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveSend(task_info) => {
+                send_live_ch_virtual_machine(
+                    &self.resouce_uuid,
+                    &task_info.target_address,
+                    &task_info.migration_token,
+                    &task_info.context,
+                    session,
+                )
+                .await
+            }
+            TaskVariant::CloudHypervisorVirtualMachineLiveFinish(task_info) => {
+                finish_live_ch_virtual_machine(&self.resouce_uuid, &task_info.context, session)
+                    .await
             }
         }
     }
@@ -418,17 +511,15 @@ async fn handle_vm_creation(
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to delete
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to delete the virtual machine
+/// * `session` - Job-session of the task, which provides a valid token to detach the volume
 async fn handle_vm_deletion(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
     task_info: &mut CloudHypervisorVirtualMachineDeleteInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    delete_ch_virtual_machine(virtual_machine_uuid, &task_info.context).await
+    delete_ch_virtual_machine(virtual_machine_uuid, &task_info.context, session).await
 }
 
 /// Handles the task, which saves the root-disk of the virtual_machine as snapshot or as disk of a
@@ -451,13 +542,19 @@ async fn handle_vm_snapshot(
         Err(e) => Err(e),
     };
 
-    // the image was registered in ryokan before the task was queued, so a failed snapshot would
-    // leave an image behind, which has no file. A failed disk of a backup is removed together
-    // with the whole backup by its creator.
-    if result.is_err()
-        && let SnapshotKind::Image { image_uuid } = task_info.kind
-    {
-        remove_failed_snapshot_image(&image_uuid, &task_info.context, session).await;
+    // the image or the volume was registered in ryokan before the task was queued, so a failed
+    // snapshot would leave an incomplete snapshot behind. A failed disk of a backup is removed
+    // together with the whole backup by its creator.
+    if result.is_err() {
+        match task_info.kind {
+            SnapshotKind::Image { image_uuid } => {
+                remove_failed_snapshot_image(&image_uuid, &task_info.context, session).await;
+            }
+            SnapshotKind::Volume { volume_uuid } => {
+                remove_failed_snapshot_volume(&volume_uuid, &task_info.context, session).await;
+            }
+            SnapshotKind::BackupDisk { .. } => {}
+        }
     }
 
     result
@@ -499,6 +596,9 @@ async fn save_root_disk(
                 session,
             )
             .await
+        }
+        SnapshotKind::Volume { volume_uuid } => {
+            save_snapshot_volume(virtual_machine_uuid, &volume_uuid, context, session).await
         }
         SnapshotKind::BackupDisk { backup_uuid } => {
             save_backup_disk(
@@ -565,6 +665,50 @@ async fn remove_failed_snapshot_image(
     }
 }
 
+/// Marks the snapshot-volume of a failed snapshot as failed and deletes it. A failure is only
+/// logged, because the error of the snapshot itself is more important for the task. A
+/// snapshot-volume, which can't be deleted, stays `ERROR` and can be deleted by the user.
+///
+/// # Arguments
+///
+/// * `volume_uuid` - Unique identifier of the snapshot-volume, which was registered for the
+///   snapshot
+/// * `context` - User context containing authentication information
+/// * `session` - Job-session of the task, which provides a valid token
+async fn remove_failed_snapshot_volume(
+    volume_uuid: &Uuid,
+    context: &UserContext,
+    session: &TaskSession,
+) {
+    let result = async {
+        let endpoints =
+            get_endpoints(&config::CONFIG.miko, config::CONFIG.skip_tls_verification).await?;
+        let token = session.token(context).await?;
+        set_snapshot_volume_status(
+            &endpoints.ryokan,
+            &token,
+            &config::INTERNAL_API_KEY,
+            volume_uuid,
+            VolumeStatus::Error,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await?;
+        delete_volume_in_ryokan(
+            &endpoints.ryokan,
+            &token,
+            &config::INTERNAL_API_KEY,
+            volume_uuid,
+            config::CONFIG.skip_tls_verification,
+        )
+        .await
+    }
+    .await;
+
+    if let Err(e) = result {
+        log::error!("Failed to delete snapshot-volume {volume_uuid} of failed snapshot: {e}");
+    }
+}
+
 /// Handles the task, which resets the root-disk of the virtual_machine to a snapshot.
 ///
 /// A failure is returned, so the task is marked as failed.
@@ -581,7 +725,7 @@ async fn handle_vm_restore(
 ) -> Result<(), AinariError> {
     restore_ch_virtual_machine(
         virtual_machine_uuid,
-        &task_info.image_uuid,
+        &task_info.source,
         &task_info.context,
         session,
     )
@@ -594,17 +738,15 @@ async fn handle_vm_restore(
 ///
 /// # Arguments
 ///
-/// * `_task_uuid` - Unique identifier for the task
 /// * `virtual_machine_uuid` - Unique identifier for the virtual machine to start
-/// * `_` - Unused TaskMeta parameter (kept for interface consistency)
 /// * `task_info` - Information, which is needed to start the virtual machine
+/// * `session` - Job-session of the task, which provides a valid token to open the volume again
 async fn handle_vm_start(
-    _task_uuid: &Uuid,
     virtual_machine_uuid: &Uuid,
-    _: &mut TaskMeta,
     task_info: &mut CloudHypervisorVirtualMachinePowerInfo,
+    session: &TaskSession,
 ) -> Result<(), AinariError> {
-    start_ch_virtual_machine(virtual_machine_uuid, &task_info.context).await
+    start_ch_virtual_machine_in_session(virtual_machine_uuid, &task_info.context, session).await
 }
 
 /// Handles the task, which shuts down the virtual_machine.
@@ -709,11 +851,7 @@ mod tests {
                 context: context(),
             },
         );
-        assert!(create.needs_session());
-        assert!(snapshot.needs_session());
-        assert!(import.needs_session());
-
-        // tasks, which only act locally, don't
+        // start and delete open and detach the volume of a virtual_machine over ryokan
         let start = TaskVariant::CloudHypervisorVirtualMachineStart(
             CloudHypervisorVirtualMachinePowerInfo {
                 vm_uuid,
@@ -724,11 +862,24 @@ mod tests {
         let delete = TaskVariant::CloudHypervisorVirtualMachineDelete(
             CloudHypervisorVirtualMachineDeleteInfo {
                 vm_uuid,
+                description: description.clone(),
+                context: context(),
+            },
+        );
+        assert!(create.needs_session());
+        assert!(snapshot.needs_session());
+        assert!(import.needs_session());
+        assert!(start.needs_session());
+        assert!(delete.needs_session());
+
+        // tasks, which only act locally, don't
+        let stop = TaskVariant::CloudHypervisorVirtualMachineStop(
+            CloudHypervisorVirtualMachinePowerInfo {
+                vm_uuid,
                 description,
                 context: context(),
             },
         );
-        assert!(!start.needs_session());
-        assert!(!delete.needs_session());
+        assert!(!stop.needs_session());
     }
 }

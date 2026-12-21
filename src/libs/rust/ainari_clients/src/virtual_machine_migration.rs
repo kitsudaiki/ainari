@@ -12,16 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Clients of the sakura-endpoints for the cold migration of a virtual_machine.
+//! Clients of the sakura-endpoints for the migration of a virtual_machine.
 //!
 //! The steps, which change something, are processed as tasks on the sakura-host, so they answer
 //! with the task, which can be followed with `task::get_task`.
 
 use std::io::Write;
 
+use actix_web::web::Bytes;
 use awc::http::StatusCode;
-use futures_util::StreamExt;
+use awc::ws;
+use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use uuid::Uuid;
 
 use ainari_api_structs::migration_structs::*;
@@ -112,6 +115,111 @@ pub async fn import_virtual_machine(
 ) -> Result<TaskResp, AinariError> {
     let url = format!("{sakura_address}/v1alpha/virtual_machine/migration/internal");
     post_task(url, token, internal_api_key, Some(req), insecure_client).await
+}
+
+/// Asks the source sakura-host to freeze a running virtual_machine for its live migration, which
+/// keeps running.
+///
+/// # Arguments
+///
+/// * `sakura_address` - The base URL of the source sakura-host.
+/// * `token` - Authentication token for the API.
+/// * `internal_api_key` - Internal API key for authorization.
+/// * `virtual_machine_uuid` - UUID of the virtual_machine to prepare.
+/// * `insecure_client` - Whether to use an insecure client (no TLS verification).
+///
+/// # Returns
+///
+/// A `Result` containing the task of the preparation, or an `AinariError` on failure.
+pub async fn prepare_live_migration(
+    sakura_address: &str,
+    token: &str,
+    internal_api_key: &Secret,
+    virtual_machine_uuid: &Uuid,
+    insecure_client: bool,
+) -> Result<TaskResp, AinariError> {
+    let url = format!(
+        "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/prepare/internal"
+    );
+    post_task(url, token, internal_api_key, None::<&()>, insecure_client).await
+}
+
+/// Asks the target sakura-host to prepare the receipt of a running virtual_machine.
+///
+/// # Arguments
+///
+/// * `sakura_address` - The base URL of the target sakura-host.
+/// * `token` - Authentication token for the API.
+/// * `internal_api_key` - Internal API key for authorization.
+/// * `req` - The virtual_machine, its source and the one-time token of the migration.
+/// * `insecure_client` - Whether to use an insecure client (no TLS verification).
+///
+/// # Returns
+///
+/// A `Result` containing the task of the preparation, or an `AinariError` on failure.
+pub async fn receive_live_migration(
+    sakura_address: &str,
+    token: &str,
+    internal_api_key: &Secret,
+    req: &MigrationLiveReceiveReq,
+    insecure_client: bool,
+) -> Result<TaskResp, AinariError> {
+    let url = format!("{sakura_address}/v1alpha/virtual_machine/migration/live/receive/internal");
+    post_task(url, token, internal_api_key, Some(req), insecure_client).await
+}
+
+/// Asks the source sakura-host to send a running virtual_machine to the target.
+///
+/// # Arguments
+///
+/// * `sakura_address` - The base URL of the source sakura-host.
+/// * `token` - Authentication token for the API.
+/// * `internal_api_key` - Internal API key for authorization.
+/// * `virtual_machine_uuid` - UUID of the virtual_machine to send.
+/// * `req` - The target and the one-time token of the migration.
+/// * `insecure_client` - Whether to use an insecure client (no TLS verification).
+///
+/// # Returns
+///
+/// A `Result` containing the task of the send, or an `AinariError` on failure.
+pub async fn send_live_migration(
+    sakura_address: &str,
+    token: &str,
+    internal_api_key: &Secret,
+    virtual_machine_uuid: &Uuid,
+    req: &MigrationLiveSendReq,
+    insecure_client: bool,
+) -> Result<TaskResp, AinariError> {
+    let url = format!(
+        "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/send/internal"
+    );
+    post_task(url, token, internal_api_key, Some(req), insecure_client).await
+}
+
+/// Asks the target sakura-host to take over a virtual_machine, which it received.
+///
+/// # Arguments
+///
+/// * `sakura_address` - The base URL of the target sakura-host.
+/// * `token` - Authentication token for the API.
+/// * `internal_api_key` - Internal API key for authorization.
+/// * `virtual_machine_uuid` - UUID of the received virtual_machine.
+/// * `insecure_client` - Whether to use an insecure client (no TLS verification).
+///
+/// # Returns
+///
+/// A `Result` containing the task of the takeover, or an `AinariError` on failure.
+pub async fn finish_live_migration(
+    sakura_address: &str,
+    token: &str,
+    internal_api_key: &Secret,
+    virtual_machine_uuid: &Uuid,
+    insecure_client: bool,
+) -> Result<TaskResp, AinariError> {
+    let url = format!(
+        "{sakura_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/live/finish/internal"
+    );
+    post_task(url, token, internal_api_key, None::<&()>, insecure_client).await
 }
 
 /// Removes the copy of a migrated virtual_machine from a sakura-host.
@@ -305,4 +413,104 @@ async fn post_task<T: Serialize>(
     };
 
     handle_response(response, "migration-task", "").await
+}
+
+/// Forwards a local stream, like the connection of the cloud-hypervisor process, which sends the
+/// memory of a virtual_machine, over the channel of a live migration to the target sakura-host.
+///
+/// The channel is a websocket over the internal api of the target, so it is protected by the same
+/// TLS like all internal requests. Both directions are forwarded, until both ends are closed.
+///
+/// # Arguments
+///
+/// * `local` - The local stream
+/// * `target_address` - Internal address of the target sakura-host
+/// * `token` - Authentication token for the API
+/// * `internal_api_key` - Internal API key for authorization
+/// * `virtual_machine_uuid` - UUID of the migrated virtual_machine
+/// * `migration_token` - One-time token of the migration, which the target expects
+/// * `insecure_client` - Whether to use an insecure client (no TLS verification)
+///
+/// # Returns
+///
+/// `Ok(())`, if both directions were forwarded completely, or an `AinariError`, if the target
+/// rejected the channel or a direction broke off.
+#[allow(clippy::too_many_arguments)]
+pub async fn forward_migration_stream<S>(
+    local: S,
+    target_address: &str,
+    token: &str,
+    internal_api_key: &Secret,
+    virtual_machine_uuid: &Uuid,
+    migration_token: &str,
+    insecure_client: bool,
+) -> Result<(), AinariError>
+where
+    S: AsyncRead + AsyncWrite,
+{
+    let client = prepare_client(target_address, insecure_client)?;
+    let url = format!(
+        "{target_address}/v1alpha/virtual_machine/{virtual_machine_uuid}/migration/stream/internal"
+    );
+    let (_, channel) = client
+        .ws(url)
+        .max_frame_size(2 * MIGRATION_STREAM_FRAME_SIZE)
+        .bearer_auth(token)
+        .header("X-Internal-API-Key", internal_api_key.reveal())
+        .header(MIGRATION_TOKEN_HEADER, migration_token)
+        .connect()
+        .await
+        .map_err(|e| {
+            AinariError::internal(format!(
+                "Failed to open the channel of the migration of '{virtual_machine_uuid}': {e}"
+            ))
+        })?;
+
+    let (mut sender, mut receiver) = channel.split();
+    let (mut reader, mut writer) = tokio::io::split(local);
+    let broken = |direction: &str, e: &dyn std::fmt::Display| {
+        AinariError::internal(format!(
+            "Channel of the migration of '{virtual_machine_uuid}' broke off {direction}: {e}"
+        ))
+    };
+
+    let upstream = async {
+        let mut buffer = vec![0u8; MIGRATION_STREAM_FRAME_SIZE];
+        loop {
+            let read = reader
+                .read(&mut buffer)
+                .await
+                .map_err(|e| broken("while reading locally", &e))?;
+            if read == 0 {
+                break;
+            }
+            sender
+                .send(ws::Message::Binary(Bytes::copy_from_slice(&buffer[..read])))
+                .await
+                .map_err(|e| broken("towards the target", &e))?;
+        }
+        sender
+            .send(ws::Message::Close(None))
+            .await
+            .map_err(|e| broken("while closing", &e))
+    };
+    let downstream = async {
+        while let Some(frame) = receiver.next().await {
+            match frame.map_err(|e| broken("from the target", &e))? {
+                ws::Frame::Binary(data) => writer
+                    .write_all(&data)
+                    .await
+                    .map_err(|e| broken("while writing locally", &e))?,
+                ws::Frame::Close(_) => break,
+                // the target only sends whole binary-messages
+                _ => {}
+            }
+        }
+        writer
+            .shutdown()
+            .await
+            .map_err(|e| broken("while closing locally", &e))
+    };
+
+    futures::try_join!(upstream, downstream).map(|_| ())
 }

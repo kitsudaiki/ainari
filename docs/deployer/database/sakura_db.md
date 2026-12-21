@@ -8,6 +8,16 @@ migrations in `src/binaries/sakura/migrations`, which are applied automatically 
 
 Virtual machines running on this host, with their resources, their files and their network-port.
 
+- `disk_type` is the kind of the root-disk, which hanami sets at the reservation: `LOCAL` for a
+  file in `local_vm_storage_path`, `VOLUME` for a volume of an onsen-host. Existing virtual
+  machines got `LOCAL` by the migration.
+- `disk_size` is the size of the local root-disk in GiB, which is the disk-size of the vm-type,
+  and `0` for `VOLUME`, so it always matches the disk-space, which hanami allocated on the host.
+- `volume_uuid` is the volume of a virtual machine with `VOLUME`, which is set by the create-call.
+  Its `root_disk_path` is the LUKS-mapping `/dev/mapper/ainari-vol-<backend_id>`. A virtual
+  machine, which boots from a volume, which was already used before, has the nil-UUID as
+  `image_uuid`.
+
 | field           | type          | is primary | constraints                   |
 | --------------- | ------------- | ---------- | ----------------------------- |
 | uuid            | VARCHAR(40)   | x          |                               |
@@ -30,6 +40,8 @@ Virtual machines running on this host, with their resources, their files and the
 | updated_at      | VARCHAR(64)   |            |                               |
 | updated_by      | VARCHAR(256)  |            |                               |
 | disk_size       | BIGINT        |            | `NOT NULL DEFAULT 5`          |
+| disk_type       | VARCHAR(16)   |            | `NOT NULL DEFAULT 'LOCAL'`    |
+| volume_uuid     | VARCHAR(40)   |            |                               |
 
 ## tasks
 

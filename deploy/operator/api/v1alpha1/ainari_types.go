@@ -450,6 +450,18 @@ type SakuraSpec struct {
 	// +kubebuilder:default="/etc/ainari"
 	// +optional
 	HostDataPath string `json:"hostDataPath"`
+
+	// image of neko, the root-wrapper, which runs as privileged sidecar of sakura and mounts and
+	// opens the volumes of the virtual machines
+	// +kubebuilder:default="kitsudaiki/neko:develop"
+	// +optional
+	NekoImage string `json:"nekoImage"`
+
+	// directory on the node, below which neko mounts the NFS-exports of the onsen-hosts. The
+	// mounts are propagated from neko to sakura.
+	// +kubebuilder:default="/var/lib/ainari/sakura-volumes"
+	// +optional
+	VolumesHostPath string `json:"volumesHostPath"`
 }
 
 // RyokanSpec configures ryokan, which handles the images of the virtual machines.
@@ -689,6 +701,50 @@ type OnsenSpec struct {
 	// +kubebuilder:default="1Gi"
 	// +optional
 	StorageSize resource.Quantity `json:"storageSize"`
+
+	// storage-backend of the onsen of the images, which also stores the volumes of the virtual
+	// machines, if it supports them. The onsen of the backups never stores volumes.
+	// +kubebuilder:default={}
+	// +optional
+	Backend OnsenBackendSpec `json:"backend"`
+}
+
+// OnsenBackendSpec selects the storage-backend of onsen.
+type OnsenBackendSpec struct {
+	// type of the storage-backend, only "local" at the moment
+	// +kubebuilder:default=local
+	// +kubebuilder:validation:Enum=local
+	// +optional
+	Type string `json:"type"`
+
+	// +kubebuilder:default={}
+	// +optional
+	Local OnsenLocalBackendSpec `json:"local"`
+}
+
+// OnsenLocalBackendSpec configures the local storage-backend. The files are stored on the volume
+// of the pod. The volumes of the virtual machines are files in a directory of the node, which the
+// deployer exports over NFS to the sakura-hosts. Without nfsExport, the onsen supports no volumes.
+type OnsenLocalBackendSpec struct {
+	// address of the NFS-server, which exports volumesHostPath of the node of the onsen. Without
+	// it, every pod reports the address of its own node, so multiple replicas on different nodes,
+	// which all export the directory, are possible.
+	// +optional
+	NFSServer string `json:"nfsServer,omitempty"`
+
+	// path of the NFS-export, which the sakura-hosts mount
+	// +optional
+	NFSExport string `json:"nfsExport,omitempty"`
+
+	// directory on the node of the onsen, which holds the volumes and is exported over NFS
+	// +kubebuilder:default="/var/lib/ainari/onsen-volumes"
+	// +optional
+	VolumesHostPath string `json:"volumesHostPath"`
+}
+
+// SupportsVolumes reports, if the onsen of the images stores volumes.
+func (b *OnsenBackendSpec) SupportsVolumes() bool {
+	return b.Local.NFSExport != ""
 }
 
 // ToriiSpec configures the gateway at the edge of the network and the gateways in front of the

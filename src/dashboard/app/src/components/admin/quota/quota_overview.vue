@@ -27,6 +27,8 @@
                         <th>Max Secrets</th>
                         <th>Max Networks</th>
                         <th>Max Floating IPs</th>
+                        <th>Max Volumes</th>
+                        <th>Max Volume Size (GiB)</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -38,6 +40,8 @@
                         <td>{{ quota.max_secret }}</td>
                         <td>{{ quota.max_network }}</td>
                         <td>{{ quota.max_floating_ip }}</td>
+                        <td>{{ quota.max_volume }}</td>
+                        <td>{{ quota.max_volume_size }}</td>
                         <td>
                             <!-- Dropdown menu -->
                             <div

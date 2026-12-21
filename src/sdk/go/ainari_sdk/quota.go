@@ -45,7 +45,7 @@ func ListQuota(context AccessContext) (map[string]interface{}, error) {
 }
 
 // SetQuota sets new limits for the given project. Only admins are allowed to do this.
-func SetQuota(context AccessContext, projectId string, maxVirtualMachine, maxImage, maxSecret, maxNetwork, maxFloatingIp int) (map[string]interface{}, error) {
+func SetQuota(context AccessContext, projectId string, maxVirtualMachine, maxImage, maxSecret, maxNetwork, maxFloatingIp, maxVolume, maxVolumeSize int) (map[string]interface{}, error) {
 	path := fmt.Sprintf("v1alpha/quota/%s/admin", projectId)
 	jsonBody := map[string]interface{}{
 		"max_virtual_machine": maxVirtualMachine,
@@ -53,6 +53,8 @@ func SetQuota(context AccessContext, projectId string, maxVirtualMachine, maxIma
 		"max_secret":          maxSecret,
 		"max_network":         maxNetwork,
 		"max_floating_ip":     maxFloatingIp,
+		"max_volume":          maxVolume,
+		"max_volume_size":     maxVolumeSize,
 	}
 	return SendPut(context, context.MikoAddress, path, jsonBody)
 }

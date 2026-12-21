@@ -5,6 +5,114 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### BREAKING-CHANGES
+
+- shared volumes in onsen (#1194):
+    - the quota of a project has the new limits `max_volume` and `max_volume_size`, which are
+      required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
+      backup, so backups of older versions can't be restored anymore. `SetQuota` of the Go-SDK
+      has two new parameters.
+    - the size of the local root-disk is part of the vm-type now (`disk_size`, required at its
+      creation) and was removed from `POST /v1alpha/virtual_machine` of hanami, which rejects it
+      with `400`. Existing vm-types got 5 GiB. `ainarictl vm create` has no `-d` anymore,
+      `ReserveVirtualMachine` (Go) and `reserve_virtual_machine` (Python) have no disk-size, and
+      `CreateVmType` / `create_vm_type` need it.
+    - neko listens on the unix-socket `NEKO_SOCKET_PATH` instead of `127.0.0.1:54515`, and
+      `ReserveVirtualMachine` / `CreateVirtualMachine` of the Go-SDK have a new parameter for the
+      disk-type and the volume
+    - `MigrateVirtualMachine` of the Go-SDK has the new parameter `live`
+
+### Added
+
+- shared volumes in onsen (#1194):
+    - volumes of the local storage-backend of onsen: sparse files in `<location>/volumes`, which
+      the deployer exports over NFS to the sakura-hosts (`nfs_server` and `nfs_export` in
+      `[storage.local]`), with internal endpoints to create, resize, delete, copy and get the
+      connection of a volume
+    - internal endpoint `GET /v1alpha/backend/internal` of onsen with the backend-type, the
+      volume-support and the capacity of the storage
+    - onsen registers its `backend_type` and `supports_volumes` at ryokan, which stores them in the
+      new columns of the table `hosts` and shows them in the host-admin-API, `ainarictl onsen_host`
+      and the host-overview of the dashboard
+    - volumes as new resource of ryokan with the table `volumes` and the endpoints to create,
+      list, get, count, resize (only grow) and delete volumes under `/v1alpha/volume`. Every
+      volume gets its own secret in omamori and is stored on a random onsen-host, which supports
+      volumes and is no backup-target.
+    - quota of the volumes of a project in miko: `max_volume` (default `10`) and
+      `max_volume_size` (size of all volumes in GiB, default `100`), also in the CLI, the SDKs and
+      the quota-dialog of the dashboard
+    - `ainarictl volume create|list|get|resize|delete` and the matching functions of the Go- and
+      Python-SDK
+    - `disk_size` of the vm-types (`ainarictl vm_type create|update -d`) and `disk_type` (`LOCAL`
+      or `VOLUME`) of the virtual machines in hanami and sakura. A virtual machine with
+      `disk_type` `VOLUME` only allocates cores and memory on its host, so it is also placed on a
+      host with a full disk.
+    - virtual machines with a volume as root-disk: sakura attaches the volume in ryokan, mounts the
+      NFS-export of its onsen-host, maps its file to a loop-device and opens it with LUKS. A new
+      volume is formatted and gets the image, a used volume boots the virtual machine with its
+      content. Deleting the virtual machine detaches its volume, which stays.
+    - internal endpoints of ryokan to get, attach, confirm and detach a volume
+    - neko executes the privileged steps of the volumes for sakura with the new rules for mount,
+      losetup, cryptsetup and chown of its allow-list. The key of LUKS is only given over stdin.
+    - `ainarictl vm create --volume_size <GiB>` / `--volume <uuid>`, `CreateFullVirtualMachine`
+      (Go) and `create_full_virtual_machine` (Python), which remove an own volume again, if the
+      virtual machine can't be created
+    - section `[volumes]` in the config of sakura, the containers `neko`, `neko-2` and `nfs` in the
+      docker-compose setup and the e2e-tests of the virtual machines with a volume
+    - snapshots of virtual machines with a volume as root-disk: the snapshot is a new volume with
+      `is_snapshot`, into which sakura copies the content of the volume. It counts to the
+      volume-quota and can't be the root-disk of a virtual machine.
+    - restore of a snapshot-volume with `volume_uuid` in `snapshot_restore` of sakura,
+      `ainarictl task create snapshot_restore -v`, `CreateSnapshotVolumeRestoreTask` (Go) and
+      `create_snapshot_volume_restore_task` (Python). Ryokan copies the snapshot within the onsen
+      and switches the volume to the copy, after the virtual machine was booted with it.
+    - internal endpoints of ryokan to register a snapshot-volume, to set its status and to start
+      and finish a restore
+    - cold migration of virtual machines with a volume: the volume is not transferred, but opened
+      by the target host, it stays attached to the virtual machine during the migration
+    - live migration of running virtual machines with a volume with cloud-hypervisor: its memory
+      is sent over a websocket of the internal api between the sakura-hosts, which is only
+      accepted with a one-time token of the migration. `live` of
+      `POST /v1alpha/virtual_machine/{uuid}/migrate/admin` (default for a running virtual machine
+      with a volume), `ainarictl vm migrate --live` and `live` of the Go- and Python-SDK.
+    - internal endpoints of ryokan to start and finish the migration of a volume and
+      `POST /v1alpha/volume/{uuid}/force_detach/admin` to release a volume of a dead sakura-host
+    - dashboard: tab of the volumes (create, resize, info, delete), selection of the root-disk in
+      the dialog of a new virtual machine (local disk, new or existing volume), snapshot-volumes
+      in the dialogs of the snapshots, option of the live migration and the usage of the
+      volume-quota in the overview
+    - backups of isekai contain virtual machines with a volume, which are restored with a new
+      volume of the same size
+    - operator: `onsen.backend` (`type` `local` with `nfsServer`, `nfsExport` and
+      `volumesHostPath`), `sakura.nekoImage` and `sakura.volumesHostPath` in the `Ainari`-CRD.
+      Every sakura-pod gets the privileged sidecar `neko`.
+    - nix-based image `kitsudaiki/neko` in the CI, in the zarf-package (with the variables
+      `ONSEN_NFS_SERVER` and `ONSEN_NFS_EXPORT`) and in the vagrant-setup, whose onsen-machines
+      export the volumes over NFS
+    - sequence-diagrams of the attachment of a volume and of the live migration
+    - http-tests of the volume-endpoints of ryokan with fakes of miko, omamori and onsen
+
+### Changed
+
+- shared volumes in onsen (#1194):
+    - the storage of onsen is selected by `[storage] backend` (only `local` at the moment) and
+      configured in `[storage.local]`. The old `storage.location` is deprecated, but still read.
+    - the directory `volumes` within the storage-location of onsen is reserved for the volumes and
+      can't be accessed over the file-API anymore
+    - a project with volumes can't be deleted, an onsen-host with volumes can neither be deleted
+      nor be marked as backup-target
+    - `image_uuid` of `snapshot_restore` of sakura is optional, a snapshot-image can only be
+      restored into a virtual machine with a local disk
+    - omamori clones the secret of a resource for a resource of the same kind, like the secret of
+      a snapshot-volume for its copy during a restore
+    - the internal reservation of hanami accepts the `disk_size` 0 for a virtual machine with a
+      volume
+- the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
+  react on its api anymore, can be killed
+- new architecture overview in the docs (SVG), which groups the components by hosts
+
 ## v0.24.0
 
 ### BREAKING-CHANGES

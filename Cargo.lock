@@ -61,6 +61,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "actix-http-test"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bea547a6a76edb1a5f0d09df3c911469de417c2c8f1b6573733ca55690f4c30"
+dependencies = [
+ "actix-codec",
+ "actix-rt",
+ "actix-server",
+ "actix-service",
+ "actix-utils",
+ "awc",
+ "bytes",
+ "futures-core",
+ "http 0.2.12",
+ "log",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "slab",
+ "socket2",
+ "tokio",
+]
+
+[[package]]
 name = "actix-macros"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -163,6 +187,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "actix-test"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "bbef9145442592875315cf6bdf5bfe018abfd8419d31d767c40fd3f8cae4086e"
+dependencies = [
+ "actix-codec",
+ "actix-http",
+ "actix-http-test",
+ "actix-rt",
+ "actix-service",
+ "actix-utils",
+ "actix-web",
+ "awc",
+ "futures-core",
+ "futures-util",
+ "log",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "tokio",
+]
+
+[[package]]
 name = "actix-tls"
 version = "3.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -248,6 +295,22 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
+]
+
+[[package]]
+name = "actix-ws"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a3f616b2d7a52399b2156ab97024d5543e80ac70621f010e256c0de5277a600"
+dependencies = [
+ "actix-codec",
+ "actix-http",
+ "actix-web",
+ "bytestring",
+ "futures-core",
+ "futures-sink",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -405,6 +468,7 @@ dependencies = [
  "base64 0.23.1",
  "futures",
  "futures-util",
+ "hyper-util",
  "log",
  "once_cell",
  "openssl",
@@ -415,6 +479,7 @@ dependencies = [
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
+ "tower",
  "uuid",
  "validator",
 ]
@@ -3499,6 +3564,7 @@ dependencies = [
  "prost",
  "regex",
  "tokio",
+ "tokio-stream",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
@@ -3754,6 +3820,7 @@ dependencies = [
  "ainari_api_structs",
  "ainari_clients",
  "ainari_common",
+ "ainari_hardware",
  "apistos",
  "apistos-schemars",
  "byteorder",
@@ -4562,6 +4629,7 @@ dependencies = [
  "ainari_files",
  "apistos",
  "apistos-schemars",
+ "awc",
  "base64 0.23.1",
  "bytes",
  "chrono",
@@ -4595,7 +4663,9 @@ version = "0.24.0"
 dependencies = [
  "actix-multipart",
  "actix-rt",
+ "actix-test",
  "actix-web",
+ "actix-ws",
  "ainari_api",
  "ainari_api_structs",
  "ainari_clients",
@@ -4615,6 +4685,7 @@ dependencies = [
  "log",
  "once_cell",
  "rand 0.10.5",
+ "rustix",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -4622,6 +4693,7 @@ dependencies = [
  "sysinfo",
  "tokio",
  "toml",
+ "tonic",
  "uuid",
  "validator",
  "zstd",
@@ -5221,6 +5293,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "slab",

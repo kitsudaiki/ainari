@@ -16,7 +16,10 @@ ainari_clients = { path = "../../libs/rust/ainari_clients" }
 actix-web = "4"
 actix-multipart = "0.8"
 futures-util = "0.3"
-tokio = { version = "1", features = ["fs"] }
+tokio = { version = "1", features = ["fs", "net", "io-util", "time", "macros"] }
+# websocket of the channel, over which the memory of a virtual_machine is sent during its live
+# migration
+actix-ws = "0.4"
 actix-rt = "2.10"
 # openapi-generator
 schemars = { package = "apistos-schemars", version = "0.8", features = ["chrono", "uuid1", "url", "rust_decimal"] }
@@ -46,8 +49,13 @@ bytes = "1"
 uuid = { version = "1.23.1", features = ["serde", "fast-rng", "v4"] }
 # hypervisor
 cloud-hypervisor-client = "0.6.0"
+# uid and gid of the process, which get the devices of the volumes
+rustix = { version = "1", features = ["process"] }
+# connection to the neko, which executes the privileged steps of the volumes
+tonic = "0.14"
 # compression of the files of a virtual_machine during its migration
 zstd = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 serial_test = "4"
+actix-test = "0.1"

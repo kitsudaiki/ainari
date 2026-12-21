@@ -59,7 +59,7 @@ pub async fn delete_image(
     .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
 
     // delete secret from omamori
-    let miko_endpoint = &config::CONFIG.miko;
+    let miko_endpoint = &config::miko_endpoint();
     let endpoints = get_endpoints(miko_endpoint, config::CONFIG.skip_tls_verification)
         .await
         .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;

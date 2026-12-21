@@ -43,3 +43,4 @@ pub mod user_context;
 pub mod user_structs;
 pub mod virtual_machine_structs;
 pub mod vm_type_structs;
+pub mod volume_structs;

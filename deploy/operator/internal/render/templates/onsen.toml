@@ -8,7 +8,16 @@ address = "https://@HOSTNAME@.{{ .Service }}.{{ .Namespace }}.svc.cluster.local:
 {{ api "onsen" }}
 
 [storage]
+backend = {{ quote .Spec.Onsen.Backend.Type }}
+
+[storage.local]
 location = "/etc/ainari/onsen/"
+{{- if .Volumes }}
+# NFS-export of the directory of the volumes on the node, which the sakura-hosts mount. @NODE_IP@
+# is replaced by the address of the node of the pod, when it starts.
+nfs_server = {{ if .Spec.Onsen.Backend.Local.NFSServer }}{{ quote .Spec.Onsen.Backend.Local.NFSServer }}{{ else }}"@NODE_IP@"{{ end }}
+nfs_export = {{ quote .Spec.Onsen.Backend.Local.NFSExport }}
+{{- end }}
 
 [miko]
 address = {{ quote mikoAddress }}

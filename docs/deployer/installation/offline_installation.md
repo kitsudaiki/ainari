@@ -132,6 +132,8 @@ All commands run within the copied directory.
     | `STRICT_SCHEDULING` | `true`    | `global.strictScheduling`                              |
     | `GATEWAY_ENABLED`   | `true`    | `global.gateway.enabled`                               |
     | `STORAGE_CLASS`     |           | `global.storageClass`, `local-path`, if empty          |
+    | `ONSEN_NFS_SERVER`  |           | `onsen.backend.local.nfsServer`, the node, if empty    |
+    | `ONSEN_NFS_EXPORT`  |           | `onsen.backend.local.nfsExport`, no volumes, if empty  |
 
     Components, which already exist in the cluster, are deselected with a leading `-` in
     `--components`, for example without cert-manager:

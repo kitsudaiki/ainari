@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+use actix_web::dev::Server;
 use actix_web::middleware::{Logger, from_fn};
 use actix_web::web::{self, PayloadConfig};
 use actix_web::{App, HttpServer};
@@ -21,6 +22,7 @@ use apistos::info::{Contact, License};
 use apistos::paths::ExternalDocumentation;
 use apistos::spec::Spec;
 use std::error::Error;
+use std::net::TcpListener;
 
 use ainari_api::auth_middleware::*;
 use ainari_api::cors_middleware::cors_middleware;
@@ -64,8 +66,30 @@ pub async fn run_server() -> Result<(), impl Error> {
     // synced in the background
     api_validation_config.start_token_verifier();
 
+    let public = TcpListener::bind((public_ip.as_str(), public_port))?;
+    let internal = TcpListener::bind((internal_ip.as_str(), internal_port))?;
+    create_server(public, internal, api_validation_config)?.await
+}
+
+/// Creates the http-server of the ryokan on already bound sockets.
+///
+/// # Arguments
+///
+/// * `public` - Socket of the public address
+/// * `internal` - Socket of the internal address
+/// * `api_validation_config` - Settings of the authorization of the requests
+///
+/// # Returns
+///
+/// The server, which runs, until it is awaited and stopped, or the error, if the sockets can't be
+/// used.
+pub fn create_server(
+    public: TcpListener,
+    internal: TcpListener,
+    api_validation_config: ApiValidationConfig,
+) -> std::io::Result<Server> {
     // init server with openapi-docu-generator
-    HttpServer::new(move || {
+    let server = HttpServer::new(move || {
         let spec = Spec {
             info: Info {
                 title: "Ryokan-API-Documentation".to_string(),
@@ -99,8 +123,9 @@ pub async fn run_server() -> Result<(), impl Error> {
             .service(v1alpha_routes())
             .build("/openapi.json")
     })
-    .bind((public_ip, public_port))?
-    .bind((internal_ip, internal_port))?
-    .run()
-    .await
+    .listen(public)?
+    .listen(internal)?
+    .run();
+
+    Ok(server)
 }

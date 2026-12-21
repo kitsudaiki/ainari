@@ -561,13 +561,1114 @@
         ]
       }
     },
+    "/v1alpha/volume/count": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Get number of volumes of the user",
+        "description": "Get number of volumes of the user from the database.",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Count"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/snapshot/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Register snapshot-volume (internal)",
+        "description": "Register a new, empty snapshot-volume, into which a sakura-host copies the\\\nroot-disk of a virtual machine, whose root-disk is a volume.\\\n\\\nThe snapshot is marked with `is_snapshot` and stays `CREATING`, until the sakura-host sets it to\\\n`AVAILABLE` or `ERROR` with `status/internal`. It counts to the quota `max_volume` and\\\n`max_volume_size` of the project immediately (`409`, if the quota is exceeded). With\\\n`secret_uuid`, the snapshot is encrypted with a clone of this already existing secret of the\\\nomamori, instead of a new generated secret.\\\n\\\nA snapshot-volume can't be the root-disk of a virtual machine and can't be resized.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeSnapshotInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "VolumeInternalResp",
+                  "description": "Volume with the values, which a sakura-host needs to check and attach it.",
+                  "type": "object",
+                  "required": [
+                    "backend_id",
+                    "backend_type",
+                    "host_uuid",
+                    "is_initialized",
+                    "is_snapshot",
+                    "name",
+                    "project_id",
+                    "secret_uuid",
+                    "size",
+                    "uuid",
+                    "volume_status"
+                  ],
+                  "properties": {
+                    "attached_host_uuid": {
+                      "description": "Sakura-host, which has the volume open",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "attached_vm_uuid": {
+                      "description": "Virtual_machine, which uses the volume",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "backend_id": {
+                      "description": "Name of the volume in the storage-backend, which is part of the name of its LUKS-mapping",
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "backend_type": {
+                      "$ref": "#/components/schemas/StorageBackendType"
+                    },
+                    "host_uuid": {
+                      "description": "Onsen-host, which stores the volume",
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "is_initialized": {
+                      "description": "True, if the volume was already formatted by a sakura-host",
+                      "type": "boolean"
+                    },
+                    "is_snapshot": {
+                      "type": "boolean"
+                    },
+                    "migration_host_uuid": {
+                      "description": "Target sakura-host during a migration of the virtual_machine",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "project_id": {
+                      "type": "string"
+                    },
+                    "restore_backend_id": {
+                      "description": "Name of the copy of a snapshot in the storage-backend during a restore, or of the replaced object, which is still removed after the restore",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "restore_host_uuid": {
+                      "description": "Onsen-host, which stores `restore_backend_id`",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "secret_uuid": {
+                      "description": "Secret in the omamori, which is the passphrase of the LUKS-encryption",
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "size": {
+                      "description": "Size of the volume in GiB",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "volume_status": {
+                      "$ref": "#/components/schemas/VolumeStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Get volume",
+        "description": "Get information of a volume from the database.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Delete volume",
+        "description": "Delete a volume from the storage-backend, together with its secret.\\\n\\\nA volume, which is used by a virtual machine or busy with another operation, and a snapshot,\\\nwhich is restored right now, can't be deleted (`409`). A failed deletion leaves the volume in the state `DELETING` and can be repeated.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/size": {
+      "put": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Resize volume",
+        "description": "Grow a volume to the new size in GiB.\\\n\\\nA volume can only grow (`400` for a size, which is not bigger than the current one), and only\\\nwhile it is `AVAILABLE`, so not while it is used by a virtual machine (`409`). Snapshot-volumes\\\ncan't be resized (`409`). The new size counts to the quota `max_volume_size` of the project\\\n(`409`, if it is exceeded). The file-system within the volume is not grown, this has to be done\\\nwithin the virtual machine.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeResizeReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/internal": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Get volume (internal)",
+        "description": "Get a volume with the values, which a sakura-host needs to check it, before a\\\nvirtual machine is created with it. Like for the users, only the volumes of the project of the\\\ntoken are found.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/attach/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Attach volume (internal)",
+        "description": "Attach a volume to a virtual machine of a sakura-host.\\\n\\\nOnly an `AVAILABLE` volume of the project of the token, which is no snapshot, can be attached\\\n(`409` otherwise), so a volume is used by at most one virtual machine. The volume is\\\n`ATTACHING` afterwards, until the sakura-host confirms with `attached/internal`, that it has\\\nopened it. A snapshot-volume can only be attached as target of the copy of the root-disk, while\\\nit is `CREATING`, and stays `CREATING`. A repeated request of the same virtual machine and host is answered again, so a failed\\\ntask can be repeated. The response contains the connection to the storage-backend and the\\\nsecret, which is the passphrase of the LUKS-encryption.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeAttachInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeAttachInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/attached/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Confirm attachment of volume (internal)",
+        "description": "Confirm, that a sakura-host has opened an attached volume, which is `IN_USE`\\\nby the virtual machine afterwards. With `initialized` the volume is marked as formatted, so it is\\\nnever formatted again. A repeated confirmation of the same virtual machine is accepted, the\\\nconfirmation of another virtual machine is rejected with `409`. A snapshot-volume, which is\\\ncreated, stays `CREATING`.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeAttachedInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/detach/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Detach volume (internal)",
+        "description": "Detach a volume from its virtual machine, after the sakura-host has closed it.\\\nThe volume is `AVAILABLE` afterwards and can be used by another virtual machine.\\\n\\\nA volume, which is not attached by the virtual machine anymore, is no error, so a failed task can\\\nbe repeated. A volume, which is used by another virtual machine or migrated right now, is rejected\\\nwith `409`. A snapshot-volume, which is created, stays `CREATING`.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeDetachInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/status/internal": {
+      "put": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Update status of snapshot-volume (internal)",
+        "description": "Set the status of a snapshot-volume at the end of its creation.\\\n\\\n`AVAILABLE` is only accepted, after the sakura-host has formatted the snapshot and detached it\\\nagain, so a snapshot never changes after its creation. `ERROR` marks a failed snapshot, which can\\\nonly be deleted afterwards. Only a snapshot-volume, which is `CREATING`, can be changed (`409`\\\notherwise), and only to `AVAILABLE` or `ERROR` (`400` otherwise). A repetition of the same change\\\nis accepted.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeStatusInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/restore/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Restore snapshot into volume (internal)",
+        "description": "Start the restore of a snapshot-volume into the volume of a virtual machine.\\\n\\\nThe content of the snapshot is not copied into the volume. Instead the snapshot is copied within\\\nthe onsen-host of the snapshot into a new object, which gets a clone of the secret of the\\\nsnapshot. The volume is `RESTORING` afterwards and keeps its old content, until the sakura-host\\\nconfirms the switch to the copy with `restore/finish/internal`.\\\n\\\nThe volume must be `IN_USE` by the virtual machine and the snapshot an `AVAILABLE` snapshot-volume\\\nof the same project, which is not bigger than the volume (`409` otherwise, `400`, if it is no\\\nsnapshot). A copy, which is smaller than the volume, is grown to its size. The onsen-host must have\\\nenough free space for the copy (`409`).\\\n\\\nA repeated request with the same snapshot returns the state of the copy, and as soon as it is\\\n`READY`, also its location and secret. A `FAILED` copy is removed with\\\n`restore/finish/internal`.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeRestoreInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeRestoreInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/migration/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Start migration of volume (internal)",
+        "description": "Allow the target sakura-host of a migration to open the volume of the virtual\\\nmachine.\\\n\\\nThe volume must be `IN_USE` by the virtual machine on another host and not migrated already\\\n(`409` otherwise). The target is stored as `migration_host_uuid`, so the volume is open on two\\\nhosts only during the migration and never becomes `AVAILABLE` in between. A repeated request with\\\nthe same target is answered again, so a failed task can be repeated. The response contains the\\\nconnection to the storage-backend and the secret of the LUKS-encryption.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeMigrationInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeAttachInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/migration/finish/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Finish migration of volume (internal)",
+        "description": "Finish the migration of the virtual machine of a volume.\\\n\\\nWith `success`, the virtual machine runs on the target host, which is the only host with the\\\nvolume afterwards. Without `success`, the migration failed and the volume stays on the source\\\nhost. A repeated request is accepted, so a failed task can be repeated, a volume, which is not\\\nmigrated by the virtual machine, is rejected with `409`.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeMigrationFinishInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/force_detach/admin": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Force detach of volume",
+        "description": "Release a volume, which is attached by a sakura-host, which doesn't run\\\nanymore. This can only be done by an admin.\\\n\\\nThe volume is `AVAILABLE` afterwards, also if its virtual machine was migrated. Only an attached\\\nvolume, which is no snapshot and not restored right now, can be released (`409` otherwise).\\\n\\\nThe admin must make sure, that the sakura-host is really off and doesn't use the volume anymore,\\\notherwise two hosts write into the same volume and destroy its content.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume/{volume_uuid}/restore/finish/internal": {
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Finish restore of volume (internal)",
+        "description": "Finish the restore of a snapshot into the volume of a virtual machine.\\\n\\\nWith `success`, the virtual machine was booted with the copy of the snapshot: the location and the\\\nsecret of the volume are switched to the copy in one transaction, so the volume keeps its UUID and\\\nits name, and the old content is removed afterwards. Without `success`, the copy is removed and the\\\nvolume keeps its old content. The volume is `IN_USE` again in both cases.\\\n\\\nThe removal of the replaced object is no part of the result: a failed removal is repeated by the\\\nnext restore or the deletion of the volume. A repeated request of the virtual machine is accepted,\\\nso a failed task can be repeated.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "parameters": [
+          {
+            "name": "volume_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "Uuid",
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeRestoreFinishInternalReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeInternalResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/volume": {
+      "get": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "List volumes",
+        "description": "List basic information of all volumes of the project, including the\\\nsnapshot-volumes.",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VolumeListResp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "volume"
+        ],
+        "summary": "Create new volume",
+        "description": "Create a new, empty volume with the given size in GiB.\\\n\\\nThe volume is stored in the storage-backend of an onsen-host, which supports volumes, and can be\\\nattached by every sakura-host as disk of a virtual machine. It is always encrypted by the\\\nsakura-host, which attaches it, with its own secret in the omamori, so the onsen only stores\\\ncipher-text. The encryption-header is part of the volume, so the usable size is a bit smaller.\\\n\\\nThe volume is `AVAILABLE`, when it is returned. It counts to the quota `max_volume` and\\\n`max_volume_size` of the project (`409`, if the quota is exceeded). If no onsen-host supports\\\nvolumes, the volume can't be created (`409`).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VolumeCreateReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "VolumeResp",
+                  "type": "object",
+                  "required": [
+                    "backend_type",
+                    "created_at",
+                    "created_by",
+                    "is_initialized",
+                    "is_snapshot",
+                    "name",
+                    "size",
+                    "updated_at",
+                    "updated_by",
+                    "uuid",
+                    "volume_status"
+                  ],
+                  "properties": {
+                    "attached_vm_uuid": {
+                      "description": "Virtual_machine, which uses the volume as disk",
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "backend_type": {
+                      "description": "Type of the storage-backend, which stores the volume",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/StorageBackendType"
+                        }
+                      ]
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "is_initialized": {
+                      "description": "True, if the volume was already formatted by a sakura-host",
+                      "type": "boolean"
+                    },
+                    "is_snapshot": {
+                      "description": "True, if the volume is a snapshot of the root-disk of a virtual_machine",
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "description": "Size of the volume in GiB",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_by": {
+                      "type": "string"
+                    },
+                    "uuid": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "volume_status": {
+                      "$ref": "#/components/schemas/VolumeStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
     "/v1alpha/host/internal": {
       "post": {
         "tags": [
           "host"
         ],
         "summary": "Register new onsen-host",
-        "description": "Register a new onsen-host.\\\n\\\nThis is called by the onsen-host itself without user-interaction, so it requires\\\nno token, but is protected by the internal api-key and the registration-key.",
+        "description": "Register a new onsen-host.\\\n\\\nAn onsen-host registers itself on every start. An already known host keeps its entry, only the\\\ntype of its storage-backend and its support of volumes are updated.\\\n\\\nThis is called by the onsen-host itself without user-interaction, so it requires\\\nno token, but is protected by the internal api-key and the registration-key.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -587,16 +1688,26 @@
                   "title": "HostResp",
                   "type": "object",
                   "required": [
+                    "backend_type",
                     "created_at",
                     "created_by",
                     "host_address",
                     "is_backup_target",
                     "name",
+                    "supports_volumes",
                     "updated_at",
                     "updated_by",
                     "uuid"
                   ],
                   "properties": {
+                    "backend_type": {
+                      "description": "type of the storage-backend of the onsen-host",
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/StorageBackendType"
+                        }
+                      ]
+                    },
                     "created_at": {
                       "type": "string",
                       "format": "date-time"
@@ -613,6 +1724,10 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "supports_volumes": {
+                      "description": "true, if the storage-backend of the onsen-host provides volumes",
+                      "type": "boolean"
                     },
                     "updated_at": {
                       "type": "string",
@@ -736,7 +1851,7 @@
           "host"
         ],
         "summary": "Delete host",
-        "description": "Delete a host from the database.",
+        "description": "Delete a host from the database. A host, which still stores volumes, can't be\\\ndeleted (`409`).",
         "parameters": [
           {
             "name": "host_uuid",
@@ -762,6 +1877,9 @@
           "404": {
             "description": "Requested object not found"
           },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
           "500": {
             "description": "Internal error"
           }
@@ -780,7 +1898,7 @@
           "host"
         ],
         "summary": "Set backup-target",
-        "description": "Set, if an onsen-host is a backup-target.\\\n\\\nA backup-target only stores backups and is never used for normal images or snapshots. A host can\\\nonly be marked as backup-target, while no images or snapshots are stored on it, and the mark can\\\nonly be removed, while no backups are stored on it anymore. This can only be done by an admin.",
+        "description": "Set, if an onsen-host is a backup-target.\\\n\\\nA backup-target only stores backups and is never used for normal images or snapshots. A host can\\\nonly be marked as backup-target, while no images, snapshots or volumes are stored on it, and the\\\nmark can only be removed, while no backups are stored on it anymore. This can only be done by an admin.",
         "parameters": [
           {
             "name": "host_uuid",
@@ -1741,7 +2859,7 @@
           "project"
         ],
         "summary": "Count resources of project (internal)",
-        "description": "Count the images of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin.",
+        "description": "Count the images and volumes of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin.",
         "parameters": [
           {
             "name": "project_id",
@@ -2310,12 +3428,22 @@
       "HostBasicResp": {
         "type": "object",
         "required": [
+          "backend_type",
           "host_address",
           "is_backup_target",
           "name",
+          "supports_volumes",
           "uuid"
         ],
         "properties": {
+          "backend_type": {
+            "description": "type of the storage-backend of the onsen-host",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StorageBackendType"
+              }
+            ]
+          },
           "host_address": {
             "type": "string"
           },
@@ -2325,6 +3453,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "supports_volumes": {
+            "description": "true, if the storage-backend of the onsen-host provides volumes",
+            "type": "boolean"
           },
           "uuid": {
             "type": "string",
@@ -2342,6 +3474,15 @@
           "registration_key"
         ],
         "properties": {
+          "backend_type": {
+            "description": "type of the storage-backend of the onsen-host. Hosts without it use the local backend.",
+            "default": "LOCAL",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StorageBackendType"
+              }
+            ]
+          },
           "deleted_uuids": {
             "$ref": "#/components/schemas/UuidList"
           },
@@ -2365,6 +3506,11 @@
             "minLength": 4,
             "maxItems": 127,
             "minItems": 4
+          },
+          "supports_volumes": {
+            "description": "true, if the storage-backend of the onsen-host provides volumes, which the sakura-hosts can attach",
+            "default": false,
+            "type": "boolean"
           }
         }
       },
@@ -2387,16 +3533,26 @@
         "title": "HostResp",
         "type": "object",
         "required": [
+          "backend_type",
           "created_at",
           "created_by",
           "host_address",
           "is_backup_target",
           "name",
+          "supports_volumes",
           "updated_at",
           "updated_by",
           "uuid"
         ],
         "properties": {
+          "backend_type": {
+            "description": "type of the storage-backend of the onsen-host",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StorageBackendType"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -2413,6 +3569,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "supports_volumes": {
+            "description": "true, if the storage-backend of the onsen-host provides volumes",
+            "type": "boolean"
           },
           "updated_at": {
             "type": "string",
@@ -2927,6 +4087,19 @@
         "description": "Wrapper around a string, which must not be leaked into logs or error-messages.\n\n`Debug` and `Display` both print `***` instead of the content, so a secret stays hidden even when it is part of a bigger struct, which is logged as a whole. The content is only reachable through `reveal`, which makes every intended access visible at the call-site.",
         "type": "string"
       },
+      "StorageBackendType": {
+        "description": "Type of the storage-backend of an onsen-host.",
+        "oneOf": [
+          {
+            "title": "LOCAL",
+            "description": "Files and volumes on the local disk of the onsen-host",
+            "type": "string",
+            "enum": [
+              "LOCAL"
+            ]
+          }
+        ]
+      },
       "UuidList": {
         "type": "object",
         "required": [
@@ -2959,6 +4132,685 @@
           },
           "version": {
             "type": "string"
+          }
+        }
+      },
+      "VolumeAttachInternalReq": {
+        "title": "VolumeAttachInternalReq",
+        "description": "Request of a sakura-host to attach a volume to a virtual_machine.",
+        "type": "object",
+        "required": [
+          "sakura_host_uuid",
+          "vm_uuid"
+        ],
+        "properties": {
+          "sakura_host_uuid": {
+            "description": "Sakura-host, which opens the volume",
+            "type": "string",
+            "format": "uuid"
+          },
+          "vm_uuid": {
+            "description": "Virtual_machine, which uses the volume as disk",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeAttachInternalResp": {
+        "title": "VolumeAttachInternalResp",
+        "description": "Everything, which a sakura-host needs to open a volume.",
+        "type": "object",
+        "required": [
+          "connection",
+          "volume"
+        ],
+        "properties": {
+          "connection": {
+            "description": "How the sakura-host reaches the volume in the storage-backend",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeConnection"
+              }
+            ]
+          },
+          "volume": {
+            "$ref": "#/components/schemas/VolumeInternalResp"
+          }
+        }
+      },
+      "VolumeAttachedInternalReq": {
+        "title": "VolumeAttachedInternalReq",
+        "description": "Confirmation of a sakura-host, that a volume is open and used by the virtual_machine.",
+        "type": "object",
+        "required": [
+          "initialized",
+          "vm_uuid"
+        ],
+        "properties": {
+          "initialized": {
+            "description": "True, if the sakura-host has formatted the volume with LUKS",
+            "type": "boolean"
+          },
+          "vm_uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeBasicResp": {
+        "type": "object",
+        "required": [
+          "is_snapshot",
+          "name",
+          "size",
+          "uuid",
+          "volume_status"
+        ],
+        "properties": {
+          "attached_vm_uuid": {
+            "description": "Virtual_machine, which uses the volume as disk",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "is_snapshot": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Size of the volume in GiB",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "volume_status": {
+            "$ref": "#/components/schemas/VolumeStatus"
+          }
+        }
+      },
+      "VolumeConnection": {
+        "description": "Information, how a sakura-host connects to a volume. The variant depends on the storage-backend of the onsen-host, which stores the volume.",
+        "oneOf": [
+          {
+            "title": "nfs",
+            "description": "The volume is a file within an NFS-export",
+            "type": "object",
+            "required": [
+              "export",
+              "file_name",
+              "server",
+              "type"
+            ],
+            "properties": {
+              "export": {
+                "description": "path of the export on the NFS-server",
+                "type": "string"
+              },
+              "file_name": {
+                "description": "name of the file of the volume within the export",
+                "type": "string"
+              },
+              "server": {
+                "description": "address of the NFS-server",
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "nfs"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "VolumeCreateReq": {
+        "title": "VolumeCreateReq",
+        "description": "Request to create a new, empty volume",
+        "type": "object",
+        "required": [
+          "name",
+          "size"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 127,
+            "minLength": 4
+          },
+          "size": {
+            "description": "Size of the volume in GiB",
+            "type": "integer",
+            "format": "uint64",
+            "maximum": 65536.0,
+            "minimum": 1.0
+          }
+        }
+      },
+      "VolumeDetachInternalReq": {
+        "title": "VolumeDetachInternalReq",
+        "description": "Request of a sakura-host to detach a volume from a virtual_machine, after it closed it.",
+        "type": "object",
+        "required": [
+          "vm_uuid"
+        ],
+        "properties": {
+          "vm_uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeInternalResp": {
+        "title": "VolumeInternalResp",
+        "description": "Volume with the values, which a sakura-host needs to check and attach it.",
+        "type": "object",
+        "required": [
+          "backend_id",
+          "backend_type",
+          "host_uuid",
+          "is_initialized",
+          "is_snapshot",
+          "name",
+          "project_id",
+          "secret_uuid",
+          "size",
+          "uuid",
+          "volume_status"
+        ],
+        "properties": {
+          "attached_host_uuid": {
+            "description": "Sakura-host, which has the volume open",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "attached_vm_uuid": {
+            "description": "Virtual_machine, which uses the volume",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "backend_id": {
+            "description": "Name of the volume in the storage-backend, which is part of the name of its LUKS-mapping",
+            "type": "string",
+            "format": "uuid"
+          },
+          "backend_type": {
+            "$ref": "#/components/schemas/StorageBackendType"
+          },
+          "host_uuid": {
+            "description": "Onsen-host, which stores the volume",
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_initialized": {
+            "description": "True, if the volume was already formatted by a sakura-host",
+            "type": "boolean"
+          },
+          "is_snapshot": {
+            "type": "boolean"
+          },
+          "migration_host_uuid": {
+            "description": "Target sakura-host during a migration of the virtual_machine",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "name": {
+            "type": "string"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "restore_backend_id": {
+            "description": "Name of the copy of a snapshot in the storage-backend during a restore, or of the replaced object, which is still removed after the restore",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "restore_host_uuid": {
+            "description": "Onsen-host, which stores `restore_backend_id`",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "secret_uuid": {
+            "description": "Secret in the omamori, which is the passphrase of the LUKS-encryption",
+            "type": "string",
+            "format": "uuid"
+          },
+          "size": {
+            "description": "Size of the volume in GiB",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "volume_status": {
+            "$ref": "#/components/schemas/VolumeStatus"
+          }
+        }
+      },
+      "VolumeListResp": {
+        "title": "VolumeListResp",
+        "type": "object",
+        "required": [
+          "volumes"
+        ],
+        "properties": {
+          "volumes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeBasicResp"
+            }
+          }
+        }
+      },
+      "VolumeMigrationFinishInternalReq": {
+        "title": "VolumeMigrationFinishInternalReq",
+        "description": "Request to finish the migration of the virtual_machine of a volume.",
+        "type": "object",
+        "required": [
+          "success",
+          "target_host_uuid",
+          "vm_uuid"
+        ],
+        "properties": {
+          "success": {
+            "description": "True, if the virtual_machine runs on the target now, otherwise it stays on the source",
+            "type": "boolean"
+          },
+          "target_host_uuid": {
+            "description": "Target sakura-host of the migration",
+            "type": "string",
+            "format": "uuid"
+          },
+          "vm_uuid": {
+            "description": "Virtual_machine, which uses the volume",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeMigrationInternalReq": {
+        "title": "VolumeMigrationInternalReq",
+        "description": "Request of the target sakura-host of a migration to open the volume of the virtual_machine.",
+        "type": "object",
+        "required": [
+          "target_host_uuid",
+          "vm_uuid"
+        ],
+        "properties": {
+          "target_host_uuid": {
+            "description": "Sakura-host, which runs the virtual_machine after the migration",
+            "type": "string",
+            "format": "uuid"
+          },
+          "vm_uuid": {
+            "description": "Virtual_machine, which uses the volume",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeResizeReq": {
+        "title": "VolumeResizeReq",
+        "description": "Request to grow a volume",
+        "type": "object",
+        "required": [
+          "size"
+        ],
+        "properties": {
+          "size": {
+            "description": "New size of the volume in GiB, which must be bigger than the current size",
+            "type": "integer",
+            "format": "uint64",
+            "maximum": 65536.0,
+            "minimum": 1.0
+          }
+        }
+      },
+      "VolumeResp": {
+        "title": "VolumeResp",
+        "type": "object",
+        "required": [
+          "backend_type",
+          "created_at",
+          "created_by",
+          "is_initialized",
+          "is_snapshot",
+          "name",
+          "size",
+          "updated_at",
+          "updated_by",
+          "uuid",
+          "volume_status"
+        ],
+        "properties": {
+          "attached_vm_uuid": {
+            "description": "Virtual_machine, which uses the volume as disk",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "backend_type": {
+            "description": "Type of the storage-backend, which stores the volume",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StorageBackendType"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "is_initialized": {
+            "description": "True, if the volume was already formatted by a sakura-host",
+            "type": "boolean"
+          },
+          "is_snapshot": {
+            "description": "True, if the volume is a snapshot of the root-disk of a virtual_machine",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Size of the volume in GiB",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "volume_status": {
+            "$ref": "#/components/schemas/VolumeStatus"
+          }
+        }
+      },
+      "VolumeRestoreCopy": {
+        "description": "Copy of a snapshot, which replaces the content of a volume at the end of a restore.",
+        "type": "object",
+        "required": [
+          "backend_id",
+          "connection",
+          "host_uuid",
+          "secret_uuid"
+        ],
+        "properties": {
+          "backend_id": {
+            "description": "Name of the copy in the storage-backend, which is part of the name of its LUKS-mapping",
+            "type": "string",
+            "format": "uuid"
+          },
+          "connection": {
+            "description": "How the sakura-host reaches the copy in the storage-backend",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeConnection"
+              }
+            ]
+          },
+          "host_uuid": {
+            "description": "Onsen-host, which stores the copy",
+            "type": "string",
+            "format": "uuid"
+          },
+          "secret_uuid": {
+            "description": "Secret in the omamori, which is the passphrase of the LUKS-encryption of the copy",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeRestoreFinishInternalReq": {
+        "title": "VolumeRestoreFinishInternalReq",
+        "description": "Request of a sakura-host to finish the restore of a volume.",
+        "type": "object",
+        "required": [
+          "success",
+          "vm_uuid"
+        ],
+        "properties": {
+          "success": {
+            "description": "True, if the virtual_machine was booted with the copy, which replaces the old content then. Otherwise the copy is removed and the volume keeps its old content.",
+            "type": "boolean"
+          },
+          "vm_uuid": {
+            "description": "Virtual_machine, which uses the volume",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeRestoreInternalReq": {
+        "title": "VolumeRestoreInternalReq",
+        "description": "Request of a sakura-host to restore a snapshot-volume into the volume of a virtual_machine.",
+        "type": "object",
+        "required": [
+          "snapshot_uuid",
+          "vm_uuid"
+        ],
+        "properties": {
+          "snapshot_uuid": {
+            "description": "Snapshot-volume, which is restored",
+            "type": "string",
+            "format": "uuid"
+          },
+          "vm_uuid": {
+            "description": "Virtual_machine, which uses the volume",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeRestoreInternalResp": {
+        "title": "VolumeRestoreInternalResp",
+        "description": "State of the copy of a snapshot during a restore.",
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "copy": {
+            "description": "The copy, as soon as it is `READY`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeRestoreCopy"
+              }
+            ],
+            "nullable": true
+          },
+          "state": {
+            "description": "State of the copy. A failed copy is removed by `restore/finish/internal`.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeState"
+              }
+            ]
+          }
+        }
+      },
+      "VolumeSnapshotInternalReq": {
+        "title": "VolumeSnapshotInternalReq",
+        "description": "Request of a sakura-host to register a new snapshot-volume, into which it copies the root-disk of a virtual_machine.",
+        "type": "object",
+        "required": [
+          "name",
+          "size",
+          "uuid"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 127,
+            "minLength": 4
+          },
+          "secret_uuid": {
+            "description": "Already existing secret in the omamori, which is cloned for the snapshot. Without it, a new secret is generated for the snapshot.",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "size": {
+            "description": "Size of the snapshot in GiB, which is the size of the source-volume",
+            "type": "integer",
+            "format": "uint64",
+            "maximum": 65536.0,
+            "minimum": 1.0
+          },
+          "uuid": {
+            "description": "UUID of the new snapshot-volume",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VolumeState": {
+        "description": "State of a volume within the storage-backend.",
+        "oneOf": [
+          {
+            "title": "READY",
+            "description": "The volume is complete and can be used",
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          {
+            "title": "COPYING",
+            "description": "The volume is the target of a copy, which is still running",
+            "type": "string",
+            "enum": [
+              "COPYING"
+            ]
+          },
+          {
+            "title": "FAILED",
+            "description": "The copy into the volume failed. The incomplete volume is removed with this response, so the volume doesn't exist anymore afterwards.",
+            "type": "string",
+            "enum": [
+              "FAILED"
+            ]
+          }
+        ]
+      },
+      "VolumeStatus": {
+        "description": "State of a volume in ryokan. Only a volume with the state `AVAILABLE` can be attached, resized or deleted.",
+        "oneOf": [
+          {
+            "title": "CREATING",
+            "description": "The volume is created in the storage-backend of the onsen",
+            "type": "string",
+            "enum": [
+              "CREATING"
+            ]
+          },
+          {
+            "title": "AVAILABLE",
+            "description": "The volume exists and is not used by a virtual_machine",
+            "type": "string",
+            "enum": [
+              "AVAILABLE"
+            ]
+          },
+          {
+            "title": "ATTACHING",
+            "description": "The volume is attached by a sakura-host",
+            "type": "string",
+            "enum": [
+              "ATTACHING"
+            ]
+          },
+          {
+            "title": "IN_USE",
+            "description": "The volume is the disk of a virtual_machine",
+            "type": "string",
+            "enum": [
+              "IN_USE"
+            ]
+          },
+          {
+            "title": "DETACHING",
+            "description": "The volume is detached by a sakura-host",
+            "type": "string",
+            "enum": [
+              "DETACHING"
+            ]
+          },
+          {
+            "title": "RESIZING",
+            "description": "The volume is grown in the storage-backend of the onsen",
+            "type": "string",
+            "enum": [
+              "RESIZING"
+            ]
+          },
+          {
+            "title": "RESTORING",
+            "description": "A snapshot is restored into the volume",
+            "type": "string",
+            "enum": [
+              "RESTORING"
+            ]
+          },
+          {
+            "title": "DELETING",
+            "description": "The volume is deleted. A failed deletion stays in this state and can be repeated.",
+            "type": "string",
+            "enum": [
+              "DELETING"
+            ]
+          },
+          {
+            "title": "ERROR",
+            "description": "The volume is broken and can only be deleted",
+            "type": "string",
+            "enum": [
+              "ERROR"
+            ]
+          }
+        ]
+      },
+      "VolumeStatusInternalReq": {
+        "title": "VolumeStatusInternalReq",
+        "description": "Request of a sakura-host to set the state of a snapshot-volume at the end of its creation.",
+        "type": "object",
+        "required": [
+          "volume_status"
+        ],
+        "properties": {
+          "volume_status": {
+            "description": "New state, only `AVAILABLE` or `ERROR`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VolumeStatus"
+              }
+            ]
           }
         }
       }
