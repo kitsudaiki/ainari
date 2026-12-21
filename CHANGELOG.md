@@ -111,6 +111,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       volume
 - the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
   react on its api anymore, can be killed
+- new architecture overview in the docs (SVG), which groups the components by hosts
 
 ## v0.24.0
 

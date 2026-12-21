@@ -3,7 +3,7 @@
 Ainari consist of a micro-service architecture. The overview of the current state of the setup is
 shown and described below:
 
-![Overview](/img/ainari_overview.jpg)
+![Overview](/img/architecture_overview_detailed.svg)
 
 ## Core-Components
 
