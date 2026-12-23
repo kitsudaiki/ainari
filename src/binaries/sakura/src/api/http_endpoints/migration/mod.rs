@@ -33,15 +33,22 @@ pub mod send_live_migration_internal_v1_0;
 
 use uuid::Uuid;
 
+use crate::config;
 use crate::core::processing::tasks::{Task, TaskMeta, TaskVariant};
 use crate::database::task_table;
 use crate::database::virtual_machine_table;
 use crate::database::virtual_machine_table::{VirtualMachineEntry, VirtualMachineState};
+use crate::hanami_interaction::host_uuid;
 
+use ainari_api::common_functions::check_project_access;
 use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
+use ainari_api_structs::migration_structs::MigrationDescriptionResp;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
+use ainari_clients::endpoints::get_endpoints;
+use ainari_clients::virtual_machine::get_virtual_machine_host;
+use ainari_clients::virtual_machine_migration::get_migration_description;
 
 /// Queues a task, which runs a step of the migration of a virtual_machine
 ///
@@ -120,4 +127,169 @@ fn get_prepared_virtual_machine(
         )));
     }
     Ok(virtual_machine_data)
+}
+
+/// Reads the description of a virtual_machine, which is prepared for its migration, from its
+/// source host.
+///
+/// The source host is not taken from the request, but read from hanami, which keeps the source
+/// host as host of the virtual_machine, until the migration is taken over. So the internal API-key
+/// of this host is only sent to a registered sakura-host and never to an address of the request.
+///
+/// # Arguments
+/// * `virtual_machine_uuid` - Unique identifier of the virtual_machine
+/// * `context` - User context containing authentication information
+///
+/// # Returns
+/// * `Ok((String, MigrationDescriptionResp))` with the internal address of the source host and
+///   the checked description of the virtual_machine
+/// * `Err(ErrorResponse)` if the source host or the description can't be read, or the description
+///   doesn't belong to the virtual_machine or to a project of the user
+async fn get_source_description(
+    virtual_machine_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<(String, MigrationDescriptionResp), ErrorResponse> {
+    let skip_tls = config::CONFIG.skip_tls_verification;
+    let endpoints = get_endpoints(&config::CONFIG.miko, skip_tls)
+        .await
+        .map_err(|e| map_ainari_error_to_api_response(e, Some(context)))?;
+    let source = get_virtual_machine_host(
+        &endpoints.hanami,
+        &context.token,
+        &config::INTERNAL_API_KEY,
+        virtual_machine_uuid,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(context)))?;
+
+    let own_uuid = host_uuid().map_err(|e| map_ainari_error_to_api_response(e, Some(context)))?;
+    if source.host_uuid == own_uuid {
+        return Err(ErrorResponse::Conflict(format!(
+            "Virtual_machine '{virtual_machine_uuid}' already belongs to this host."
+        )));
+    }
+
+    // fails, if the virtual_machine is not prepared on the source host
+    let description = get_migration_description(
+        &source.address,
+        &context.token,
+        &config::INTERNAL_API_KEY,
+        virtual_machine_uuid,
+        skip_tls,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(context)))?;
+    check_description(&description, virtual_machine_uuid, context)?;
+
+    Ok((source.address, description))
+}
+
+/// Checks, that the description of the source host belongs to the requested virtual_machine and
+/// to a project of the user, so a source host can't create a virtual_machine with another
+/// identity or within a foreign project on this host.
+///
+/// # Arguments
+/// * `description` - Description of the virtual_machine from the source host
+/// * `virtual_machine_uuid` - The requested virtual_machine
+/// * `context` - User context containing authentication information
+///
+/// # Returns
+/// * `Ok(())` if the description can be imported
+/// * `Err(ErrorResponse)` with `BadRequest` for another virtual_machine and `Forbidden` for a
+///   foreign project
+fn check_description(
+    description: &MigrationDescriptionResp,
+    virtual_machine_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<(), ErrorResponse> {
+    if description.uuid != *virtual_machine_uuid {
+        return Err(ErrorResponse::BadRequest(format!(
+            "The source host described virtual_machine '{}' instead of '{virtual_machine_uuid}'.",
+            description.uuid
+        )));
+    }
+    check_project_access(&description.project_id, context)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ainari_api_structs::virtual_machine_structs::DiskType;
+    use chrono::Utc;
+    use std::net::Ipv4Addr;
+
+    fn description(uuid: Uuid, project_id: &str) -> MigrationDescriptionResp {
+        MigrationDescriptionResp {
+            uuid,
+            name: "vm".to_string(),
+            number_of_cores: 1,
+            memory_size: 1024,
+            disk_size: 1,
+            disk_type: DiskType::default(),
+            volume_uuid: None,
+            image_uuid: Uuid::new_v4(),
+            public_key_uuid: Uuid::new_v4(),
+            network_uuid: Uuid::new_v4(),
+            internal_ip: Ipv4Addr::new(10, 0, 0, 2),
+            tap_name: "tap0".to_string(),
+            mac_address: "02:00:00:00:00:01".to_string(),
+            owner_id: "owner".to_string(),
+            project_id: project_id.to_string(),
+            created_at: Utc::now(),
+            created_by: "owner".to_string(),
+        }
+    }
+
+    fn context(project_id: &str, is_admin: bool) -> UserContext {
+        UserContext {
+            token: String::new(),
+            user_id: "user".to_string(),
+            project_id: project_id.to_string(),
+            is_admin: is_admin.to_string(),
+            project_role: "member".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_check_description() {
+        let uuid = Uuid::new_v4();
+
+        // the virtual_machine of the own project, or of every project for an admin
+        assert!(
+            check_description(
+                &description(uuid, "project"),
+                &uuid,
+                &context("project", false)
+            )
+            .is_ok()
+        );
+        assert!(
+            check_description(
+                &description(uuid, "other"),
+                &uuid,
+                &context("project", true)
+            )
+            .is_ok()
+        );
+
+        // a foreign project
+        assert!(matches!(
+            check_description(
+                &description(uuid, "other"),
+                &uuid,
+                &context("project", false)
+            ),
+            Err(ErrorResponse::Forbidden(_))
+        ));
+        // another virtual_machine than the requested one, also for an admin
+        assert!(matches!(
+            check_description(
+                &description(Uuid::new_v4(), "project"),
+                &uuid,
+                &context("project", true)
+            ),
+            Err(ErrorResponse::BadRequest(_))
+        ));
+    }
 }

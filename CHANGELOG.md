@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `ReserveVirtualMachine` / `CreateVirtualMachine` of the Go-SDK have a new parameter for the
       disk-type and the volume
     - `MigrateVirtualMachine` of the Go-SDK has the new parameter `live`
+- sakura migration import sends the internal API-key to an address of the request (#1257):
+    - `source_address` was removed from the internal migration-requests `migration/internal` and
+      `migration/live/receive/internal` of sakura, the target host reads the source host from
+      hanami instead
 
 ### Added
 
@@ -119,6 +123,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - the auth-middlewares check the decoded path, which is used by the router, so a path like
       `/v1alpha/host/interna%6C` is handled as internal endpoint and needs the internal port and
       the internal API-key
+- sakura migration import sends the internal API-key to an address of the request (#1257):
+    - the target host reads the source host of a migration from hanami, so its internal API-key
+      is only sent to a registered sakura-host
+    - the description of the source host is rejected, if it belongs to another virtual machine
+      or to a foreign project of a user, who is not an admin
 
 ## v0.24.0
 

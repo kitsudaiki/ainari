@@ -53,28 +53,22 @@ pub struct VirtualMachineMigrateResp {
 }
 
 /// Request to the target sakura-host to take over a virtual_machine, which was prepared by the
-/// source sakura-host
+/// source sakura-host. The source host is not part of the request, the target host reads it from
+/// hanami, so it never sends its internal API-key to an address of the request.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct MigrationImportReq {
     /// The virtual_machine keeps its UUID on the new host
     pub virtual_machine_uuid: Uuid,
-    /// Internal address of the source sakura-host, where the files are pulled from
-    #[validate(length(min = 1))]
-    pub source_address: String,
     /// Boot the virtual_machine after the import, because it was running before the migration
     pub boot: bool,
 }
 
 /// Request to the target sakura-host to prepare the receipt of a running virtual_machine, whose
-/// root-disk is a volume
+/// root-disk is a volume. Like for `MigrationImportReq`, the source host is read from hanami.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct MigrationLiveReceiveReq {
     /// The virtual_machine keeps its UUID on the new host
     pub virtual_machine_uuid: Uuid,
-    /// Internal address of the source sakura-host, where the description and the seed-image are
-    /// pulled from
-    #[validate(length(min = 1))]
-    pub source_address: String,
     /// One-time token of the migration, which the source has to present for the channel
     #[validate(length(min = 16))]
     pub migration_token: String,
