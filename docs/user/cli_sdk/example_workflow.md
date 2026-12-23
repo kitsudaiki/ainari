@@ -148,5 +148,5 @@ IP. The same workflow is also used for automated testing within the project with
     ./ainarictl backup restore --force -w <BACKUP_UUID>
     ```
 
-    See [Backups](cli_sdk_docu.md#backups) for the backup of a whole project and the other
+    See [Backups](backups.md) for the backup of a whole project and the other
     options of the restore.
