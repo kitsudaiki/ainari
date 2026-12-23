@@ -113,6 +113,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   react on its api anymore, can be killed
 - new architecture overview in the docs (SVG), which groups the components by hosts
 
+### Fixed
+
+- internal endpoints reachable over the external port with percent-encoded paths (#1256):
+    - the auth-middlewares check the decoded path, which is used by the router, so a path like
+      `/v1alpha/host/interna%6C` is handled as internal endpoint and needs the internal port and
+      the internal API-key
+
 ## v0.24.0
 
 ### BREAKING-CHANGES

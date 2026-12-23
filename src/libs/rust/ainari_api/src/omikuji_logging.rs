@@ -23,7 +23,7 @@ use actix_web::{
 use once_cell::sync::Lazy;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use crate::auth_middleware::is_internal_endpoint;
+use crate::auth_middleware::{is_internal_endpoint, routed_path};
 
 use ainari_api_structs::log_structs::{AuditLogAddInternalReq, ErrorLogAddInternalReq};
 use ainari_api_structs::user_context::UserContext;
@@ -199,7 +199,7 @@ impl RequestInfo {
             endpoint: truncate(req.uri().to_string(), MAX_AUDIT_ENDPOINT_LENGTH),
             user_id,
             project_id,
-            is_internal: is_internal_endpoint(req.path()),
+            is_internal: is_internal_endpoint(routed_path(req)),
         }
     }
 }

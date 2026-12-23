@@ -23,7 +23,7 @@ use actix_web::{
 use crate::core::token_handling;
 
 use ainari_api::auth_middleware::{
-    ApiValidationConfig, check_internal_endpoint_access, check_internal_request,
+    ApiValidationConfig, check_internal_endpoint_access, check_internal_request, routed_path,
 };
 use ainari_api::errors::ErrorResponse;
 use ainari_api::omikuji_logging::{RequestInfo, send_audit_log};
@@ -53,21 +53,22 @@ pub async fn authorization_middleware(
     // connection, also not for the requests, which skip the other checks below
     check_internal_endpoint_access(&req, api_validation_config)?;
 
-    // skip check for specific endpoints
-    skip_check |= uri == "/v1alpha/is_ready" && *req.method() == Method::GET;
-    skip_check |= uri == "/v1alpha/token" && *req.method() == Method::POST;
+    // skip check for specific endpoints, which are checked against the decoded path, which is
+    // also used by the router
+    let path = routed_path(&req);
+    skip_check |= path == "/v1alpha/is_ready" && *req.method() == Method::GET;
+    skip_check |= path == "/v1alpha/token" && *req.method() == Method::POST;
     // the logout is authenticated by the refresh-token in the body, so it also works with an
     // expired access-token
-    skip_check |= uri == "/v1alpha/token" && *req.method() == Method::DELETE;
-    skip_check |= uri == "/v1alpha/token/keys" && *req.method() == Method::GET;
-    skip_check |= uri == "/openapi.json" && *req.method() == Method::GET;
-    skip_check |= uri == "/v1alpha/endpoints" && *req.method() == Method::GET;
+    skip_check |= path == "/v1alpha/token" && *req.method() == Method::DELETE;
+    skip_check |= path == "/v1alpha/token/keys" && *req.method() == Method::GET;
+    skip_check |= path == "/openapi.json" && *req.method() == Method::GET;
+    skip_check |= path == "/v1alpha/endpoints" && *req.method() == Method::GET;
     skip_check |= *req.method() == Method::OPTIONS;
 
     // the other components request the token-state without a user, so it is only protected by
     // the internal api-key
-    let api_key_only =
-        req.path() == "/v1alpha/token/state/internal" && *req.method() == Method::GET;
+    let api_key_only = path == "/v1alpha/token/state/internal" && *req.method() == Method::GET;
 
     if !skip_check {
         // Verify internal requests using the configured validation rules
