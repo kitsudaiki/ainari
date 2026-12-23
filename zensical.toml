@@ -28,6 +28,11 @@ nav = [
     "user/dashboard/dashboard.md",
     { "CLI and SDK" = [
       "user/cli_sdk/cli_sdk_docu.md",
+      "user/cli_sdk/compute.md",
+      "user/cli_sdk/storage.md",
+      "user/cli_sdk/network.md",
+      "user/cli_sdk/backups.md",
+      "user/cli_sdk/administration.md",
       "user/cli_sdk/example_workflow.md",
     ] },
     { "Rest-API" = [
