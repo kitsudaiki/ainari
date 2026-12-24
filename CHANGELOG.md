@@ -129,6 +129,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - the description of the source host is rejected, if it belongs to another virtual machine
       or to a foreign project of a user, who is not an admin
 
+### Removed
+
+- Neko allows ip-changes on all interfaces of the host (#1259):
+    - the unused rules of neko for `ip tuntap`, `ip link`, `ip addr` and `ethtool` were removed,
+      so a compromised sakura can't change the network of the host over neko anymore
+
 ## v0.24.0
 
 ### BREAKING-CHANGES
