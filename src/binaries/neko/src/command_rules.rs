@@ -79,14 +79,15 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&VOLUME_MOUNT_POINT_REGEX),
             ],
         },
-        // 2. mount -t nfs4 -o hard,noatime <server>:<export> <mount-point>
+        // 2. mount -t nfs4 -o hard,noatime,nosuid,nodev,noexec <server>:<export> <mount-point>
+        //    the export never provides setuid-binaries, device-files or executables to the host
         CommandRule {
             command: "mount",
             args: vec![
                 ArgMatcher::Exact("-t"),
                 ArgMatcher::Exact("nfs4"),
                 ArgMatcher::Exact("-o"),
-                ArgMatcher::Exact("hard,noatime"),
+                ArgMatcher::Exact("hard,noatime,nosuid,nodev,noexec"),
                 ArgMatcher::Regex(&NFS_SOURCE_REGEX),
                 ArgMatcher::Regex(&VOLUME_MOUNT_POINT_REGEX),
             ],
@@ -221,7 +222,7 @@ mod tests {
                 "-t",
                 "nfs4",
                 "-o",
-                "hard,noatime",
+                "hard,noatime,nosuid,nodev,noexec",
                 "onsen:/volumes",
                 &mount_point
             ]
@@ -243,21 +244,28 @@ mod tests {
             &["1000:1000", &format!("/dev/mapper/{mapping}")]
         ));
 
-        // other options, paths and devices are rejected
+        // other options, paths and devices are rejected, also a mount, which would allow
+        // setuid-binaries, device-files or executables of the export
+        for options in [
+            "hard,noatime",
+            "hard,noatime,exec",
+            "hard,noatime,nosuid,nodev,exec",
+        ] {
+            assert!(!allowed(
+                "mount",
+                &["-t", "nfs4", "-o", options, "onsen:/volumes", &mount_point]
+            ));
+        }
         assert!(!allowed(
             "mount",
             &[
                 "-t",
                 "nfs4",
                 "-o",
-                "hard,noatime,exec",
+                "hard,noatime,nosuid,nodev,noexec",
                 "onsen:/volumes",
-                &mount_point
+                "/etc"
             ]
-        ));
-        assert!(!allowed(
-            "mount",
-            &["-t", "nfs4", "-o", "hard,noatime", "onsen:/volumes", "/etc"]
         ));
         assert!(!allowed("umount", &["/"]));
         assert!(!allowed(

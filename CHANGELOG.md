@@ -128,6 +128,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       is only sent to a registered sakura-host
     - the description of the source host is rejected, if it belongs to another virtual machine
       or to a foreign project of a user, who is not an admin
+- Neko allows NFS-mounts with setuid-binaries and device-files (#1258):
+    - the NFS-exports of the volumes are mounted with `nosuid,nodev,noexec`, and neko rejects
+      every NFS-mount without these options
 
 ### Removed
 
