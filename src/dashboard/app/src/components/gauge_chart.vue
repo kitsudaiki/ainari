@@ -127,7 +127,7 @@ const progressOffset = computed(() => {
 }
 
 .gauge-bg {
-    stroke: rgba(255, 255, 255, 0.07);
+    stroke: rgb(from var(--color-ink) r g b / 0.07);
 }
 
 .gauge-progress {

@@ -516,8 +516,9 @@ jobs:
       fail-fast: false
       matrix:
         builds:
-          - { component: "sakura",   file: "Dockerfile_services", target: "sakura" }
-          - { component: "operator", file: "Dockerfile_operator", target: ""       }
+          - { component: "sakura",    file: "Dockerfile_services",  target: "sakura" }
+          - { component: "operator",  file: "Dockerfile_operator",  target: ""       }
+          - { component: "dashboard", file: "Dockerfile_dashboard", target: ""       }
     runs-on: ubuntu-24.04
     steps:
       -

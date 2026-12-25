@@ -54,7 +54,7 @@ defineProps<{
 .overview-table.no-entries tbody tr:hover td {
     background: repeating-linear-gradient(
         -45deg,
-        rgba(255, 255, 255, 0.025) 0 2px,
+        rgb(from var(--color-ink) r g b / 0.025) 0 2px,
         transparent 2px 8px
     );
     border: 1px dashed var(--color-border-soft);

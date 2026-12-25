@@ -19,7 +19,7 @@ limitations under the License.
 .tab {
     overflow: hidden;
     display: flex;
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(from var(--color-shade) r g b / 0.3);
     border-bottom: 1px solid var(--color-border);
     clip-path: var(--chamfer-sm);
     margin-top: 0.75rem;
@@ -50,7 +50,7 @@ limitations under the License.
 }
 
 .tab button:hover {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgb(from var(--color-ink) r g b / 0.04);
     color: var(--color-text);
     filter: none;
 }

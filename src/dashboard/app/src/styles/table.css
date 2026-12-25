@@ -79,7 +79,7 @@ with a small action-button at the end
 }
 
 .overview-table tbody td {
-    background: rgba(255, 255, 255, 0.025);
+    background: rgb(from var(--color-ink) r g b / 0.025);
     color: var(--color-text);
     font-family: var(--title-font-family);
     font-weight: 500;
@@ -115,7 +115,7 @@ with a small action-button at the end
     margin-left: auto;
     width: 2.1rem;
     height: 2.1rem;
-    background: rgba(0, 0, 0, 0.35);
+    background: rgb(from var(--color-shade) r g b / 0.35);
     color: var(--color-text-light);
     border: 1px solid var(--color-border-soft);
     /* the "⋮" of the text is hidden and drawn by the pseudo-element below instead,
@@ -169,7 +169,7 @@ The tint is set on the row, so it spans the whole row instead of repeating in ev
 }
 
 .overview-table tbody tr:hover td {
-    background: rgba(255, 255, 255, 0.04);
+    background: rgb(from var(--color-ink) r g b / 0.04);
     border-color: rgb(from var(--color-highlight) r g b / 0.35);
 }
 

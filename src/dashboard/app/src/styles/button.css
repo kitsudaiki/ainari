@@ -110,7 +110,7 @@ limitations under the License.
 .icon-button img {
     width: 2rem;
     height: 2rem;
-    filter: brightness(0) invert(1); /* makes sure it shows in white */
+    filter: var(--icon-filter); /* shows the icon in the text-color of the theme */
 }
 
 .icon-button:hover {
