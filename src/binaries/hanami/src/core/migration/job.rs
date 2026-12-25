@@ -404,7 +404,6 @@ async fn move_virtual_machine(
     *progress = Progress::ImportRequested;
     let req = MigrationImportReq {
         virtual_machine_uuid: *uuid,
-        source_address: migration.source.address.clone(),
         boot: *boot,
     };
     let task = migration_clients::import_virtual_machine(
@@ -483,7 +482,6 @@ async fn move_virtual_machine_live(
     let migration_token = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
     let req = MigrationLiveReceiveReq {
         virtual_machine_uuid: *uuid,
-        source_address: migration.source.address.clone(),
         migration_token: migration_token.clone(),
     };
     let task = migration_clients::receive_live_migration(

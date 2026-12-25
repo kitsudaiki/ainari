@@ -144,9 +144,28 @@ impl ApiValidationConfig {
     }
 }
 
+/// Returns the path of a request, as it is matched against the routes.
+///
+/// The router matches the percent-decoded path, while `req.path()` still contains the encoded
+/// characters. So every decision about the requested endpoint has to be made with this path,
+/// otherwise a request against `/v1alpha/host/interna%6C` would reach the internal endpoint
+/// `/v1alpha/host/internal`, without being handled as internal endpoint.
+///
+/// # Arguments
+///
+/// * `req` - The incoming service request
+///
+/// # Returns
+///
+/// The decoded path without query-string, which is used by the router
+pub fn routed_path(req: &ServiceRequest) -> &str {
+    req.match_info().as_str()
+}
+
 /// Checks if a path belongs to an internal endpoint, which is marked by the suffix `internal`.
 ///
-/// Only the path is checked, so a query-string can not hide the suffix.
+/// Only the path is checked, so a query-string can not hide the suffix. The path has to be the
+/// decoded one of `routed_path`.
 pub(crate) fn is_internal_endpoint(path: &str) -> bool {
     path.to_lowercase().ends_with("internal")
 }
@@ -175,10 +194,10 @@ pub fn check_internal_endpoint_access(
     };
 
     let local_port = req.app_config().local_addr().port();
-    if is_internal_endpoint(req.path()) && local_port != internal_port {
+    if is_internal_endpoint(routed_path(req)) && local_port != internal_port {
         log::warn!(
             "Rejected request against internal endpoint '{}' over the external port {local_port}",
-            req.path()
+            routed_path(req)
         );
         return Err(ErrorResponse::Forbidden(
             "Internal endpoints are only reachable over the internal connection".to_string(),
@@ -222,18 +241,20 @@ pub async fn authorization_middleware(
     // connection, also not for the requests, which skip the other checks below
     check_internal_endpoint_access(&req, api_validation_config)?;
 
+    // the exceptions are checked against the decoded path, which is also used by the router
+    let path = routed_path(&req);
     // request of ready-status can be done without token
-    skip_token_check |= uri == "/v1alpha/is_ready" && *req.method() == Method::GET;
+    skip_token_check |= path == "/v1alpha/is_ready" && *req.method() == Method::GET;
     // request of openapi-specs can be done without token
-    skip_token_check |= uri == "/openapi.json";
+    skip_token_check |= path == "/openapi.json";
     // sakura-hosts can call a registration without token, because it is triggered by themself
     // without user-interaction, but this call is saved by the internal-key and registration-key,
     // which are provided by the sakura-hosts and validated in the endpoint
-    skip_token_check |= uri == "/v1alpha/host/internal" && *req.method() == Method::POST;
+    skip_token_check |= path == "/v1alpha/host/internal" && *req.method() == Method::POST;
     // internal endpoints, which are called by background-jobs without a user, are protected by
     // the internal API-key alone, which is checked below
     skip_token_check |=
-        api_validation_config.internal_endpoints_without_token && is_internal_endpoint(req.path());
+        api_validation_config.internal_endpoints_without_token && is_internal_endpoint(path);
     // options-request used by browsers also need no checks to be done
     skip_token_check |= *req.method() == Method::OPTIONS;
     skip_internal_endpoint_check |= *req.method() == Method::OPTIONS;
@@ -381,7 +402,7 @@ pub fn check_internal_request(
         *req.method()
     );
 
-    if is_internal_endpoint(req.path()) {
+    if is_internal_endpoint(routed_path(req)) {
         // get token from header
         let api_key_header = match req.headers().get("X-Internal-API-Key") {
             Some(value) => value,
@@ -573,6 +594,9 @@ mod tests {
                 get_status(public_port, "/v1alpha/host/internal"),
                 get_status(public_port, "/v1alpha/host/internal?x=1"),
                 get_status(internal_port, "/v1alpha/host/internal"),
+                get_status(public_port, "/v1alpha/host/interna%6C"),
+                get_status(public_port, "/v1alpha/host/%69nternal"),
+                get_status(internal_port, "/v1alpha/host/interna%6C"),
             )
         })
         .await
@@ -586,6 +610,19 @@ mod tests {
         assert_eq!(results.2, 403);
         assert_eq!(results.3, 403);
         assert_eq!(results.4, 200);
+        // percent-encoded paths are routed to the internal endpoint, so they are rejected as well
+        assert_eq!(results.5, 403);
+        assert_eq!(results.6, 403);
+        assert_eq!(results.7, 200);
+    }
+
+    #[test]
+    fn test_routed_path_is_decoded() {
+        let req = actix_web::test::TestRequest::get()
+            .uri("/v1alpha/host/interna%6C?x=1")
+            .to_srv_request();
+        assert_eq!(req.path(), "/v1alpha/host/interna%6C");
+        assert_eq!(routed_path(&req), "/v1alpha/host/internal");
     }
 
     #[actix_web::test]
@@ -878,6 +915,51 @@ mod tests {
         assert_eq!(results, [200, 503, 200]);
 
         handle.stop(true).await;
+    }
+
+    #[actix_web::test]
+    async fn test_internal_endpoints_need_api_key_with_encoded_path() {
+        let (miko, config) = start_verified_config().await;
+        let service = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = service.local_addr().unwrap().port();
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(web::Data::new(config.clone()))
+                .wrap(from_fn(authorization_middleware))
+                .route("/v1alpha/host/internal", web::get().to(HttpResponse::Ok))
+        })
+        .workers(1)
+        .listen(service)
+        .unwrap()
+        .run();
+        let handle = server.handle();
+        actix_rt::spawn(server);
+
+        let token = bearer(&miko.token("user", "project"));
+        let with_key = format!("{token}X-Internal-API-Key: key\r\n");
+        let results = actix_web::rt::task::spawn_blocking(move || {
+            [
+                "/v1alpha/host/internal",
+                "/v1alpha/host/interna%6C",
+                "/v1alpha/host/%69nternal",
+            ]
+            .iter()
+            .flat_map(|path| {
+                [
+                    get_status_with_headers(port, path, &token),
+                    get_status_with_headers(port, path, &with_key),
+                ]
+            })
+            .collect::<Vec<u16>>()
+        })
+        .await
+        .unwrap();
+        handle.stop(true).await;
+        miko.stop().await;
+
+        // the token of a user alone is not enough for an internal endpoint, also not with a
+        // percent-encoded path
+        assert_eq!(results, [401, 200, 401, 200, 401, 200]);
     }
 
     #[actix_web::test]

@@ -19,7 +19,6 @@ use chrono::Utc;
 use diesel::result::{DatabaseErrorKind, Error as DieselError};
 use validator::Validate;
 
-use crate::config;
 use crate::core::processing::tasks::{
     CloudHypervisorVirtualMachineMigrationImportInfo, TaskVariant,
 };
@@ -31,19 +30,21 @@ use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::migration_structs::*;
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
-use ainari_clients::virtual_machine_migration::get_migration_description;
 
 #[api_operation(
     tag = "migration",
     summary = "Import virtual_machine",
     description = r###"Take over a virtual_machine, which was prepared by another host.
 
-The description of the virtual_machine is read from the source host and the virtual_machine is
-created on this host with the same identity, owner and project, in the state `MIGRATING`. A task
+The source host is read from hanami, which still knows it as host of the virtual_machine. The
+description of the virtual_machine is read from the source host and the virtual_machine is
+created on this host with the same identity, owner and project, in the state `MIGRATING`. The
+virtual_machine must belong to the project of the user, unless the user is an admin (`403`). A task
 pulls its files from the source host afterwards and boots it with `boot`, because it was running
 before the migration. The TAP-device of the virtual_machine has to exist on this host already."###,
     error_code = 400,
     error_code = 401,
+    error_code = 403,
     error_code = 404,
     error_code = 409,
     error_code = 500
@@ -61,16 +62,10 @@ pub async fn import_virtual_machine_internal(
 
     let virtual_machine_uuid = body.virtual_machine_uuid;
 
-    // fails, if the virtual_machine is not prepared on the source host
-    let description = get_migration_description(
-        &body.source_address,
-        &context.token,
-        &config::INTERNAL_API_KEY,
-        &virtual_machine_uuid,
-        config::CONFIG.skip_tls_verification,
-    )
-    .await
-    .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
+    // the source host is read from hanami, so the internal API-key is only sent to a registered
+    // host, and the description is checked against the virtual_machine and the user
+    let (source_address, description) =
+        super::get_source_description(&virtual_machine_uuid, &context).await?;
 
     virtual_machine_table::add_virtual_machine(imported_entry(description, &context)).map_err(
         |e| match e {
@@ -89,11 +84,11 @@ pub async fn import_virtual_machine_internal(
 
     let task_description = format!(
         "Import virtual machine with UUID {virtual_machine_uuid} from {}",
-        body.source_address
+        source_address
     );
     let info = CloudHypervisorVirtualMachineMigrationImportInfo {
         vm_uuid: virtual_machine_uuid,
-        source_address: body.source_address.clone(),
+        source_address,
         boot: body.boot,
         description: task_description.clone(),
         context: context.clone(),

@@ -41,8 +41,9 @@ sequenceDiagram
     H->>SS: POST .../migration/live/prepare/internal
     Note over SS: MIGRATING, the VM keeps running
     H->>H: prepare the network on the target,<br/>the gateways still route to the source
-    H->>ST: POST .../migration/live/receive/internal {source, token}
-    ST->>SS: description and seed-image
+    H->>ST: POST .../migration/live/receive/internal {token}
+    ST->>H: GET /virtual_machine/{uuid}/host/internal (source host)
+    ST->>SS: description (UUID and project checked) and seed-image
     ST->>R: POST /volume/{uuid}/migration/internal (migration_host_uuid)
     ST->>ST: open the volume, start cloud-hypervisor,<br/>vm.receive-migration on a unix-socket
     H->>SS: POST .../migration/live/send/internal {target, token}

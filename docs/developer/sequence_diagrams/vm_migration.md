@@ -214,11 +214,12 @@ sequenceDiagram
 
 ## Step 3: import the virtual machine on the target host
 
-The target host pulls the files directly from the source host over the internal api of the source
-host. The files are sent as a single zstd-frame each, which contains the size and a checksum of the
-content. The root-disk is a sparse file, whose unused parts are zeros, which compress to almost
-nothing, so the source host needs no temporary copy of it. The target host skips the blocks of
-zeros, so the root-disk stays sparse.
+The target host reads the source host from hanami, which still knows it as host of the VM, so it
+only sends its internal API-key to a registered host. Then it pulls the files directly from the
+source host over the internal api of the source host. The files are sent as a single zstd-frame
+each, which contains the size and a checksum of the content. The root-disk is a sparse file, whose
+unused parts are zeros, which compress to almost nothing, so the source host needs no temporary
+copy of it. The target host skips the blocks of zeros, so the root-disk stays sparse.
 
 ```mermaid
 sequenceDiagram
@@ -227,9 +228,12 @@ sequenceDiagram
     participant S as sakura (source)
     participant CH as cloud-hypervisor (target)
 
-    H->>T: POST /virtual_machine/migration/internal<br/>{uuid, source_address, boot}
+    H->>T: POST /virtual_machine/migration/internal<br/>{uuid, boot}
+    T->>H: GET /virtual_machine/{uuid}/host/internal
+    H-->>T: source host (UUID, internal address)
     T->>S: GET /virtual_machine/{uuid}/migration/internal
     S-->>T: description (name, size, image, public-key,<br/>network, IP, TAP, MAC, owner, project)
+    T->>T: check UUID and project of the description
     T->>T: create the VM with the same identity,<br/>state MIGRATING
     T-->>H: task
     Note over T: task in the queue of the VM
