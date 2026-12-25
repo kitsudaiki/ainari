@@ -210,12 +210,21 @@ fn mkdir_command(mount_point: &str) -> RootCommand {
     RootCommand::new("mkdir", &["-p", mount_point])
 }
 
-/// `mount -t nfs4 -o hard,noatime <source> <mount-point>`. With `hard` a not reachable onsen-host
-/// blocks the virtual_machine instead of returning errors, which would corrupt its file-system.
+/// `mount -t nfs4 -o hard,noatime,nosuid,nodev,noexec <source> <mount-point>`. With `hard` a not
+/// reachable onsen-host blocks the virtual_machine instead of returning errors, which would corrupt
+/// its file-system. The export only contains the files of the volumes, so setuid-binaries,
+/// device-files and executables of it are never used, also not, if it was prepared by an attacker.
 fn mount_command(source: &str, mount_point: &str) -> RootCommand {
     RootCommand::new(
         "mount",
-        &["-t", "nfs4", "-o", "hard,noatime", source, mount_point],
+        &[
+            "-t",
+            "nfs4",
+            "-o",
+            "hard,noatime,nosuid,nodev,noexec",
+            source,
+            mount_point,
+        ],
     )
 }
 
@@ -282,7 +291,7 @@ mod tests {
                 "-t",
                 "nfs4",
                 "-o",
-                "hard,noatime",
+                "hard,noatime,nosuid,nodev,noexec",
                 "onsen:/volumes",
                 mount_point
             ]

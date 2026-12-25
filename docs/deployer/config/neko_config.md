@@ -15,6 +15,8 @@ environment-variables.
   `/dev/dm-<n>` they point to, so sakura needs the `/dev` of the host.
 - The NFS-exports of the onsen-hosts have to allow root of the sakura-hosts (`no_root_squash`),
   because neko opens the files of the volumes as root. Only cipher-text is stored in them.
+- The NFS-exports are only mounted with `nosuid,nodev,noexec`, so setuid-binaries, device-files
+  and executables of an export can't be used on the host.
 
 | Variable           | Default                            | Description                                                              |
 | ------------------ | ---------------------------------- | ------------------------------------------------------------------------ |

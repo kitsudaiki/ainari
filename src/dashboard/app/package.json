@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "vue": "^3.5.0",
-    "axios": "^1.6.0",
+    "axios": "^1.22.0",
     "primevue": "^3.17.0",
     "primeicons": "^6.0.1",
     "@fontsource/barlow": "^5.0.0",
