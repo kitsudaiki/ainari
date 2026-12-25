@@ -70,8 +70,8 @@ clip-path on the card would also cut off the dropdown-menus of the tables. */
 
     background: linear-gradient(
         90deg,
-        rgba(255, 255, 255, 0.035) 0%,
-        rgba(255, 255, 255, 0.01) 100%
+        rgb(from var(--color-ink) r g b / 0.035) 0%,
+        rgb(from var(--color-ink) r g b / 0.01) 100%
     );
     /* the header follows the cut of the card in the top-right corner */
     clip-path: polygon(

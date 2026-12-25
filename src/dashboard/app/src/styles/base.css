@@ -16,6 +16,10 @@ limitations under the License.
 */
 
 :root {
+    /* The dark theme is the default. The light theme overrides the base-colors below by the
+    data-theme attribute of the html-element, all other values are derived from them. */
+    color-scheme: dark;
+
     --color-background: #090d12;
     --color-bar: #0c1117; /* dark bars, like topbar and section-headers */
     --color-tile: #161d26;
@@ -42,8 +46,18 @@ limitations under the License.
     );
     --color-selected: #e2e3e5; /* light surface of selected menu-entries */
 
-    --color-border: rgba(255, 255, 255, 0.24);
-    --color-border-soft: rgba(255, 255, 255, 0.08);
+    /* Translucent tints, borders and grid-lines are drawn in the ink-color, which contrasts
+    with the background: white on the dark and dark on the light theme. Recessed surfaces
+    are shaded with the shade-color. */
+    --color-ink: #ffffff;
+    --color-shade: #000000;
+    --color-overlay: rgba(3, 6, 10, 0.72); /* behind the modals */
+    --color-vignette: rgba(0, 0, 0, 0.5); /* darkens the edges of the screen */
+    /* colors the white icon-images in the text-color of the theme */
+    --icon-filter: brightness(0) invert(1);
+
+    --color-border: rgb(from var(--color-ink) r g b / 0.24);
+    --color-border-soft: rgb(from var(--color-ink) r g b / 0.08);
 
     /* usage-levels of resources */
     --color-usage-ok: #3ccf7a;
@@ -56,14 +70,16 @@ limitations under the License.
 
     /* translucent panels, which lie above the background */
     --glass-bg: rgba(15, 20, 27, 0.84);
-    --glass-bg-strong: rgba(9, 13, 18, 0.94);
+    --glass-bg-strong: rgb(from var(--color-background) r g b / 0.94);
     --glass-blur: blur(12px) saturate(130%);
+    --glass-sheen-alpha: 0.045;
+    --glass-edge-alpha: 0.06;
     --glass-sheen: linear-gradient(
         160deg,
-        rgba(255, 255, 255, 0.045) 0%,
+        rgba(255, 255, 255, var(--glass-sheen-alpha)) 0%,
         rgba(255, 255, 255, 0) 40%
     );
-    --glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --glass-edge: inset 0 1px 0 rgba(255, 255, 255, var(--glass-edge-alpha));
 
     /*=================================================
     Chamfered corners
@@ -99,7 +115,7 @@ limitations under the License.
     /* lines along the two cuts, 1px wide like the border, mostly on the inner side of the
     cut. The gradients run to the top-right, so in the top-right corner the inner side is
     below 50% and in the bottom-left corner above 50%. */
-    --frame-diagonal-color: rgba(255, 255, 255, 0.18);
+    --frame-diagonal-color: rgb(from var(--color-ink) r g b / 0.18);
     --frame-diagonals:
         linear-gradient(
                 to top right,
@@ -140,22 +156,22 @@ limitations under the License.
     /* frame of the panels: a bit brighter in the top-left and bottom-right corner */
     --frame-gradient: linear-gradient(
         135deg,
-        rgba(255, 255, 255, 0.24) 0%,
-        rgba(255, 255, 255, 0.14) 30%,
-        rgba(255, 255, 255, 0.14) 70%,
-        rgba(255, 255, 255, 0.24) 100%
+        rgb(from var(--color-ink) r g b / 0.24) 0%,
+        rgb(from var(--color-ink) r g b / 0.14) 30%,
+        rgb(from var(--color-ink) r g b / 0.14) 70%,
+        rgb(from var(--color-ink) r g b / 0.24) 100%
     );
 
     /* fine grid of a HUD, which lies on the background. The bigger grid emphasizes every
     fourth line of the small one. */
     --hud-grid:
-        linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px) 0 0 /
+        linear-gradient(rgb(from var(--color-ink) r g b / 0.04) 1px, transparent 1px) 0 0 /
             6rem 6rem,
-        linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px)
+        linear-gradient(90deg, rgb(from var(--color-ink) r g b / 0.04) 1px, transparent 1px)
             0 0 / 6rem 6rem,
-        linear-gradient(rgba(255, 255, 255, 0.018) 1px, transparent 1px) 0 0 /
+        linear-gradient(rgb(from var(--color-ink) r g b / 0.018) 1px, transparent 1px) 0 0 /
             1.5rem 1.5rem,
-        linear-gradient(90deg, rgba(255, 255, 255, 0.018) 1px, transparent 1px)
+        linear-gradient(90deg, rgb(from var(--color-ink) r g b / 0.018) 1px, transparent 1px)
             0 0 / 1.5rem 1.5rem;
 
     /* thin line in the highlight-color, which fades out to the right */
@@ -183,6 +199,35 @@ limitations under the License.
     --box-shadow-sidebar: 0.25rem 0 0.8rem var(--color-shadow);
 }
 
+/* light theme, which can be selected in the menu of the user in the topbar */
+:root[data-theme="light"] {
+    color-scheme: light;
+
+    --color-background: #eef1f5;
+    --color-bar: #f8f9fb;
+    --color-tile: #ffffff;
+    --color-higlight-field: #e4e8ee;
+
+    --color-shadow: rgba(30, 40, 55, 0.18);
+    --color-text: #1a212b;
+    --color-text-light: #5d6878;
+
+    --color-ink: #1a212b;
+    --color-shade: #8a94a3;
+    --color-overlay: rgba(200, 207, 217, 0.6);
+    --color-vignette: rgba(120, 130, 145, 0.15);
+    --icon-filter: brightness(0) invert(0.1);
+
+    /* darker variants, which stay readable on the light background */
+    --color-usage-ok: #1fae5b;
+    --color-usage-warning: #d9a400;
+    --color-usage-critical: #e0352b;
+
+    --glass-bg: rgba(255, 255, 255, 0.84);
+    --glass-sheen-alpha: 0.5;
+    --glass-edge-alpha: 0.8;
+}
+
 /*=================================================
 Generic objects
 =================================================*/
@@ -208,7 +253,7 @@ element itself, which allows to change the color, for example on hover. */
     border: 0;
     box-sizing: border-box;
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    scrollbar-color: rgb(from var(--color-ink) r g b / 0.16) transparent;
 }
 
 *:hover {
@@ -293,7 +338,7 @@ input[type="number"],
 input[type="password"] {
     border: 0;
     outline: 0;
-    background: rgba(255, 255, 255, 0.03);
+    background: rgb(from var(--color-ink) r g b / 0.03);
     color: var(--color-text);
     border-bottom: 1px solid var(--color-border);
     padding: 0.55rem 0.75rem;
@@ -308,7 +353,7 @@ input[type="password"] {
 input[type="text"]:hover,
 input[type="number"]:hover,
 input[type="password"]:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgb(from var(--color-ink) r g b / 0.05);
 }
 
 input[type="number"] {
@@ -363,7 +408,7 @@ input::file-selector-button:hover {
 }
 
 textarea {
-    background: rgba(255, 255, 255, 0.03);
+    background: rgb(from var(--color-ink) r g b / 0.03);
     color: var(--color-text);
     border: 1px solid var(--color-border-soft);
     border-bottom-color: var(--color-border);

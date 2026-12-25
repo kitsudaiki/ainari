@@ -343,7 +343,7 @@ aside {
     display: flex;
     flex-direction: column;
     padding: 1.25rem 0 0 0;
-    background: rgba(9, 13, 18, 0.86);
+    background: rgb(from var(--color-background) r g b / 0.86);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
     border-right: 1px solid var(--color-border-soft);
@@ -384,7 +384,7 @@ aside .sidebar button.sidebar-btn {
 }
 
 aside .sidebar button.sidebar-btn:hover {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgb(from var(--color-ink) r g b / 0.04);
     color: var(--color-text);
     filter: none;
 }
@@ -545,7 +545,7 @@ aside .sidebar button.sidebar_dropdown_entry.active .pi {
     width: 100%;
     height: 2.2rem;
     --notch-color: var(--color-border);
-    background: var(--corner-notch), rgba(255, 255, 255, 0.03);
+    background: var(--corner-notch), rgb(from var(--color-ink) r g b / 0.03);
     border: 1px solid var(--color-border-soft);
     cursor: pointer;
     font-family: var(--title-font-family);
@@ -567,7 +567,7 @@ aside .sidebar button.sidebar_dropdown_entry.active .pi {
     align-items: center;
     flex-shrink: 0;
     padding: 0 0.6rem;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgb(from var(--color-ink) r g b / 0.05);
     border-right: 1px solid var(--color-border-soft);
     color: var(--color-text-light);
     font-size: 0.8rem;

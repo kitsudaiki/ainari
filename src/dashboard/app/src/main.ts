@@ -15,6 +15,7 @@
 import { createApp } from "vue";
 import App from "@/App.vue";
 import { loadConfig } from "@/config";
+import { applyTheme } from "@/theme";
 
 // Fonts are bundled with the dashboard, so it doesn't depend on any external font-server
 import "@fontsource/barlow/400.css";
@@ -27,6 +28,8 @@ import "@fontsource/barlow-semi-condensed/500.css";
 import "primeicons/primeicons.css";
 
 async function bootstrap() {
+    // applied before the config is loaded, so the page doesn't flash in the other theme
+    applyTheme();
     await loadConfig();
 
     createApp(App).mount("#app");

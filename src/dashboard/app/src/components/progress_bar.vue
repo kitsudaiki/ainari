@@ -67,7 +67,7 @@ const clampedPercentage = computed(() =>
     height: 1.5rem;
     border: 1px solid var(--color-border-soft);
     overflow: hidden;
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: rgb(from var(--color-ink) r g b / 0.04);
 }
 
 .progress-bar-fill {
@@ -117,7 +117,7 @@ const clampedPercentage = computed(() =>
     font-weight: bold;
     white-space: nowrap;
     color: var(--color-text);
-    text-shadow: 0 0 0.2rem #000000;
+    text-shadow: 0 0 0.2rem var(--color-background);
 }
 
 </style>

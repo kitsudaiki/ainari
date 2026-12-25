@@ -107,7 +107,7 @@ const label = computed(() => {
 /* the track is split into 20 segments by the mask, the fill is cut by the same mask */
 .usage-bar-track {
     height: 0.45rem;
-    background: rgba(255, 255, 255, 0.08);
+    background: rgb(from var(--color-ink) r g b / 0.08);
     mask-image: repeating-linear-gradient(
         90deg,
         #000 0 calc(5% - 2px),

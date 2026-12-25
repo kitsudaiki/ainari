@@ -36,7 +36,7 @@ limitations under the License.
     top: 100%;
     right: 0; /* align dropdown menu to the right of the button */
     margin-top: 0.3rem;
-    background: var(--glass-sheen), rgba(12, 17, 23, 0.97);
+    background: var(--glass-sheen), rgb(from var(--color-bar) r g b / 0.97);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
     border: 1px solid var(--color-border);
@@ -75,7 +75,7 @@ limitations under the License.
     font-size: 0.9rem;
     font-family: var(--text-font-family);
     color: var(--color-text);
-    background-color: rgba(255, 255, 255, 0.03);
+    background-color: rgb(from var(--color-ink) r g b / 0.03);
     border: 1px solid var(--color-border-soft);
     border-bottom-color: var(--color-border);
     padding: 0.4rem 2rem 0.4rem 0.6rem; /* add space for arrow */
@@ -101,5 +101,5 @@ limitations under the License.
 .select-dropdown option {
     padding: 0.25rem 0.5rem;
     cursor: pointer;
-    background: #0c1117;
+    background: var(--color-bar);
 }

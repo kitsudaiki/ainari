@@ -145,5 +145,5 @@ textarea.invalid_input {
 .bool-icon img {
     width: 1.2rem;
     height: 1.2rem;
-    filter: brightness(0) invert(1); /* makes sure it shows in white */
+    filter: var(--icon-filter); /* shows the icon in the text-color of the theme */
 }

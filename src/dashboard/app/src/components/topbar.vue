@@ -38,6 +38,16 @@
             <div class="topbar-dropdown" v-if="open">
                 <button @click="switchProject">Switch Project</button>
                 <button @click="changePassphrase">Change Passphrase</button>
+                <!-- stops the click, so the dropdown stays open while switching the theme -->
+                <button
+                    class="theme-toggle"
+                    role="switch"
+                    :aria-checked="isLightTheme"
+                    @click.stop="toggleTheme"
+                >
+                    <span>Light Theme</span>
+                    <span class="theme-switch" :class="{ on: isLightTheme }"></span>
+                </button>
                 <button @click="logout">Logout</button>
             </div>
         </div>
@@ -46,6 +56,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount, computed } from "vue";
+import { theme, setTheme } from "@/theme";
 
 const logo = new URL("../assets/ainari_logo_mini_transparent.png", import.meta.url).href;
 
@@ -97,6 +108,13 @@ function changePassphrase() {
     open.value = false;
 }
 
+const isLightTheme = computed(() => theme.value === "light");
+
+// switch between the dark and the light theme
+function toggleTheme() {
+    setTheme(isLightTheme.value ? "dark" : "light");
+}
+
 // logout
 function logout() {
     emit("logout");
@@ -140,8 +158,8 @@ function stringToHslColor(str: string): string {
     color: var(--color-text);
     background: linear-gradient(
         180deg,
-        rgba(12, 17, 23, 0.96) 0%,
-        rgba(9, 13, 18, 0.9) 100%
+        rgb(from var(--color-bar) r g b / 0.96) 0%,
+        rgb(from var(--color-background) r g b / 0.9) 100%
     );
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
@@ -273,7 +291,7 @@ border of the sidebar. */
     top: calc(100% + 0.45rem);
     right: 0;
 
-    background: var(--glass-sheen), rgba(12, 17, 23, 0.97);
+    background: var(--glass-sheen), rgb(from var(--color-bar) r g b / 0.97);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
     box-shadow: var(--box-shadow-header);
@@ -301,5 +319,55 @@ border of the sidebar. */
     background: var(--color-highlight);
     color: var(--color-on-highlight);
     filter: none;
+}
+
+.theme-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+/* small toggle-switch: a slot with a square knob, which turns to the highlight-color */
+.theme-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 2.2rem;
+    height: 1.1rem;
+    background: rgb(from var(--color-ink) r g b / 0.05);
+    border: 1px solid var(--color-border);
+    transition:
+        background-color 0.25s,
+        border-color 0.25s;
+}
+
+.theme-switch::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: calc(1.1rem - 6px);
+    height: calc(1.1rem - 6px);
+    background: var(--color-text-light);
+    transition: transform 0.25s;
+}
+
+.theme-switch.on {
+    background: var(--color-highlight-tint);
+    border-color: var(--color-highlight);
+}
+
+.theme-switch.on::before {
+    background: var(--color-highlight);
+    transform: translateX(1.1rem);
+}
+
+/* on the highlighted entry the switch is drawn in the text-color of the entry */
+.theme-toggle:hover .theme-switch {
+    border-color: var(--color-on-highlight);
+}
+
+.theme-toggle:hover .theme-switch::before {
+    background: var(--color-on-highlight);
 }
 </style>

@@ -97,6 +97,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       export the volumes over NFS
     - sequence-diagrams of the attachment of a volume and of the live migration
     - http-tests of the volume-endpoints of ryokan with fakes of miko, omamori and onsen
+- optional light theme for the dashboard (#1266):
+    - light theme, which can be switched by a toggle-switch in the menu of the user in the topbar
+      and is stored in the browser
 
 ### Changed
 
@@ -115,6 +118,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       volume
 - the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
   react on its api anymore, can be killed
+- the CI tests the docker-build of the dashboard also before merging, not only on `develop`
 - new architecture overview in the docs (SVG), which groups the components by hosts
 
 ### Fixed

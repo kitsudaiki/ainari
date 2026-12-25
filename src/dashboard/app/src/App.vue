@@ -410,7 +410,7 @@ onUnmounted(() => {
     background: radial-gradient(
         ellipse at center,
         transparent 50%,
-        rgba(0, 0, 0, 0.5) 100%
+        var(--color-vignette) 100%
     );
     pointer-events: none;
     z-index: -1;

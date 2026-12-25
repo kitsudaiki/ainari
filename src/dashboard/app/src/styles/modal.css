@@ -25,7 +25,7 @@ limitations under the License.
         linear-gradient(
             90deg,
             var(--color-highlight-faint) 0%,
-            rgba(255, 255, 255, 0.02) 60%
+            rgb(from var(--color-ink) r g b / 0.02) 60%
         );
     /* the bar follows the cut of the modal in the top-right corner */
     clip-path: polygon(
@@ -74,7 +74,7 @@ limitations under the License.
 }
 
 .modal-bottombar {
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(from var(--color-shade) r g b / 0.3);
     border-top: 1px solid var(--color-border-soft);
     /* the bar follows the cut of the modal in the bottom-left corner */
     clip-path: polygon(
@@ -96,7 +96,7 @@ limitations under the License.
 .modal-bottombar button {
     width: 100%;
     padding: 0.45rem;
-    background: var(--corner-notch), rgba(255, 255, 255, 0.04);
+    background: var(--corner-notch), rgb(from var(--color-ink) r g b / 0.04);
     color: var(--color-text);
     border: 1px solid var(--color-border);
     font-family: var(--title-font-family);
@@ -132,10 +132,10 @@ dark bar stays dark enough for white icons with any highlight-color. */
     background:
         repeating-linear-gradient(
             0deg,
-            rgba(0, 0, 0, 0.18) 0 1px,
+            rgb(from var(--color-shade) r g b / 0.18) 0 1px,
             transparent 1px 3px
         ),
-        rgba(3, 6, 10, 0.72);
+        var(--color-overlay);
     display: flex;
     justify-content: center;
     z-index: 1000;
@@ -170,7 +170,7 @@ the overlay. */
             transparent 50%
         ),
         var(--glass-sheen),
-        rgba(12, 17, 23, 0.97);
+        rgb(from var(--color-bar) r g b / 0.97);
     clip-path: var(--chamfer);
 }
 
