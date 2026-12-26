@@ -377,6 +377,30 @@ example to look closer at a failed one.
     `sakura-1`. The captures of step 9 run within the network-namespace of the node:
     `sudo nsenter -t $(docker inspect -f '{{.State.Pid}}' ainari-control-plane) -n tcpdump -ni br-underlay …`.
 
+## Verify the storage network
+
+The NFS-traffic of the volumes only runs over the storage network, never over `ainari-net`. This
+check runs in the docker-compose setup (`make up local`).
+
+1. Start the captures on the host, one for each network:
+
+    ```bash
+    STORAGE="br-$(docker network inspect -f '{{printf "%.12s" .Id}}' ainari_ainari-storage)"
+    NET="br-$(docker network inspect -f '{{printf "%.12s" .Id}}' ainari_ainari-net)"
+    sudo tcpdump -ni "$STORAGE" 'port 2049'   # NFS between 172.32.0.12 and 172.32.0.20/21
+    sudo tcpdump -ni "$NET" 'port 2049'       # nothing
+    ```
+
+2. Run the suite `volumes` in parallel:
+
+    ```bash
+    .venv/bin/python testing/ainari_test/vm_lifecycle_test.py --suite volumes
+    ```
+
+- The suite passes.
+- The capture on `ainari-storage` shows the NFS-traffic between `nfs` and the sakura-hosts, the one
+  on `ainari-net` stays empty.
+
 ## Test without miko
 
 The components verify the tokens themselves, so they keep working without miko.

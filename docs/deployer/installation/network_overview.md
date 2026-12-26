@@ -1,7 +1,7 @@
 # Network Overview
 
 This page shows how the interfaces of the `network` section of the
-[torii config](../config/torii_config.md) fit together.
+[torii config](../config/torii_config.md) fit together, and the storage network of the volumes.
 
 ## Interfaces
 
@@ -72,6 +72,36 @@ the underlay-address is the one, which hanami and the other gateways have to kno
 │ │VM 1│      │VM 2│              │   │ │VM 3│                          │
 │ └────┘      └────┘              │   │ └────┘                          │
 └─────────────────────────────────┘   └─────────────────────────────────┘
+```
+
+## Storage network
+
+The volumes of the VMs are files on the onsen-hosts, which the sakura-hosts mount over NFS. This
+traffic runs over a storage network of its own, which is separated from the underlay, the
+pod-network and the VMs. See [Kubernetes-installation](kubernetes_installation.md) for its setup.
+
+- Sakura-host: its interface in the storage network (`sakura.storageNetwork.iface`) is moved into
+  the pod of sakura, where neko mounts the NFS-exports.
+- Onsen-host: its interface stays on the host. The kernel-NFS-server only listens on its
+  storage-address and only exports to the subnet of the storage network.
+- The storage network carries no overlay, so the default MTU of 1500 is enough.
+
+```text
+┌──────────────────────────┐   ┌──────────────────────────┐
+│ SAKURA-HOST A            │   │ SAKURA-HOST B            │
+│ pod of sakura: neko      │   │ pod of sakura: neko      │
+│ [storage0] 10.2.0.12     │   │ [storage0] 10.2.0.13     │
+└────────────┬─────────────┘   └────────────┬─────────────┘
+             │                              │
+═════════════╪══════════════════════════════╪══════════════════
+  STORAGE NETWORK (10.2.0.0/24) – only NFS of the encrypted volumes
+═════════════╤══════════════════════════════╤══════════════════
+             │                              │
+┌────────────┴─────────────┐   ┌────────────┴─────────────┐
+│ ONSEN-HOST 1             │   │ ONSEN-HOST 2             │
+│ nfsd on 10.2.0.17        │   │ nfsd on 10.2.0.18        │
+│ export to 10.2.0.0/24    │   │ export to 10.2.0.0/24    │
+└──────────────────────────┘   └──────────────────────────┘
 ```
 
 ## Packet paths

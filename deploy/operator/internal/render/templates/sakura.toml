@@ -27,6 +27,11 @@ address = {{ quote mikoAddress }}
 mount_path = "{{ volumeMountPath }}"
 # unix-socket of the neko-sidecar, which executes the privileged steps of the volumes
 neko_socket_path = "{{ nekoSocketDir }}/neko.sock"
+{{- with .Spec.Sakura.StorageNetwork.Iface }}
+# interface of the storage network, which is moved into the pod from the outside, so sakura
+# waits for it at its start
+storage_iface = {{ quote . }}
+{{- end }}
 
 [host]
 reserved_cores = 0

@@ -690,18 +690,21 @@ spec:
                         description: |-
                           OnsenLocalBackendSpec configures the local storage-backend. The files are stored on the volume
                           of the pod. The volumes of the virtual machines are files in a directory of the node, which the
-                          deployer exports over NFS to the sakura-hosts. Without nfsExport, the onsen supports no volumes.
+                          deployer exports over NFS to the sakura-hosts over the storage network. Without nfsExport, the
+                          onsen supports no volumes.
                         properties:
                           nfsExport:
                             description: path of the NFS-export, which the sakura-hosts
                               mount
                             type: string
-                          nfsServer:
+                          storageAddresses:
+                            additionalProperties:
+                              type: string
                             description: |-
-                              address of the NFS-server, which exports volumesHostPath of the node of the onsen. Without
-                              it, every pod reports the address of its own node, so multiple replicas on different nodes,
-                              which all export the directory, are possible.
-                            type: string
+                              IPv4-address of every node of onsen in the storage network, by the name of the node. The
+                              kernel-NFS-server of the node only listens on this address. Every pod reports the address of
+                              its own node as NFS-server and fails at its start, if its node has none.
+                            type: object
                           volumesHostPath:
                             default: /var/lib/ainari/onsen-volumes
                             description: directory on the node of the onsen, which
@@ -820,6 +823,18 @@ spec:
                     format: int32
                     minimum: 0
                     type: integer
+                  storageNetwork:
+                    default: {}
+                    description: |-
+                      storage network, over which neko mounts the NFS-exports of the onsen-hosts. Required, if the
+                      onsen supports volumes.
+                    properties:
+                      iface:
+                        description: |-
+                          interface of the storage network within the pods of sakura, for example 'storage0'. Sakura
+                          waits for it and its IPv4-address at its start.
+                        type: string
+                    type: object
                   volumesHostPath:
                     default: /var/lib/ainari/sakura-volumes
                     description: |-
@@ -940,7 +955,8 @@ spec:
                       ToriiUnderlaySpec configures the underlay, over which the gateways exchange the traffic of the
                       virtual machines. By default this is the pod-network. hanami asks every gateway for the address
                       of its underlay, so it can also be a network of its own, whose interface is moved into the pods
-                      of the gateways from the outside (for example by the service ainari-underlay of testing/vagrant).
+                      of the gateways from the outside (for example by the service ainari-pod-iface@underlay of
+                      testing/vagrant).
                     properties:
                       edgeAddress:
                         description: |-
@@ -976,6 +992,12 @@ spec:
             - message: mysql.credentialsSecret is required, if mysql.deploy is disabled
               rule: self.mysql.deploy || (has(self.mysql.credentialsSecret) && size(self.mysql.credentialsSecret)
                 > 0)
+            - message: sakura.storageNetwork.iface and onsen.backend.local.storageAddresses
+                are required, if onsen.backend.local.nfsExport is set
+              rule: '!has(self.onsen.backend.local.nfsExport) || size(self.onsen.backend.local.nfsExport)
+                == 0 || (has(self.sakura.storageNetwork.iface) && size(self.sakura.storageNetwork.iface)
+                > 0 && has(self.onsen.backend.local.storageAddresses) && size(self.onsen.backend.local.storageAddresses)
+                > 0)'
           status:
             description: AinariStatus is the observed state of an ainari-stack.
             properties:

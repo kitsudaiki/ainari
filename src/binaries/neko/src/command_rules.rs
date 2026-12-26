@@ -97,7 +97,17 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
             command: "umount",
             args: vec![ArgMatcher::Regex(&VOLUME_MOUNT_POINT_REGEX)],
         },
-        // 4. losetup --direct-io=on --find --show <volume-file>
+        // 4. umount --force --lazy <mount-point>, which sakura uses for the stale mounts of a
+        //    previous pod, whose server or network may be gone
+        CommandRule {
+            command: "umount",
+            args: vec![
+                ArgMatcher::Exact("--force"),
+                ArgMatcher::Exact("--lazy"),
+                ArgMatcher::Regex(&VOLUME_MOUNT_POINT_REGEX),
+            ],
+        },
+        // 5. losetup --direct-io=on --find --show <volume-file>
         CommandRule {
             command: "losetup",
             args: vec![
@@ -107,7 +117,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&VOLUME_FILE_REGEX),
             ],
         },
-        // 5. losetup --noheadings --output NAME --associated <volume-file>
+        // 6. losetup --noheadings --output NAME --associated <volume-file>
         CommandRule {
             command: "losetup",
             args: vec![
@@ -118,7 +128,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&VOLUME_FILE_REGEX),
             ],
         },
-        // 6. losetup --list --noheadings --output BACK-FILE
+        // 7. losetup --list --noheadings --output BACK-FILE
         CommandRule {
             command: "losetup",
             args: vec![
@@ -128,7 +138,19 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Exact("BACK-FILE"),
             ],
         },
-        // 7. losetup --detach <loop-device>
+        // 8. losetup --list --noheadings --raw --output NAME,BACK-MAJ:MIN, which sakura uses to
+        //    find the loop-devices of the stale mounts by the device of their file-system
+        CommandRule {
+            command: "losetup",
+            args: vec![
+                ArgMatcher::Exact("--list"),
+                ArgMatcher::Exact("--noheadings"),
+                ArgMatcher::Exact("--raw"),
+                ArgMatcher::Exact("--output"),
+                ArgMatcher::Exact("NAME,BACK-MAJ:MIN"),
+            ],
+        },
+        // 9. losetup --detach <loop-device>
         CommandRule {
             command: "losetup",
             args: vec![
@@ -136,7 +158,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&LOOP_DEVICE_REGEX),
             ],
         },
-        // 8. cryptsetup isLuks <loop-device>
+        // 10. cryptsetup isLuks <loop-device>
         CommandRule {
             command: "cryptsetup",
             args: vec![
@@ -144,7 +166,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&LOOP_DEVICE_REGEX),
             ],
         },
-        // 9. cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2
+        // 11. cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2
         //     --pbkdf-force-iterations 1000 --key-file=- <loop-device>
         CommandRule {
             command: "cryptsetup",
@@ -161,7 +183,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&LOOP_DEVICE_REGEX),
             ],
         },
-        // 10. cryptsetup open --key-file=- <loop-device> <mapping>
+        // 12. cryptsetup open --key-file=- <loop-device> <mapping>
         CommandRule {
             command: "cryptsetup",
             args: vec![
@@ -171,7 +193,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&MAPPER_NAME_REGEX),
             ],
         },
-        // 11. cryptsetup close <mapping>
+        // 13. cryptsetup close <mapping>
         CommandRule {
             command: "cryptsetup",
             args: vec![
@@ -179,7 +201,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&MAPPER_NAME_REGEX),
             ],
         },
-        // 12. cryptsetup status <mapping>
+        // 14. cryptsetup status <mapping>
         CommandRule {
             command: "cryptsetup",
             args: vec![
@@ -187,7 +209,7 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
                 ArgMatcher::Regex(&MAPPER_NAME_REGEX),
             ],
         },
-        // 13. chown <uid>:<gid> <mapping-device>, so the unprivileged hypervisor can open it
+        // 15. chown <uid>:<gid> <mapping-device>, so the unprivileged hypervisor can open it
         CommandRule {
             command: "chown",
             args: vec![
@@ -228,6 +250,17 @@ mod tests {
             ]
         ));
         assert!(allowed("umount", &[&mount_point]));
+        assert!(allowed("umount", &["--force", "--lazy", &mount_point]));
+        assert!(allowed(
+            "losetup",
+            &[
+                "--list",
+                "--noheadings",
+                "--raw",
+                "--output",
+                "NAME,BACK-MAJ:MIN"
+            ]
+        ));
         assert!(allowed(
             "losetup",
             &["--direct-io=on", "--find", "--show", &file]
@@ -268,6 +301,18 @@ mod tests {
             ]
         ));
         assert!(!allowed("umount", &["/"]));
+        assert!(!allowed("umount", &["--force", "--lazy", "/"]));
+        assert!(!allowed("umount", &["--lazy", "--force", &mount_point]));
+        assert!(!allowed(
+            "losetup",
+            &[
+                "--list",
+                "--noheadings",
+                "--raw",
+                "--output",
+                "NAME,BACK-FILE,BACK-MAJ:MIN"
+            ]
+        ));
         assert!(!allowed(
             "losetup",
             &["--direct-io=on", "--find", "--show", "/etc/shadow"]

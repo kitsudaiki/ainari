@@ -49,12 +49,15 @@ spec:
     image: kitsudaiki/onsen:###ZARF_CONST_AINARI_VERSION###
     backend:
       local:
-        nfsServer: "###ZARF_VAR_ONSEN_NFS_SERVER###"
         nfsExport: "###ZARF_VAR_ONSEN_NFS_EXPORT###"
+        # YAML-map of the node-names, so it is not quoted
+        storageAddresses: ###ZARF_VAR_ONSEN_STORAGE_ADDRESSES###
   sakura:
     image: kitsudaiki/sakura:###ZARF_CONST_AINARI_VERSION###
     nekoImage: kitsudaiki/neko:###ZARF_CONST_AINARI_VERSION###
     kvmGid: ###ZARF_VAR_KVM_GID###
+    storageNetwork:
+      iface: "###ZARF_VAR_SAKURA_STORAGE_IFACE###"
   torii:
     image: kitsudaiki/torii:###ZARF_CONST_AINARI_VERSION###
     proxy:

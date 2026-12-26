@@ -26,6 +26,7 @@ import (
 // secrets of the namespace, which it never changes afterwards.
 // +kubebuilder:validation:XValidation:rule="self.mysql.deploy || (has(self.mysql.host) && size(self.mysql.host) > 0)",message="mysql.host is required, if mysql.deploy is disabled"
 // +kubebuilder:validation:XValidation:rule="self.mysql.deploy || (has(self.mysql.credentialsSecret) && size(self.mysql.credentialsSecret) > 0)",message="mysql.credentialsSecret is required, if mysql.deploy is disabled"
+// +kubebuilder:validation:XValidation:rule="!has(self.onsen.backend.local.nfsExport) || size(self.onsen.backend.local.nfsExport) == 0 || (has(self.sakura.storageNetwork.iface) && size(self.sakura.storageNetwork.iface) > 0 && has(self.onsen.backend.local.storageAddresses) && size(self.onsen.backend.local.storageAddresses) > 0)",message="sakura.storageNetwork.iface and onsen.backend.local.storageAddresses are required, if onsen.backend.local.nfsExport is set"
 type AinariSpec struct {
 	// settings, which apply to all components
 	// +kubebuilder:default={}
@@ -462,6 +463,22 @@ type SakuraSpec struct {
 	// +kubebuilder:default="/var/lib/ainari/sakura-volumes"
 	// +optional
 	VolumesHostPath string `json:"volumesHostPath"`
+
+	// storage network, over which neko mounts the NFS-exports of the onsen-hosts. Required, if the
+	// onsen supports volumes.
+	// +kubebuilder:default={}
+	// +optional
+	StorageNetwork SakuraStorageNetworkSpec `json:"storageNetwork"`
+}
+
+// SakuraStorageNetworkSpec configures the storage network, which carries the NFS-traffic of the
+// volumes between the sakura-hosts and the onsen-hosts instead of the pod-network. Its interface
+// is moved into the pods of sakura from the outside, like the underlay of the gateways.
+type SakuraStorageNetworkSpec struct {
+	// interface of the storage network within the pods of sakura, for example 'storage0'. Sakura
+	// waits for it and its IPv4-address at its start.
+	// +optional
+	Iface string `json:"iface,omitempty"`
 }
 
 // RyokanSpec configures ryokan, which handles the images of the virtual machines.
@@ -724,13 +741,14 @@ type OnsenBackendSpec struct {
 
 // OnsenLocalBackendSpec configures the local storage-backend. The files are stored on the volume
 // of the pod. The volumes of the virtual machines are files in a directory of the node, which the
-// deployer exports over NFS to the sakura-hosts. Without nfsExport, the onsen supports no volumes.
+// deployer exports over NFS to the sakura-hosts over the storage network. Without nfsExport, the
+// onsen supports no volumes.
 type OnsenLocalBackendSpec struct {
-	// address of the NFS-server, which exports volumesHostPath of the node of the onsen. Without
-	// it, every pod reports the address of its own node, so multiple replicas on different nodes,
-	// which all export the directory, are possible.
+	// IPv4-address of every node of onsen in the storage network, by the name of the node. The
+	// kernel-NFS-server of the node only listens on this address. Every pod reports the address of
+	// its own node as NFS-server and fails at its start, if its node has none.
 	// +optional
-	NFSServer string `json:"nfsServer,omitempty"`
+	StorageAddresses map[string]string `json:"storageAddresses,omitempty"`
 
 	// path of the NFS-export, which the sakura-hosts mount
 	// +optional
@@ -867,7 +885,8 @@ type ToriiPublicSpec struct {
 // ToriiUnderlaySpec configures the underlay, over which the gateways exchange the traffic of the
 // virtual machines. By default this is the pod-network. hanami asks every gateway for the address
 // of its underlay, so it can also be a network of its own, whose interface is moved into the pods
-// of the gateways from the outside (for example by the service ainari-underlay of testing/vagrant).
+// of the gateways from the outside (for example by the service ainari-pod-iface@underlay of
+// testing/vagrant).
 // +kubebuilder:validation:XValidation:rule="!has(self.iface) || self.iface == 'eth0' || (has(self.edgeAddress) && size(self.edgeAddress) > 0)",message="torii.underlay.edgeAddress is required, if the underlay is not the pod-network"
 type ToriiUnderlaySpec struct {
 	// interface of the underlay within the pods of all gateways

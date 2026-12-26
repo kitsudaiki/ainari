@@ -35,6 +35,11 @@
 # the api-calls of the components, runs over ainari-net (eth0). Hanami asks every gateway for its
 # address on the underlay.
 #
+# The traffic of the volumes runs over the network ainari-storage of its own, like the storage
+# network of a real deployment: only the container 'nfs' and the network-namespaces of the
+# sakura-hosts are attached to it, the latter as the interface storage0. So neko mounts the
+# NFS-exports over storage0 and not over ainari-net.
+#
 # Every gateway runs in a network-namespace, which is owned by a small holder-container
 # (torii-public-netns, torii-vmm-netns, torii-vmm-2-netns), like the pause-container of a pod in
 # kubernetes. The gateway and its sakura-host only join it. This way a gateway can be restarted
@@ -210,7 +215,8 @@ services:
 
   # NFS-server, which exports the volumes of onsen to the sakura-hosts, like the onsen-host does it
   # in a real deployment. The kernel-NFS-server needs a privileged container and the module 'nfsd'
-  # on the host.
+  # on the host. It is only attached to the storage network, so the sakura-hosts can reach it only
+  # over storage0.
   nfs:
     image: ainari/nfs:local
     build:
@@ -222,8 +228,8 @@ services:
     volumes:
       - onsen-volumes:/exports/volumes
     networks:
-      ainari-net:
-        ipv4_address: 172.30.0.12
+      ainari-storage:
+        ipv4_address: 172.32.0.12
 
   # second onsen, which is marked as backup-target, so it only stores the backups of isekai and
   # never normal images. The image is built once by onsen.
@@ -385,6 +391,10 @@ services:
       ainari-underlay:
         ipv4_address: 172.31.0.20
         interface_name: underlay0
+      # storage network, over which neko mounts the NFS-exports of the volumes
+      ainari-storage:
+        ipv4_address: 172.32.0.20
+        interface_name: storage0
 
   # gateway in front of the first sakura-host: it owns the TAP-devices of the virtual machines
   # of that host
@@ -468,7 +478,7 @@ services:
 
   # root-wrapper of sakura, which mounts the NFS-exports and opens the volumes with LUKS. It is the
   # only privileged container next to sakura and shares its network-namespace, so it reaches the
-  # NFS-server like sakura. Its mounts propagate over the shared directory to sakura.
+  # NFS-server over storage0. Its mounts propagate over the shared directory to sakura.
   neko:
     image: ainari/neko:local
     build:
@@ -525,6 +535,9 @@ services:
       ainari-underlay:
         ipv4_address: 172.31.0.21
         interface_name: underlay0
+      ainari-storage:
+        ipv4_address: 172.32.0.21
+        interface_name: storage0
 
   # gateway in front of the second sakura-host, with the same role and the same config as
   # torii-vmm, only on another address of the underlay
@@ -638,6 +651,15 @@ networks:
     ipam:
       config:
         - subnet: 172.31.0.0/24
+  # Storage network, which carries the NFS-traffic of the volumes between the container 'nfs' and
+  # the sakura-hosts. It is internal like the underlay and has the default mtu, because it carries
+  # no overlay.
+  ainari-storage:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.32.0.0/24
 
 # The setup keeps no state on purpose: every run of testing/local_stack/setup_local_stack.sh starts with
 # empty databases, so a test never sees the virtual machines of a previous run. The databases and

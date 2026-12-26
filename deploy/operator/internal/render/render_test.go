@@ -15,6 +15,9 @@
 package render_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -443,22 +446,34 @@ func TestRenderOnsenWithoutVolumes(t *testing.T) {
 	}
 }
 
-func TestRenderOnsenWithVolumes(t *testing.T) {
+// volumeSpec returns the test-spec with volumes and the storage network.
+func volumeSpec() *ainariv1alpha1.AinariSpec {
 	spec := testSpec()
-	spec.Onsen.Backend.Local.NFSServer = "192.168.56.17"
 	spec.Onsen.Backend.Local.NFSExport = "/var/lib/ainari/onsen-volumes"
-	objects := renderObjects(t, spec)
+	spec.Onsen.Backend.Local.StorageAddresses = map[string]string{
+		"ainari-onsen-2": "192.168.58.18",
+		"ainari-onsen":   "192.168.58.17",
+	}
+	spec.Sakura.StorageNetwork.Iface = "storage0"
+	return spec
+}
+
+func TestRenderOnsenWithVolumes(t *testing.T) {
+	objects := renderObjects(t, volumeSpec())
 
 	config := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
-	for _, wanted := range []string{"[storage.local]", `nfs_server = "192.168.56.17"`, `nfs_export = "/var/lib/ainari/onsen-volumes"`} {
+	for _, wanted := range []string{"[storage.local]", `nfs_server = "@STORAGE_ADDRESS@"`, `nfs_export = "/var/lib/ainari/onsen-volumes"`} {
 		if !strings.Contains(config, wanted) {
 			t.Errorf("'%s' is missing in the config of onsen:\n%s", wanted, config)
 		}
 	}
 	// the onsen of the backups never stores volumes
-	backupConfig := objects["ConfigMap/onsen-backup-config"].(*corev1.ConfigMap).Data["onsen.toml"]
-	if strings.Contains(backupConfig, "nfs_export") {
-		t.Errorf("the onsen of the backups supports volumes:\n%s", backupConfig)
+	backupConfig := objects["ConfigMap/onsen-backup-config"].(*corev1.ConfigMap)
+	if strings.Contains(backupConfig.Data["onsen.toml"], "nfs_export") {
+		t.Errorf("the onsen of the backups supports volumes:\n%s", backupConfig.Data["onsen.toml"])
+	}
+	if _, found := backupConfig.Data["storage-addresses"]; found {
+		t.Errorf("the onsen of the backups has storage-addresses")
 	}
 
 	template := objects["StatefulSet/onsen"].(*appsv1.StatefulSet).Spec.Template
@@ -483,26 +498,79 @@ func TestRenderOnsenWithVolumes(t *testing.T) {
 	}
 }
 
-func TestRenderOnsenVolumesOnEveryNode(t *testing.T) {
-	spec := testSpec()
-	spec.Onsen.Backend.Local.NFSExport = "/var/lib/ainari/onsen-volumes"
-	objects := renderObjects(t, spec)
+func TestRenderOnsenStorageAddresses(t *testing.T) {
+	objects := renderObjects(t, volumeSpec())
 
-	// without an NFS-server, every pod reports the address of its own node
-	config := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
-	if !strings.Contains(config, `nfs_server = "@NODE_IP@"`) {
-		t.Errorf("the address of the node is missing in the config of onsen:\n%s", config)
+	// the addresses are sorted by the node, so the config-map only changes with them
+	addresses := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["storage-addresses"]
+	if addresses != "ainari-onsen=192.168.58.17\nainari-onsen-2=192.168.58.18\n" {
+		t.Errorf("onsen has the storage-addresses:\n%s", addresses)
 	}
+
 	main := objects["StatefulSet/onsen"].(*appsv1.StatefulSet).Spec.Template.Spec.Containers[0]
-	if !strings.Contains(main.Command[2], "@NODE_IP@/$NODE_IP") {
-		t.Errorf("the address of the node is not set at the start: %v", main.Command)
-	}
-	hasNodeIP := false
+	hasNodeName := false
 	for _, env := range main.Env {
-		hasNodeIP = hasNodeIP || (env.Name == "NODE_IP" && env.ValueFrom.FieldRef.FieldPath == "status.hostIP")
+		hasNodeName = hasNodeName || (env.Name == "NODE_NAME" && env.ValueFrom.FieldRef.FieldPath == "spec.nodeName")
+		if env.Name == "NODE_IP" {
+			t.Errorf("onsen still gets the address of its node")
+		}
 	}
-	if !hasNodeIP {
-		t.Errorf("onsen doesn't get the address of its node")
+	if !hasNodeName {
+		t.Errorf("onsen doesn't get the name of its node")
+	}
+	if !strings.Contains(main.Command[2], "@STORAGE_ADDRESS@/$STORAGE_ADDRESS") {
+		t.Errorf("the storage-address is not set at the start: %v", main.Command)
+	}
+
+	// the lookup of the start-command finds the address of the node and fails without one
+	for node, wanted := range map[string]string{"ainari-onsen": "192.168.58.17", "ainari-onsen-2": "192.168.58.18", "other": ""} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "storage-addresses"), []byte(addresses), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		lookup := strings.SplitAfter(main.Command[2], `exit 1; fi && `)[0]
+		script := strings.ReplaceAll(lookup, "/etc/ainari/templates", dir) + `echo "$STORAGE_ADDRESS"`
+		cmd := exec.Command("/bin/sh", "-c", script)
+		cmd.Env = []string{"NODE_NAME=" + node}
+		output, err := cmd.Output()
+		if wanted == "" {
+			if err == nil {
+				t.Errorf("the start of onsen on the node '%s' without address doesn't fail", node)
+			}
+			continue
+		}
+		if err != nil || strings.TrimSpace(string(output)) != wanted {
+			t.Errorf("the node '%s' has the storage-address '%s' (%v) instead of '%s'", node, output, err, wanted)
+		}
+	}
+}
+
+func TestRenderStorageNetworkValidation(t *testing.T) {
+	for name, change := range map[string]func(*ainariv1alpha1.AinariSpec){
+		"without interface": func(spec *ainariv1alpha1.AinariSpec) { spec.Sakura.StorageNetwork.Iface = "" },
+		"without addresses": func(spec *ainariv1alpha1.AinariSpec) { spec.Onsen.Backend.Local.StorageAddresses = nil },
+		"invalid address": func(spec *ainariv1alpha1.AinariSpec) {
+			spec.Onsen.Backend.Local.StorageAddresses["ainari-onsen"] = "192.168.58.17/24"
+		},
+		"ipv6 address": func(spec *ainariv1alpha1.AinariSpec) {
+			spec.Onsen.Backend.Local.StorageAddresses["ainari-onsen"] = "fd00::17"
+		},
+		"invalid node": func(spec *ainariv1alpha1.AinariSpec) {
+			spec.Onsen.Backend.Local.StorageAddresses["a=b"] = "192.168.58.19"
+		},
+	} {
+		spec := volumeSpec()
+		change(spec)
+		if _, err := render.Render(render.Input{Namespace: "test", Spec: spec, Secrets: testSecrets()}); err == nil {
+			t.Errorf("the spec %s is accepted", name)
+		}
+	}
+
+	// without volumes, the storage network is not needed
+	spec := testSpec()
+	spec.Onsen.Backend.Local.StorageAddresses = map[string]string{"node": "invalid"}
+	if _, err := render.Render(render.Input{Namespace: "test", Spec: spec, Secrets: testSecrets()}); err != nil {
+		t.Errorf("the spec without volumes is rejected: %v", err)
 	}
 }
 
@@ -534,6 +602,9 @@ func TestRenderSakuraNeko(t *testing.T) {
 	}
 	if env["NEKO_VOLUME_PATH"] != "/var/lib/ainari/sakura/volumes" || env["NEKO_SOCKET_GID"] != "1000" {
 		t.Errorf("neko has the env %v", env)
+	}
+	if strings.Contains(config, "storage_iface") || containers["sakura"].StartupProbe != nil {
+		t.Errorf("sakura waits for an interface without storage network")
 	}
 
 	// the mounts of neko reach sakura over the node
@@ -684,5 +755,30 @@ func TestRenderIsekai(t *testing.T) {
 	onsenConfig := objects["ConfigMap/onsen-config"].(*corev1.ConfigMap).Data["onsen.toml"]
 	if !strings.Contains(onsenConfig, `address = "https://@HOSTNAME@.onsen.test.svc.cluster.local:8443"`) {
 		t.Errorf("onsen has the wrong address:\n%s", onsenConfig)
+	}
+}
+
+func TestRenderSakuraStorageNetwork(t *testing.T) {
+	objects := renderObjects(t, volumeSpec())
+	config := objects["ConfigMap/sakura-config"].(*corev1.ConfigMap).Data["sakura.toml"]
+	if !strings.Contains(config, `storage_iface = "storage0"`) {
+		t.Errorf("sakura doesn't wait for the interface of the storage network:\n%s", config)
+	}
+
+	template := objects["StatefulSet/sakura"].(*appsv1.StatefulSet).Spec.Template
+	for _, container := range template.Spec.Containers {
+		switch container.Name {
+		case "sakura":
+			if container.StartupProbe == nil || container.StartupProbe.FailureThreshold != 120 {
+				t.Errorf("sakura has no startup-probe, while it waits for the interface")
+			}
+		case "neko":
+			// neko is a pure root-wrapper and knows nothing about the storage network
+			for _, env := range container.Env {
+				if strings.HasPrefix(env.Name, "NEKO_WAIT") {
+					t.Errorf("neko has the env %s", env.Name)
+				}
+			}
+		}
 	}
 }

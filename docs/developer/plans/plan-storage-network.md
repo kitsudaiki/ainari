@@ -19,14 +19,16 @@ the gateways from the pod-network.
 
 | Topic                | Decision |
 | -------------------- | -------- |
-| Sakura-side          | Like the underlay: the interface of the storage network is moved from the outside into the pod of sakura, as `storage0` (`sakura.storageNetwork.iface`). Neko shares the network-namespace of the pod, so its NFS-mounts use this interface. Neko waits for the interface and its address, before it opens its socket, like `start_torii.sh` waits for the underlay. |
+| Sakura-side          | Like the underlay: the interface of the storage network is moved from the outside into the pod of sakura, as `storage0` (`sakura.storageNetwork.iface`, `volumes.storage_iface` of sakura). Neko shares the network-namespace of the pod, so its NFS-mounts use this interface. Sakura waits for the interface and its address at its start, before it registers at hanami, like `start_torii.sh` waits for the underlay. |
+| Neko                 | Neko stays a pure root-wrapper without logic of its own. It only gets the allow-list rules, which the cleanup of sakura needs: `losetup --list --noheadings --raw --output NAME,BACK-MAJ:MIN` and `umount --force --lazy <mount-point>`. |
 | Onsen-side           | The kernel-NFS-server stays on the onsen-host and is configured by the deployer, so a restart of the onsen-pod doesn't interrupt the I/O of the volumes. The interface of the storage network stays in the namespace of the host. `nfsd` only listens on the storage-address (`/etc/nfs.conf`, `[nfsd] host=`) and the export is only allowed for the subnet of the storage network. |
 | Address of an onsen  | The CRD gets a map node-name → storage-address (`onsen.backend.local.storageAddresses`). The onsen-pod gets its node-name over the downward-api (`spec.nodeName`) and puts the address of its node into its config as `nfs_server`, when it starts. A node without entry lets the onsen fail at the start with a clear message. |
 | Removed              | `onsen.backend.local.nfsServer` and the fallback to `status.hostIP` are removed (prototype, no conversion). |
 | Validation           | CEL-rule: if `onsen.backend.local.nfsExport` is set, `sakura.storageNetwork.iface` and `onsen.backend.local.storageAddresses` are required. |
 | MTU                  | 1500 by default. The storage network carries no overlay, so it needs no bigger MTU. Jumbo frames are the decision of the deployer. |
 | kind                 | The kind-setup has no volumes at the moment, so it gets no storage network. |
-| Mounts in the pod    | A NFS-mount keeps the network-namespace of the pod alive, after the pod is gone. In vagrant the physical interface is moved into the pod, so it would be trapped in this namespace and never come back to the host. Neko therefore releases all volumes and NFS-mounts below `NEKO_VOLUME_PATH` on `SIGTERM` and removes stale mounts of a previous pod at its start (see step S2). |
+| Mounts in the pod    | A NFS-mount keeps the network-namespace of the pod alive, after the pod is gone. In vagrant the physical interface is moved into the pod, so it would be trapped in this namespace and never come back to the host. Sakura therefore releases the stale volumes (LUKS-mappings, loop-devices, NFS-mounts) below `volumes.mount_path` at its start over neko, before it waits for the interface (see step S2). |
+| When to clean up     | Only at the start of sakura and only, if it runs in another network-namespace than the one, in which the existing mounts were created. Sakura stores the id of `/proc/self/ns/net` in `<local_vm_storage_path>/volume_mounts_netns`. A restart of the container keeps the namespace, so the LUKS-mappings stay open and the VMs with volumes are started again without the key, like before. A new pod releases them, because their NFS-mounts belong to the old namespace, and these VMs are marked as stopped. There is no cleanup on `SIGTERM`, so neko needs no special order of shutdown. |
 
 ## 3. Changes
 
@@ -37,19 +39,22 @@ the gateways from the pod-network.
     - `OnsenLocalBackendSpec.StorageAddresses map[string]string` (node-name → IPv4), `NFSServer`
       removed
     - CEL-rule of R3, regenerated deepcopy and CRD (`make manifests generate`)
-- `internal/render/sakura.go`: env `NEKO_WAIT_FOR_IFACE` of neko
+- `internal/render/sakura.go`, `templates/sakura.toml`: `volumes.storage_iface` of sakura and a
+  startup-probe, because sakura waits for the interface
 - `internal/render/onsen.go`, `templates/onsen.toml`: `NODE_NAME` over the downward-api, the map as
   file of the config-map, `@STORAGE_ADDRESS@` instead of `@NODE_IP@` in the start-command
 - `render_test.go`: tests of the new env, the address-lookup and the validation
 - `config/samples`, `deploy/zarf/ainari.yaml`: new fields, where volumes are enabled
 
-### 3.2 Neko (`src/binaries/neko`, `dockerfiles`)
+### 3.2 Sakura and neko (`src/binaries/sakura`, `src/binaries/neko`)
 
-- start: wait for the interface of `NEKO_WAIT_FOR_IFACE` with an IPv4-address, if set
-- start: release stale mounts below `NEKO_VOLUME_PATH` (LUKS-mappings, loop-devices, NFS-mounts,
-  lazy and forced, because their server or network may be gone)
-- `SIGTERM`: the same cleanup, then shutdown of the gRPC-server
-- The cleanup doesn't use the allow-list of the gRPC-commands, it is internal to neko.
+- sakura, config `volumes.storage_iface`: wait for this interface with an IPv4-address at the start
+  (route in `/proc/net/route`), before the registration at hanami
+- sakura, start: compare the network-namespace with `volume_mounts_netns` and release the stale
+  volumes below `volumes.mount_path`, if it differs (LUKS-mappings, loop-devices, NFS-mounts, lazy
+  and forced, because their server or network may be gone). Mappings, which are still in use, are
+  kept. Neko is only connected, if there is something to release.
+- neko: the two allow-list rules of the cleanup, nothing else
 
 ### 3.3 docker-compose / local stack
 
@@ -92,17 +97,16 @@ Every step is reviewed and committed before the next one starts.
 | #  | Content                                                                                  | Done when |
 | -- | ---------------------------------------------------------------------------------------- | --------- |
 | S1 | docker-compose: network `ainari-storage`, `nfs` and the namespaces of sakura in it, `onsen.toml`; docs of the local stack and the tcpdump-check in the test-guide | suite `volumes` of `testing/ainari_test` passes, `tcpdump` sees NFS only on the bridge of `ainari-storage` |
-| S2 | neko: wait for the interface, cleanup at the start and on `SIGTERM` | unit-tests of the cleanup; local stack: restart of `neko` with a mounted volume leaves no stale mount |
+| S2 | sakura: wait for the interface, cleanup of the stale volumes at the start in a new network-namespace; neko: allow-list rules of the cleanup | unit-tests of the cleanup and the rules; local stack: restart of `sakura` keeps the VM with a volume running |
 | S3 | operator: CRD, render, tests, samples, zarf; `kubernetes_installation.md`, `onsen_config.md` | `go test ./...` of the operator, `make manifests generate` without diff |
-| S4 | vagrant: libvirt-network, generic pod-interface-script, NFS-server, `ainari.yaml`; vagrant-docs | volume-VM on `ainari-sakura-1`, live migration to `ainari-sakura-2`, restart of a sakura-pod gives the interface back to the host |
+| S4 | vagrant: libvirt-network, generic pod-interface-script, NFS-server, `ainari.yaml`; vagrant-docs | volume-VM on `ainari-sakura-1`, live migration to `ainari-sakura-2`, deletion of a sakura-pod: the new pod gets the interface again |
 | S5 | `network_overview.md`, `security_concpets.md`, architecture-graphics | `make lint-docs` |
 
 ## 5. Open points
 
 - Kind gets no storage network, as long as it has no volumes. Volumes in kind would need an
   NFS-server within the node and the bridge-approach of `testing/kind/ainari-underlay.sh`.
-- Sakura doesn't stop its virtual machines on `SIGTERM`. Neko can only close a LUKS-mapping, when
-  cloud-hypervisor doesn't use it anymore, so the cleanup in S2 may have to wait for the end of
-  the sakura-container (`terminationGracePeriodSeconds`). To be checked in S2.
+- A sakura-pod, which is deleted and never recreated on its node, leaves its NFS-mounts and with
+  them the interface in the old network-namespace, until the next sakura-pod starts on this node.
 - A separate storage network per onsen-host-group (e.g. for the Ceph-backend of
   [onsen_ceph_backend_plan.md](onsen_ceph_backend_plan.md)) is not part of this plan.

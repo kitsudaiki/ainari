@@ -50,3 +50,6 @@ firmware_path = "/usr/local/share/CLOUDHV.fd"
 mount_path = "/var/lib/ainari/sakura/volumes"
 # unix-socket of neko, which executes the privileged steps of the volumes
 neko_socket_path = "/run/ainari/neko/neko.sock"
+# interface of the docker-network ainari-storage, over which the NFS-exports are mounted. Sakura
+# waits for it at its start.
+storage_iface = "storage0"

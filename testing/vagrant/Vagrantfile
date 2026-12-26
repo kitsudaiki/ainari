@@ -21,15 +21,18 @@
 #   ainari-mgmt-2    192.168.56.14   one replica of miko, hanami, ryokan, omamori, izakaya, omikuji
 #   ainari-mgmt-3    192.168.56.15   one replica of miko, hanami, ryokan, omamori, izakaya, omikuji
 #   ainari-mysql     192.168.56.16   the mysql-server, which all replicas share
-#   ainari-onsen     192.168.56.17   one onsen, which stores the images of the virtual machines
+#   ainari-onsen     192.168.56.17   one onsen, which stores the images of the virtual machines,
+#                    192.168.58.17   on the storage network
 #   ainari-onsen-2   192.168.56.18   the other onsen, onsen-backup with the backups of isekai runs
-#                                    on one of both
+#                    192.168.58.18   on one of both, on the storage network
 #   ainari-torii     192.168.56.11   the gateway at the edge of the network (torii-public),
 #                    192.168.57.11   on the underlay
 #   ainari-sakura-1  192.168.56.12   the first sakura-host with the torii in front of it,
-#                    192.168.57.12   on the underlay
+#                    192.168.57.12   on the underlay,
+#                    192.168.58.12   on the storage network
 #   ainari-sakura-2  192.168.56.13   the second sakura-host with the torii in front of it,
-#                    192.168.57.13   on the underlay
+#                    192.168.57.13   on the underlay,
+#                    192.168.58.13   on the storage network
 #
 # The dashboard runs with one replica on each of the three management-machines as well.
 #
@@ -48,12 +51,20 @@ NETWORK_MTU = 1600
 
 # Underlay of the gateways, over which they exchange the traffic of the virtual machines of ainari,
 # so it doesn't run through the pod-network of flannel. Only the gateway at the edge and the
-# sakura-hosts have an interface in it, which the service ainari-underlay moves into the pod of
-# the gateway, so the virtual machine itself doesn't configure it. The overlay of torii adds a
-# header to every packet, so the network needs a bigger mtu than 1500 to keep the full mtu for the
-# virtual machines of ainari.
+# sakura-hosts have an interface in it, which the service ainari-pod-iface@underlay moves into the
+# pod of the gateway, so the virtual machine itself doesn't configure it. The overlay of torii adds
+# a header to every packet, so the network needs a bigger mtu than 1500 to keep the full mtu for
+# the virtual machines of ainari.
 UNDERLAY_NETWORK_NAME = "ainari-vagrant-underlay"
 UNDERLAY_MTU = 1600
+
+# Storage network, over which the sakura-hosts mount the NFS-exports of the volumes of the
+# onsen-hosts, so this traffic doesn't run through the pod-network of flannel either. The
+# onsen-hosts configure their interface themselves, because their NFS-server runs on the virtual
+# machine. The interface of a sakura-host is moved into the pod of sakura by the service
+# ainari-pod-iface@storage, like the underlay. It carries no overlay, so it has the default mtu.
+STORAGE_NETWORK_NAME = "ainari-vagrant-storage"
+STORAGE_MTU = 1500
 
 # The first machine of the group management is the k3s-server. The sakura-hosts come last, because
 # ansible is attached to the last machine, see below.
@@ -62,14 +73,18 @@ NODES = [
   { name: "ainari-mgmt-2",   ip: "192.168.56.14", cpus: 2, memory: 4096, group: "management" },
   { name: "ainari-mgmt-3",   ip: "192.168.56.15", cpus: 2, memory: 4096, group: "management" },
   { name: "ainari-mysql",    ip: "192.168.56.16", cpus: 2, memory: 2048, group: "mysql" },
-  { name: "ainari-onsen",    ip: "192.168.56.17", cpus: 2, memory: 2048, group: "onsen" },
-  { name: "ainari-onsen-2",  ip: "192.168.56.18", cpus: 2, memory: 2048, group: "onsen" },
+  { name: "ainari-onsen",    ip: "192.168.56.17", cpus: 2, memory: 2048, group: "onsen",
+    storage_ip: "192.168.58.17" },
+  { name: "ainari-onsen-2",  ip: "192.168.56.18", cpus: 2, memory: 2048, group: "onsen",
+    storage_ip: "192.168.58.18" },
   { name: "ainari-torii",    ip: "192.168.56.11", cpus: 2, memory: 2048, group: "torii",
     underlay_ip: "192.168.57.11", underlay_mac: "52:54:00:a1:57:11" },
   { name: "ainari-sakura-1", ip: "192.168.56.12", cpus: 4, memory: 6144, group: "sakura",
-    underlay_ip: "192.168.57.12", underlay_mac: "52:54:00:a1:57:12" },
+    underlay_ip: "192.168.57.12", underlay_mac: "52:54:00:a1:57:12",
+    storage_ip: "192.168.58.12", storage_mac: "52:54:00:a1:58:12" },
   { name: "ainari-sakura-2", ip: "192.168.56.13", cpus: 4, memory: 6144, group: "sakura",
-    underlay_ip: "192.168.57.13", underlay_mac: "52:54:00:a1:57:13" },
+    underlay_ip: "192.168.57.13", underlay_mac: "52:54:00:a1:57:13",
+    storage_ip: "192.168.58.13", storage_mac: "52:54:00:a1:58:13" },
 ]
 
 Vagrant.configure("2") do |config|
@@ -100,6 +115,19 @@ Vagrant.configure("2") do |config|
                            libvirt__forward_mode: "none"
       end
 
+      # An interface with a mac-address is moved into the pod of sakura, like the underlay, the
+      # other ones stay on the virtual machine.
+      if node[:storage_ip]
+        storage_options = node[:storage_mac] ? { mac: node[:storage_mac], auto_config: false } : {}
+        machine.vm.network "private_network",
+                           ip: node[:storage_ip],
+                           libvirt__network_name: STORAGE_NETWORK_NAME,
+                           libvirt__mtu: STORAGE_MTU,
+                           libvirt__dhcp_enabled: false,
+                           libvirt__forward_mode: "none",
+                           **storage_options
+      end
+
       machine.vm.provider :libvirt do |libvirt|
         libvirt.cpus = node[:cpus]
         libvirt.memory = node[:memory]
@@ -126,12 +154,15 @@ Vagrant.configure("2") do |config|
               vars["underlay_ip"] = n[:underlay_ip]
               vars["underlay_mac"] = n[:underlay_mac]
             end
+            vars["storage_ip"] = n[:storage_ip] if n[:storage_ip]
+            vars["storage_mac"] = n[:storage_mac] if n[:storage_mac]
             [n[:name], vars]
           end
           ansible.extra_vars = {
             ansible_python_interpreter: "/usr/bin/python3",
             repo_dir: File.expand_path("../..", __dir__),
             underlay_mtu: UNDERLAY_MTU,
+            storage_mtu: STORAGE_MTU,
           }
         end
       end

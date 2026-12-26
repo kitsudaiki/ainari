@@ -18,6 +18,13 @@ proxies of torii use https.
     - So the api of every sakura-host is served over https by an nginx-container (`sakura-tls`,
       `sakura-2-tls`), with a certificate for `*.ainari.localhost` of the CA of the setup, see
       [Certificates](#certificates).
+- `nfs`: the NFS-server, which exports the volumes of onsen to the sakura-hosts
+- Networks:
+    - `ainari-net` (`172.30.0.0/16`): the api-calls of the components
+    - `ainari-underlay` (`172.31.0.0/24`): the traffic of the virtual machines between the
+      gateways, as `underlay0`
+    - `ainari-storage` (`172.32.0.0/24`): the NFS-traffic of the volumes between `nfs`
+      (`172.32.0.12`) and the sakura-hosts (`172.32.0.20`, `172.32.0.21`), as `storage0`
 
 ## Requirements
 

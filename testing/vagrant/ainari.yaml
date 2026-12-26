@@ -118,11 +118,15 @@ spec:
     replicas: 2
     image: ainari/onsen:local
     # Every onsen stores the volumes in the directory of its virtual machine, which the playbook
-    # exports over NFS. Without nfsServer, every onsen reports the address of its own node.
+    # exports over NFS to the storage network. Every onsen reports the storage-address of its own
+    # node, on which the NFS-server listens.
     backend:
       local:
         nfsExport: /var/lib/ainari/onsen-volumes
         volumesHostPath: /var/lib/ainari/onsen-volumes
+        storageAddresses:
+          ainari-onsen: 192.168.58.17
+          ainari-onsen-2: 192.168.58.18
 
   # one sakura-host on each of the two virtual machines with the label sakura-node
   sakura:
@@ -131,6 +135,11 @@ spec:
     nekoImage: ainari/neko:local
     # set by the playbook to the group of /dev/kvm on the sakura-hosts
     kvmGid: 992
+    # The interface of the storage network is moved into the pod of sakura by the service
+    # ainari-pod-iface@storage, which the playbook installs on the sakura-hosts. Sakura waits for
+    # it.
+    storageNetwork:
+      iface: storage0
 
   torii:
     image: ainari/torii:local
@@ -149,7 +158,8 @@ spec:
       waitForIface: veth-gw
     # The gateways exchange the traffic of the virtual machines over the underlay-network of
     # vagrant and not over the pod-network of flannel. Its interface is moved into the pods of
-    # torii-public and sakura by the service ainari-underlay, which the playbook installs there.
+    # torii-public and sakura by the service ainari-pod-iface@underlay, which the playbook installs
+    # there.
     underlay:
       iface: underlay0
       waitForIface: true

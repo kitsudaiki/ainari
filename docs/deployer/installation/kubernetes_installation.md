@@ -224,8 +224,42 @@ tags in the following steps.
 
         - The gateways in front of the sakura-hosts send everything, which they have no route
           for, to `EDGE_ADDRESS`. Hanami asks every gateway for the address of its underlay.
-          `testing/vagrant` (service `ainari-underlay`) and `testing/kind`
+          `testing/vagrant` (service `ainari-pod-iface@underlay`) and `testing/kind`
           (`testing/kind/ainari-underlay.sh`) show examples.
+
+    - Storage network
+
+        - The NFS-traffic of the volumes runs over a storage network of its own, not over the
+          pod-network. It is required, as soon as the volumes are enabled
+          (`onsen.backend.local.nfsExport`), and has the default MTU of 1500.
+        - Every sakura-node has an interface in the storage network, which is moved into the pod
+          of sakura from the outside, like the underlay. Neko shares the network of the pod, and
+          sakura waits for the interface and its IPv4-address at its start.
+        - Every onsen-node has an interface in the storage network, which stays on the node. Its
+          kernel-NFS-server only listens on the storage-address (`/etc/nfs.conf`, `[nfsd] host=`)
+          and exports the volumes only to the subnet of the storage network.
+        - Every onsen-pod reports the storage-address of its node as NFS-server and fails at its
+          start, if its node has no entry:
+
+            ```yaml
+            sakura:
+              storageNetwork:
+                iface: "STORAGE_IFACE"           # name of the interface within the sakura-pods
+            onsen:
+              backend:
+                local:
+                  nfsExport: "/var/lib/ainari/onsen-volumes"
+                  storageAddresses:              # node-name -> IPv4-address in the storage network
+                    ONSEN_NODE_1: "STORAGE_ADDRESS_1"
+                    ONSEN_NODE_2: "STORAGE_ADDRESS_2"
+            ```
+
+        - A NFS-mount keeps the network-namespace of its pod alive, after the pod is gone. So a new
+          sakura-pod releases the volumes of the previous pod at its start, which gives the
+          interface back to the node. The virtual machines with a volume of the previous pod are
+          stopped then and have to be started by their users again. A restart of only the
+          container keeps them.
+        - `testing/vagrant` (service `ainari-pod-iface@storage`) shows an example.
 
     - Encryption
 
@@ -274,11 +308,9 @@ tags in the following steps.
         - Every pod of the onsen stores the volumes in the directory
           `onsen.backend.local.volumesHostPath` of its node (default
           `/var/lib/ainari/onsen-volumes`). This directory has to be exported as `nfsExport` over
-          NFS by every node with the label `onsen-node`, with
-          `rw,sync,no_subtree_check,no_root_squash`, which is set up by the deployer, not by the
-          operator.
-        - Without `onsen.backend.local.nfsServer`, every pod reports the address of its own node
-          as NFS-server. A fixed `nfsServer` only fits a single replica.
+          NFS by every node with the label `onsen-node` to the subnet of the
+          [storage network](#installation), with `rw,sync,no_subtree_check,no_root_squash`,
+          which is set up by the deployer, not by the operator.
         - Every sakura-pod gets the privileged sidecar `neko` (`sakura.nekoImage`), which mounts
           the NFS-export below `sakura.volumesHostPath` of the node and opens the volumes with
           LUKS. The sakura-nodes need the kernel-modules `nfs` and `dm-crypt`.

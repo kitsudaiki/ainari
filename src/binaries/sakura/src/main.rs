@@ -71,6 +71,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => log::error!("Failed to mark the unfinished tasks as failed: {e}"),
     }
 
+    // The volumes of a previous pod keep its network-namespace alive, together with the interface
+    // of the storage network, so they are released, before sakura waits for this interface.
+    core::volume::stale_volumes::release_volumes_of_previous_pod();
+    if let Some(iface) = config
+        .volumes
+        .storage_iface
+        .as_deref()
+        .filter(|iface| !iface.is_empty())
+    {
+        core::volume::storage_network::wait_for_interface(iface);
+    }
+
     hanami_interaction::register_host()?;
 
     // the virtual_machines, which were running, ended together with sakura. Hanami restores
