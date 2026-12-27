@@ -248,7 +248,7 @@
           "migration"
         ],
         "summary": "Import virtual_machine",
-        "description": "Take over a virtual_machine, which was prepared by another host.\\\n\\\nThe description of the virtual_machine is read from the source host and the virtual_machine is\\\ncreated on this host with the same identity, owner and project, in the state `MIGRATING`. A task\\\npulls its files from the source host afterwards and boots it with `boot`, because it was running\\\nbefore the migration. The TAP-device of the virtual_machine has to exist on this host already.",
+        "description": "Take over a virtual_machine, which was prepared by another host.\\\n\\\nThe source host is read from hanami, which still knows it as host of the virtual_machine. The\\\ndescription of the virtual_machine is read from the source host and the virtual_machine is\\\ncreated on this host with the same identity, owner and project, in the state `MIGRATING`. The\\\nvirtual_machine must belong to the project of the user, unless the user is an admin (`403`). A task\\\npulls its files from the source host afterwards and boots it with `boot`, because it was running\\\nbefore the migration. The TAP-device of the virtual_machine has to exist on this host already.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -324,6 +324,9 @@
           "401": {
             "description": "Unauthorized"
           },
+          "403": {
+            "description": "Forbidden"
+          },
           "404": {
             "description": "Requested object not found"
           },
@@ -348,7 +351,7 @@
           "migration"
         ],
         "summary": "Receive virtual_machine live",
-        "description": "Prepare this host to receive a running virtual_machine, which was prepared by another host for its live migration.\\\n\\\nThe description of the virtual_machine is read from the source host and the virtual_machine is\\\ncreated on this host with the same identity, owner and project, in the state `MIGRATING`. A task\\\npulls its seed-image, opens its volume and starts cloud-hypervisor, which waits for the\\\nvirtual_machine. The channel of the migration is only accepted with `migration_token`. Only a\\\nvirtual_machine with a volume as root-disk can be received (`400`). The TAP-device of the\\\nvirtual_machine has to exist on this host already.",
+        "description": "Prepare this host to receive a running virtual_machine, which was prepared by another host for its live migration.\\\n\\\nThe source host is read from hanami, which still knows it as host of the virtual_machine. The\\\ndescription of the virtual_machine is read from the source host and the virtual_machine is\\\ncreated on this host with the same identity, owner and project, in the state `MIGRATING`. The\\\nvirtual_machine must belong to the project of the user, unless the user is an admin (`403`). A task\\\npulls its seed-image, opens its volume and starts cloud-hypervisor, which waits for the\\\nvirtual_machine. The channel of the migration is only accepted with `migration_token`. Only a\\\nvirtual_machine with a volume as root-disk can be received (`400`). The TAP-device of the\\\nvirtual_machine has to exist on this host already.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -423,6 +426,9 @@
           },
           "401": {
             "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
           },
           "404": {
             "description": "Requested object not found"
@@ -2501,22 +2507,16 @@
       },
       "MigrationImportReq": {
         "title": "MigrationImportReq",
-        "description": "Request to the target sakura-host to take over a virtual_machine, which was prepared by the source sakura-host",
+        "description": "Request to the target sakura-host to take over a virtual_machine, which was prepared by the source sakura-host. The source host is not part of the request, the target host reads it from hanami, so it never sends its internal API-key to an address of the request.",
         "type": "object",
         "required": [
           "boot",
-          "source_address",
           "virtual_machine_uuid"
         ],
         "properties": {
           "boot": {
             "description": "Boot the virtual_machine after the import, because it was running before the migration",
             "type": "boolean"
-          },
-          "source_address": {
-            "description": "Internal address of the source sakura-host, where the files are pulled from",
-            "type": "string",
-            "minLength": 1
           },
           "virtual_machine_uuid": {
             "description": "The virtual_machine keeps its UUID on the new host",
@@ -2527,11 +2527,10 @@
       },
       "MigrationLiveReceiveReq": {
         "title": "MigrationLiveReceiveReq",
-        "description": "Request to the target sakura-host to prepare the receipt of a running virtual_machine, whose root-disk is a volume",
+        "description": "Request to the target sakura-host to prepare the receipt of a running virtual_machine, whose root-disk is a volume. Like for `MigrationImportReq`, the source host is read from hanami.",
         "type": "object",
         "required": [
           "migration_token",
-          "source_address",
           "virtual_machine_uuid"
         ],
         "properties": {
@@ -2539,11 +2538,6 @@
             "description": "One-time token of the migration, which the source has to present for the channel",
             "type": "string",
             "minLength": 16
-          },
-          "source_address": {
-            "description": "Internal address of the source sakura-host, where the description and the seed-image are pulled from",
-            "type": "string",
-            "minLength": 1
           },
           "virtual_machine_uuid": {
             "description": "The virtual_machine keeps its UUID on the new host",
