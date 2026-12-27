@@ -243,10 +243,6 @@ pub struct VolumeSnapshotInternalReq {
     /// Size of the snapshot in GiB, which is the size of the source-volume
     #[validate(range(min = 1, max = 65536))]
     pub size: u64,
-    /// Already existing secret in the omamori, which is cloned for the snapshot. Without it, a
-    /// new secret is generated for the snapshot.
-    #[serde(default)]
-    pub secret_uuid: Option<Uuid>,
 }
 
 /// Request of a sakura-host to set the state of a snapshot-volume at the end of its creation.
@@ -338,14 +334,12 @@ mod tests {
     }
 
     #[test]
-    fn volume_snapshot_req_defaults() {
-        // the secret is optional
+    fn volume_snapshot_req_validation() {
         let req: VolumeSnapshotInternalReq = serde_json::from_str(&format!(
             r#"{{"uuid":"{}","name":"snapshot","size":10}}"#,
             Uuid::new_v4()
         ))
         .unwrap();
-        assert_eq!(req.secret_uuid, None);
         assert!(req.validate().is_ok());
     }
 }

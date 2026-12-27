@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `SAKURA_STORAGE_IFACE`
     - the container `nfs` of docker-compose is only attached to the new network `ainari-storage`
       and not to `ainari-net` anymore, `nfs_server` of the local onsen is `172.32.0.12`
+- only strong keys for the LUKS-encryption of volumes (#1261):
+    - `secret_uuid` was removed from the internal request `volume/snapshot/internal` of ryokan,
+      snapshot-volumes always get a new generated secret
 
 ### Added
 
@@ -167,6 +170,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Neko allows NFS-mounts with setuid-binaries and device-files (#1258):
     - the NFS-exports of the volumes are mounted with `nosuid,nodev,noexec`, and neko rejects
       every NFS-mount without these options
+- only strong keys for the LUKS-encryption of volumes (#1261):
+    - omamori clones secrets for volumes only from secrets of other volumes, so a secret uploaded
+      by the user never becomes the LUKS-key of a volume
+    - `secret_uuid` of a snapshot is rejected with `400` by sakura, if the root-disk is a volume
 
 ### Removed
 

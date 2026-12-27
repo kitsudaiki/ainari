@@ -168,6 +168,10 @@ pub static COMMAND_RULES: LazyLock<Vec<CommandRule>> = LazyLock::new(|| {
         },
         // 11. cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2
         //     --pbkdf-force-iterations 1000 --key-file=- <loop-device>
+        //     The key is always a random 256-bit key of the omamori, so a slow key-derivation
+        //     doesn't add any security and only the minimal number of iterations is used, which
+        //     avoids the memory and time of argon2id at every attachment. A key with less
+        //     entropy, like a secret uploaded by a user, must never be used here.
         CommandRule {
             command: "cryptsetup",
             args: vec![

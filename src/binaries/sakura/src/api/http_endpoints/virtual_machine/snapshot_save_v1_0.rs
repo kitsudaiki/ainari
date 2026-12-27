@@ -49,7 +49,8 @@ encrypted with this already existing secret of the omamori, instead of a new gen
 
 The snapshot of a root-disk, which is a volume, is a new volume with the size of the volume, which
 is marked as snapshot and counts to the volume-quota of the project. The task copies the content
-of the volume into it, both stay encrypted in the storage.
+of the volume into it, both stay encrypted in the storage. The snapshot-volume always gets a new
+generated secret, so `secret_uuid` is rejected with `400` for a root-disk, which is a volume.
 
 The virtual_machine is only paused, while its root-disk is copied. Data, which was written shortly
 before, can still be in the memory of the virtual_machine and is then missing in the snapshot.
@@ -192,14 +193,23 @@ async fn register_snapshot_image(
 ///
 /// # Returns
 ///
-/// The target of the snapshot and the secret, which encrypts it, `Conflict`, if the volume is not
-/// used by the virtual_machine, or the error of ryokan.
+/// The target of the snapshot and the secret, which encrypts it, `BadRequest`, if a secret was
+/// given, `Conflict`, if the volume is not used by the virtual_machine, or the error of ryokan.
 async fn register_snapshot_of_volume(
     endpoints: &Endpoints,
     virtual_machine_data: &VirtualMachineEntry,
     body: &TaskSnapshotSaveReq,
     context: &UserContext,
 ) -> Result<(SnapshotKind, Uuid), ErrorResponse> {
+    // the secret of a volume is its LUKS-key, which must be a random key of the omamori, so a
+    // secret of the user is never used for it
+    if body.secret_uuid.is_some() {
+        return Err(ErrorResponse::BadRequest(
+            "A snapshot of a root-disk, which is a volume, can't use an existing secret."
+                .to_string(),
+        ));
+    }
+
     let not_in_use = || {
         ErrorResponse::Conflict(format!(
             "The volume of virtual_machine '{}' is not in use by it, for example because it is \
@@ -230,7 +240,6 @@ async fn register_snapshot_of_volume(
         uuid: Uuid::new_v4(),
         name: body.name.clone(),
         size: volume.size,
-        secret_uuid: body.secret_uuid,
     };
     let snapshot = register_snapshot_volume(
         &endpoints.ryokan,

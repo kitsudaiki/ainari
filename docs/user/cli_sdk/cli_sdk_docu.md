@@ -1239,7 +1239,8 @@ end. Only a `READY` snapshot can be restored.
     Like an uploaded image, a snapshot is stored encrypted with a new generated secret. Alternatively
     an already existing [secret](#secrets) can be provided at the creation of the snapshot
     (`-s <SECRET_UUID>` in the CLI, `secret_uuid` in the SDK), which is used to encrypt the snapshot
-    instead. Like a generated secret, it is deleted together with the snapshot.
+    instead. Like a generated secret, it is deleted together with the snapshot. This is not
+    possible for the snapshot of a volume, which always gets a new generated secret.
 
 The snapshot of a virtual machine, whose root-disk is a [volume](#volumes), is no image, but a new
 volume with `is_snapshot` set:

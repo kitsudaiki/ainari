@@ -70,7 +70,7 @@ before, can still be in the memory of the virtual_machine and is then missing in
 Run 'sync' inside the virtual_machine right before creating the snapshot.
 
 With '-s SECRET_UUID', the snapshot is encrypted with this already existing secret, instead of a
-new generated secret.`,
+new generated secret. This is not possible, if the root-disk is a volume.`,
 	Args: cobra.ExactArgs(2),
 	Run: func(cmd *cobra.Command, args []string) {
 		context, err := Login()

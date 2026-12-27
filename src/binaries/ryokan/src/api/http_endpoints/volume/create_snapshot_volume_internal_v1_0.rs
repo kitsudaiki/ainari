@@ -29,9 +29,8 @@ root-disk of a virtual machine, whose root-disk is a volume.
 
 The snapshot is marked with `is_snapshot` and stays `CREATING`, until the sakura-host sets it to
 `AVAILABLE` or `ERROR` with `status/internal`. It counts to the quota `max_volume` and
-`max_volume_size` of the project immediately (`409`, if the quota is exceeded). With
-`secret_uuid`, the snapshot is encrypted with a clone of this already existing secret of the
-omamori, instead of a new generated secret.
+`max_volume_size` of the project immediately (`409`, if the quota is exceeded). The snapshot is
+always encrypted with a new generated secret of the omamori.
 
 A snapshot-volume can't be the root-disk of a virtual machine and can't be resized.
 
@@ -49,15 +48,7 @@ pub async fn create_snapshot_volume_internal(
     body.validate()
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
 
-    let volume = super::register_volume(
-        &body.uuid,
-        &body.name,
-        body.size,
-        true,
-        body.secret_uuid.as_ref(),
-        &context,
-    )
-    .await?;
+    let volume = super::register_volume(&body.uuid, &body.name, body.size, true, &context).await?;
 
     Ok(CreatedJson(super::volume_internal_resp(volume)?))
 }

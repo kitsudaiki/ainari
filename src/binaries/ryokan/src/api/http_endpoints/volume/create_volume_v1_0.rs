@@ -51,7 +51,7 @@ pub async fn create_volume(
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
 
     let volume_uuid = Uuid::new_v4();
-    super::register_volume(&volume_uuid, &body.name, body.size, false, None, &context).await?;
+    super::register_volume(&volume_uuid, &body.name, body.size, false, &context).await?;
 
     volume_table::change_volume_status(
         &volume_uuid,

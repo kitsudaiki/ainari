@@ -32,10 +32,11 @@ use ainari_api_structs::user_context::UserContext;
     summary = "Clone secret (internal)",
     description = r###"Create a new secret as copy of an existing secret with the same payload,
 
-which is owned by the given resource. A secret of the user can be cloned for every resource. A
-secret, which is owned by a resource, can only be cloned for a resource of the same kind, like the
-secret of a snapshot-volume for the copy of the snapshot during a restore, so it never becomes a
-secret of the user."###,
+which is owned by the given resource. A secret of the user can be cloned for every resource except
+volumes. A secret, which is owned by a resource, can only be cloned for a resource of the same kind,
+like the secret of a snapshot-volume for the copy of the snapshot during a restore, so it never
+becomes a secret of the user. Volumes only get clones of secrets of other volumes, because their
+secrets are the LUKS-keys and must be random keys of the omamori (`401` otherwise)."###,
     error_code = 400,
     error_code = 401,
     error_code = 404,
@@ -115,9 +116,14 @@ pub async fn clone_secret_internal(
 ///
 /// # Returns
 ///
-/// True for a secret of the user and for the secret of a resource, which is cloned for a resource
-/// of the same kind.
+/// True for the secret of a resource, which is cloned for a resource of the same kind, and for a
+/// secret of the user, which is not cloned for a volume. The secret of a volume is its LUKS-key,
+/// which is used with only a few pbkdf2-iterations, so it must be a random key of the omamori and
+/// never a secret, which was uploaded by the user.
 fn may_clone(source_owner: &str, clone_owner: &str) -> bool {
+    if clone_owner == "volume" {
+        return source_owner == "volume";
+    }
     source_owner == "user" || source_owner == clone_owner
 }
 
@@ -127,15 +133,16 @@ mod tests {
 
     #[test]
     fn test_may_clone() {
-        // a secret of the user can be used for every resource
+        // a secret of the user can be used for every resource except volumes
         assert!(may_clone("user", "image"));
-        assert!(may_clone("user", "volume"));
         assert!(may_clone("user", "user"));
+        assert!(!may_clone("user", "volume"));
 
         // the secret of a resource never becomes the secret of the user or another resource
         assert!(may_clone("volume", "volume"));
         assert!(!may_clone("volume", "user"));
         assert!(!may_clone("volume", "image"));
         assert!(!may_clone("image", "volume"));
+        assert!(!may_clone("backup", "volume"));
     }
 }
