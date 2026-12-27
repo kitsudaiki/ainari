@@ -22,6 +22,8 @@
 
 pub mod luks;
 pub mod nfs;
+pub mod stale_volumes;
+pub mod storage_network;
 
 use std::path::Path;
 

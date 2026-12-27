@@ -77,10 +77,19 @@ Volumes, which are stored by the onsen-hosts and used as root-disk of the virtua
 privileged steps, like the NFS-mount, the loop-device and LUKS, are executed by the
 [neko](neko_config.md), so sakura itself stays unprivileged. The whole section is optional.
 
+- At its start, sakura releases the stale volumes of a previous pod over neko: the LUKS-mappings,
+  loop-devices and NFS-mounts below `mount_path`. A NFS-mount would otherwise keep the
+  network-namespace of the gone pod alive, together with the interface of the storage network.
+- This only happens, if sakura runs in another network-namespace than the one of the existing
+  mounts, which it stores in `<local_vm_storage_path>/volume_mounts_netns`. After a restart of only
+  the container, the mappings stay open and the virtual machines with a volume are started again.
+- Afterwards sakura waits for `storage_iface` and its IPv4-address, before it registers at hanami.
+
 | Parameter          | Type   | Default                            | Description                                                                                       |
 | ------------------ | ------ | ---------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `mount_path`       | string | `"/var/lib/ainari/sakura/volumes"` | Directory, below which the NFS-exports of the onsen-hosts are mounted. It has to be the same as `NEKO_VOLUME_PATH` of the neko and its mounts have to be visible to sakura. |
 | `neko_socket_path` | string | `"/run/ainari/neko/neko.sock"`     | Unix-socket of the neko.                                                                          |
+| `storage_iface`    | string | –                                  | Interface of the storage network, over which the NFS-exports are mounted. Sakura waits for it at its start. |
 
 ## Example
 

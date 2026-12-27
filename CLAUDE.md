@@ -13,7 +13,8 @@
 - Besides the labels of the template, add all matching existing labels like on the other issues
   (`gh label list`), e.g. `Breaking: ...`, `Topic: ...`, `Env: ...` and `L: ...` for the
   affected languages. Don't create new labels.
-- Prefer bullet points over blocks of text in issues, where reasonable.
+- Prefer bullet points over blocks of text in issues, where reasonable. Only the description of a
+  new issue can be a block of text instead of bullet points.
 - The acceptance criteria of new issues are always checkboxes (`- [ ] ...`), not a numbered list.
 
 ## Commits and pull requests

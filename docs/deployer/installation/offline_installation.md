@@ -121,19 +121,20 @@ All commands run within the copied directory.
     are described in the step *Ainari-resource* of the
     [Kubernetes-installation](kubernetes_installation.md#installation):
 
-    | Variable            | Default   | Field of the `Ainari`-resource                         |
-    | ------------------- | --------- | ------------------------------------------------------ |
-    | `ADMIN_ID`          | `admin`   | `miko.admin.id`                                        |
-    | `ADMIN_NAME`        | `admin`   | `miko.admin.name`                                      |
-    | `FLOATING_IP_CIDR`  |           | `hanami.network.floatingIpCidr`                        |
-    | `UPLINK_IFACE`      | `veth-gw` | `torii.public.uplinkIface` and `overlayIface`          |
-    | `UPLINK_NEXT_HOP`   |           | `torii.public.uplinkNextHop`                           |
-    | `KVM_GID`           | `993`     | `sakura.kvmGid`                                        |
-    | `STRICT_SCHEDULING` | `true`    | `global.strictScheduling`                              |
-    | `GATEWAY_ENABLED`   | `true`    | `global.gateway.enabled`                               |
-    | `STORAGE_CLASS`     |           | `global.storageClass`, `local-path`, if empty          |
-    | `ONSEN_NFS_SERVER`  |           | `onsen.backend.local.nfsServer`, the node, if empty    |
-    | `ONSEN_NFS_EXPORT`  |           | `onsen.backend.local.nfsExport`, no volumes, if empty  |
+    | Variable                  | Default   | Field of the `Ainari`-resource                        |
+    | ------------------------- | --------- | ----------------------------------------------------- |
+    | `ADMIN_ID`                | `admin`   | `miko.admin.id`                                       |
+    | `ADMIN_NAME`              | `admin`   | `miko.admin.name`                                     |
+    | `FLOATING_IP_CIDR`        |           | `hanami.network.floatingIpCidr`                       |
+    | `UPLINK_IFACE`            | `veth-gw` | `torii.public.uplinkIface` and `overlayIface`         |
+    | `UPLINK_NEXT_HOP`         |           | `torii.public.uplinkNextHop`                          |
+    | `KVM_GID`                 | `993`     | `sakura.kvmGid`                                       |
+    | `STRICT_SCHEDULING`       | `true`    | `global.strictScheduling`                             |
+    | `GATEWAY_ENABLED`         | `true`    | `global.gateway.enabled`                              |
+    | `STORAGE_CLASS`           |           | `global.storageClass`, `local-path`, if empty         |
+    | `ONSEN_NFS_EXPORT`        |           | `onsen.backend.local.nfsExport`, no volumes, if empty |
+    | `ONSEN_STORAGE_ADDRESSES` | `{}`      | `onsen.backend.local.storageAddresses`, YAML-map      |
+    | `SAKURA_STORAGE_IFACE`    |           | `sakura.storageNetwork.iface`                         |
 
     Components, which already exist in the cluster, are deselected with a leading `-` in
     `--components`, for example without cert-manager:

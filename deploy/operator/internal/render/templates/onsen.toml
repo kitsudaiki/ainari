@@ -13,9 +13,10 @@ backend = {{ quote .Spec.Onsen.Backend.Type }}
 [storage.local]
 location = "/etc/ainari/onsen/"
 {{- if .Volumes }}
-# NFS-export of the directory of the volumes on the node, which the sakura-hosts mount. @NODE_IP@
-# is replaced by the address of the node of the pod, when it starts.
-nfs_server = {{ if .Spec.Onsen.Backend.Local.NFSServer }}{{ quote .Spec.Onsen.Backend.Local.NFSServer }}{{ else }}"@NODE_IP@"{{ end }}
+# NFS-export of the directory of the volumes on the node, which the sakura-hosts mount over the
+# storage network. @STORAGE_ADDRESS@ is replaced by the storage-address of the node of the pod out
+# of onsen.backend.local.storageAddresses, when it starts.
+nfs_server = "@STORAGE_ADDRESS@"
 nfs_export = {{ quote .Spec.Onsen.Backend.Local.NFSExport }}
 {{- end }}
 

@@ -28,7 +28,9 @@
 #   sakura      the sakura-hosts, each with the torii in front of it
 #
 # The gateways of the groups torii and sakura exchange the traffic of the virtual machines over an
-# underlay-network of their own, whose interface the service ainari-underlay moves into their pods.
+# underlay-network of their own, whose interface the service ainari-pod-iface@underlay moves into
+# their pods. The sakura-hosts mount the NFS-exports of the onsen-hosts over the storage network,
+# whose interface the service ainari-pod-iface@storage moves into the pods of sakura.
 #
 # Only modules of ansible-core are used, so no collections have to be installed.
 
@@ -172,18 +174,53 @@
         state: directory
         mode: "0755"
 
-    - name: Export the directory of the volumes to the private network
+    - name: Export the directory of the volumes to the storage network
       ansible.builtin.copy:
         dest: /etc/exports.d/ainari-volumes.exports
-        content: "{{ onsen_volumes_path }} 192.168.56.0/24(rw,sync,no_subtree_check,no_root_squash)\n"
+        content: "{{ onsen_volumes_path }} {{ storage_subnet }}(rw,sync,no_subtree_check,no_root_squash)\n"
         mode: "0644"
       register: exports
 
+    # The NFS-server only listens on the address of the storage network, so the volumes can't be
+    # reached over the private network or the pod-network.
+    - name: Create the directory of the additional configs of the NFS-server
+      ansible.builtin.file:
+        path: /etc/nfs.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Bind the NFS-server to the storage network
+      ansible.builtin.copy:
+        dest: /etc/nfs.conf.d/ainari-storage.conf
+        content: |
+          [nfsd]
+          host = {{ storage_ip }}
+        mode: "0644"
+      register: nfs_conf
+
+    # The NFS-server can only bind to the address, after the network is configured.
+    - name: Create the directory of the drop-ins of the NFS-server
+      ansible.builtin.file:
+        path: /etc/systemd/system/nfs-server.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Start the NFS-server after the network
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/nfs-server.service.d/ainari-storage.conf
+        content: |
+          [Unit]
+          Wants=network-online.target
+          After=network-online.target
+        mode: "0644"
+      register: nfs_unit
+
     - name: Start the NFS-server
-      ansible.builtin.service:
+      ansible.builtin.systemd_service:
         name: nfs-kernel-server
-        state: started
+        state: "{{ 'restarted' if (nfs_conf.changed or nfs_unit.changed) else 'started' }}"
         enabled: true
+        daemon_reload: true
 
     - name: Reload the exports
       ansible.builtin.command: exportfs -ra
@@ -228,61 +265,102 @@
         daemon_reload: true
 
 
-- name: Move the underlay into the pods of the gateways
+- name: Move the interfaces of the underlay and the storage network into the pods
   hosts: torii:sakura
   become: true
   vars:
-    # the gateway at the edge runs in the pod of torii-public, the gateway in front of a
-    # sakura-host in the pod of sakura
-    underlay_app: "{{ 'torii-public' if 'torii' in group_names else 'sakura' }}"
+    # The gateway at the edge runs in the pod of torii-public, the gateway in front of a
+    # sakura-host in the pod of sakura. Neko mounts the NFS-exports within the pod of sakura.
+    underlay:
+      name: underlay
+      app: "{{ 'torii-public' if 'torii' in group_names else 'sakura' }}"
+      mac: "{{ underlay_mac }}"
+      address: "{{ underlay_ip }}/24"
+      mtu: "{{ underlay_mtu }}"
+      iface: "{{ underlay_iface }}"
+    storage:
+      name: storage
+      app: sakura
+      mac: "{{ storage_mac | default('') }}"
+      address: "{{ storage_ip | default('') }}/24"
+      mtu: "{{ storage_mtu }}"
+      iface: "{{ storage_iface }}"
+    pod_ifaces: "{{ [underlay] + ([storage] if 'sakura' in group_names else []) }}"
   tasks:
-    - name: Install the underlay-script
-      ansible.builtin.copy:
-        src: files/ainari-underlay.sh
-        dest: /usr/local/bin/ainari-underlay.sh
-        mode: "0755"
-      register: underlay_script
+    # replaced by the template-service ainari-pod-iface@underlay
+    - name: Check for the old service of the underlay
+      ansible.builtin.stat:
+        path: /etc/systemd/system/ainari-underlay.service
+      register: old_underlay_service
 
-    - name: Configure the underlay of this gateway
+    - name: Stop the old service of the underlay
+      ansible.builtin.systemd_service:
+        name: ainari-underlay
+        state: stopped
+        enabled: false
+      when: old_underlay_service.stat.exists
+
+    - name: Remove the old service of the underlay
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/systemd/system/ainari-underlay.service
+        - /etc/default/ainari-underlay
+        - /usr/local/bin/ainari-underlay.sh
+
+    - name: Install the script, which moves an interface into a pod
       ansible.builtin.copy:
-        dest: /etc/default/ainari-underlay
+        src: files/ainari-pod-iface.sh
+        dest: /usr/local/bin/ainari-pod-iface.sh
+        mode: "0755"
+      register: pod_iface_script
+
+    - name: Configure the interfaces of this node
+      ansible.builtin.copy:
+        dest: "/etc/default/ainari-pod-iface-{{ item.name }}"
         mode: "0644"
         content: |
-          UNDERLAY_APP={{ underlay_app }}
-          UNDERLAY_MAC={{ underlay_mac }}
-          UNDERLAY_ADDRESS={{ underlay_ip }}/24
-          UNDERLAY_MTU={{ underlay_mtu }}
-          UNDERLAY_IFACE={{ underlay_iface }}
-      register: underlay_config
+          POD_APP={{ item.app }}
+          IFACE_MAC={{ item.mac }}
+          IFACE_ADDRESS={{ item.address }}
+          IFACE_MTU={{ item.mtu }}
+          IFACE_NAME={{ item.iface }}
+      loop: "{{ pod_ifaces }}"
+      register: pod_iface_configs
 
-    - name: Install the service of the underlay
+    - name: Install the template-service, which moves an interface into a pod
       ansible.builtin.copy:
-        dest: /etc/systemd/system/ainari-underlay.service
+        dest: /etc/systemd/system/ainari-pod-iface@.service
         mode: "0644"
         content: |
           [Unit]
-          Description=Underlay of the ainari-gateway on this node
+          Description=Interface %i of the ainari-pod on this node
           After=k3s-agent.service
           Wants=k3s-agent.service
 
           [Service]
-          EnvironmentFile=/etc/default/ainari-underlay
-          ExecStart=/usr/local/bin/ainari-underlay.sh
+          EnvironmentFile=/etc/default/ainari-pod-iface-%i
+          ExecStart=/usr/local/bin/ainari-pod-iface.sh
           Restart=always
           RestartSec=5
 
           [Install]
           WantedBy=multi-user.target
-      register: underlay_service
+      register: pod_iface_service
 
-    - name: Start the service of the underlay
+    - name: Start the services of the interfaces
       ansible.builtin.systemd_service:
-        name: ainari-underlay
+        name: "ainari-pod-iface@{{ item.name }}"
         enabled: true
         state: >-
-          {{ 'restarted' if (underlay_script.changed or underlay_config.changed or underlay_service.changed)
+          {{ 'restarted' if (pod_iface_script.changed or pod_iface_service.changed
+                             or pod_iface_configs.results[index].changed)
              else 'started' }}
         daemon_reload: true
+      loop: "{{ pod_ifaces }}"
+      loop_control:
+        index_var: index
 
 
 - name: Deploy ainari

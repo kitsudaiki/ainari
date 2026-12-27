@@ -112,6 +112,10 @@ pub struct Volumes {
     /// Path of the unix-socket of the neko, which executes the privileged commands
     #[serde(default = "default_neko_socket_path")]
     pub neko_socket_path: String,
+    /// Interface of the storage network, over which the NFS-exports are mounted. It is moved into
+    /// the network-namespace of sakura from the outside, so sakura waits for it at its start.
+    #[serde(default)]
+    pub storage_iface: Option<String>,
 }
 
 impl Default for Volumes {
@@ -119,6 +123,7 @@ impl Default for Volumes {
         Self {
             mount_path: default_volume_mount_path(),
             neko_socket_path: default_neko_socket_path(),
+            storage_iface: None,
         }
     }
 }

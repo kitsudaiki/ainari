@@ -19,21 +19,30 @@ installs k3s, cert-manager and the operator of `deploy/operator` and creates the
   management-machine, and share the mysql-server on `ainari-mysql`. So the setup also tests, that
   a request can land on any replica, because they keep their state only within the database.
 
-| Virtual machine   | Address         | Runs                                                                        |
-| ----------------- | --------------- | --------------------------------------------------------------------------- |
-| `ainari-mgmt-1`   | `192.168.56.10` | the k3s-server, one replica of miko, hanami, ryokan and omamori             |
-| `ainari-mgmt-2`   | `192.168.56.14` | one replica of miko, hanami, ryokan and omamori                             |
-| `ainari-mgmt-3`   | `192.168.56.15` | one replica of miko, hanami, ryokan and omamori                             |
-| `ainari-mysql`    | `192.168.56.16` | the mysql-server of miko, hanami, ryokan and omamori                        |
-| `ainari-onsen`    | `192.168.56.17` | one onsen, which stores the images and volumes of the virtual machines      |
-| `ainari-onsen-2`  | `192.168.56.18` | the other onsen                                                             |
-| `ainari-torii`    | `192.168.56.11` | `torii-public`, the gateway at the edge of the network, `192.168.57.11` on the underlay |
-| `ainari-sakura-1` | `192.168.56.12` | one sakura-host with the torii in front of it, `192.168.57.12` on the underlay          |
-| `ainari-sakura-2` | `192.168.56.13` | the other sakura-host with the torii in front of it, `192.168.57.13` on the underlay    |
+| Virtual machine   | Address         | Runs                                                                                                                         |
+| ----------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `ainari-mgmt-1`   | `192.168.56.10` | the k3s-server, one replica of miko, hanami, ryokan and omamori                                                              |
+| `ainari-mgmt-2`   | `192.168.56.14` | one replica of miko, hanami, ryokan and omamori                                                                              |
+| `ainari-mgmt-3`   | `192.168.56.15` | one replica of miko, hanami, ryokan and omamori                                                                              |
+| `ainari-mysql`    | `192.168.56.16` | the mysql-server of miko, hanami, ryokan and omamori                                                                         |
+| `ainari-onsen`    | `192.168.56.17` | one onsen, which stores the images and volumes of the virtual machines, `192.168.58.17` on the storage network               |
+| `ainari-onsen-2`  | `192.168.56.18` | the other onsen, `192.168.58.18` on the storage network                                                                      |
+| `ainari-torii`    | `192.168.56.11` | `torii-public`, the gateway at the edge of the network, `192.168.57.11` on the underlay                                      |
+| `ainari-sakura-1` | `192.168.56.12` | one sakura-host with the torii in front of it, `192.168.57.12` on the underlay, `192.168.58.12` on the storage network       |
+| `ainari-sakura-2` | `192.168.56.13` | the other sakura-host with the torii in front of it, `192.168.57.13` on the underlay, `192.168.58.13` on the storage network |
 
 Both onsen-machines export `/var/lib/ainari/onsen-volumes` over NFS, where their onsen stores the
 volumes of the virtual machines, and every sakura-pod has the sidecar `neko`. So the volumes and
 their live migration run here between separate kernels, unlike in the docker-compose setup.
+
+- The NFS-traffic runs over the libvirt-network `ainari-vagrant-storage` (`192.168.58.0/24`).
+- The NFS-server of an onsen-machine only listens on its address in the storage network and only
+  exports to `192.168.58.0/24`.
+- The interface of a sakura-machine in the storage network is moved into the pod of sakura as
+  `storage0` by the service `ainari-pod-iface@storage`, like the underlay by
+  `ainari-pod-iface@underlay`.
+- A new sakura-pod releases the stale NFS-mounts of the previous pod at its start, so the interface
+  comes back to the virtual machine and is moved into the new pod.
 
 ## Requirements
 

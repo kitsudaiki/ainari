@@ -22,5 +22,7 @@ backend = "local"
 location = "/tmp/onsen"
 # NFS-export of "<location>/volumes", which onsen reports to the sakura-hosts. The directory is
 # shared with the container 'nfs', which exports it as root of the pseudo-filesystem of NFSv4.
-nfs_server = "nfs"
+# The address is the one of 'nfs' in the storage network ainari-storage, like the storage-address
+# of an onsen-host in a real deployment.
+nfs_server = "172.32.0.12"
 nfs_export = "/"

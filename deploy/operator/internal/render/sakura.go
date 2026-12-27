@@ -168,6 +168,15 @@ func (r *renderer) sakuraStatefulSet() *appsv1.StatefulSet {
 		},
 	}
 
+	if spec.StorageNetwork.Iface != "" {
+		// The interface of the storage network is moved into the pod from the outside, so sakura
+		// waits for it at its start, which can take a while. Before that, it releases the volumes
+		// of a previous pod, which keep the interface in the network-namespace of that pod.
+		sakura.StartupProbe = &corev1.Probe{
+			ProbeHandler: curlReady(portsOf("sakura").Public), PeriodSeconds: 5, TimeoutSeconds: 2, FailureThreshold: 120,
+		}
+	}
+
 	// tls-termination of the torii in front of this sakura-host. Hanami reaches it on the same
 	// port as the one of the gateway at the edge.
 	toriiTLS := r.tlsSidecar("torii-tls-termination", nginxConfigName("torii"), "nginx.conf", "torii-tls-certs")

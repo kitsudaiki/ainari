@@ -27,6 +27,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `source_address` was removed from the internal migration-requests `migration/internal` and
       `migration/live/receive/internal` of sakura, the target host reads the source host from
       hanami instead
+- storage network for the volumes (#1251):
+    - the volumes require a storage network: `onsen.backend.local.nfsServer` and the fallback to the
+      address of the node were removed from the CRD, which rejects `nfsExport` without
+      `sakura.storageNetwork.iface` and `onsen.backend.local.storageAddresses`
+    - the zarf-variable `ONSEN_NFS_SERVER` was replaced by `ONSEN_STORAGE_ADDRESSES` and
+      `SAKURA_STORAGE_IFACE`
+    - the container `nfs` of docker-compose is only attached to the new network `ainari-storage`
+      and not to `ainari-net` anymore, `nfs_server` of the local onsen is `172.32.0.12`
 
 ### Added
 
@@ -100,6 +108,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - optional light theme for the dashboard (#1266):
     - light theme, which can be switched by a toggle-switch in the menu of the user in the topbar
       and is stored in the browser
+- storage network for the volumes (#1251):
+    - `sakura.storageNetwork.iface` in the CRD and `volumes.storage_iface` of sakura: interface of
+      the storage network, which is moved into the pods of sakura from the outside and which sakura
+      waits for at its start
+    - `onsen.backend.local.storageAddresses` in the CRD: storage-address of every onsen-node by
+      its name. Every onsen-pod reports the address of its node as `nfs_server` and fails at its
+      start, if its node has none.
+    - sakura releases the stale LUKS-mappings, loop-devices and NFS-mounts of a previous pod at its
+      start, if it runs in another network-namespace than the one of the mounts, so a NFS-mount
+      doesn't keep the network-namespace of a gone pod alive. A restart of only the container keeps
+      the volumes open.
+    - neko allows `losetup --list --noheadings --raw --output NAME,BACK-MAJ:MIN` and
+      `umount --force --lazy` on the mount-points of the volumes for this cleanup
+    - docker-compose: network `ainari-storage` (`172.32.0.0/24`) with the interface `storage0` in
+      the network-namespaces of the sakura-hosts
+    - vagrant: libvirt-network `ainari-vagrant-storage` (`192.168.58.0/24`), the NFS-servers of
+      the onsen-machines only listen on it and only export to it
+    - operator-test of the CEL-rule of the CRD and unit-tests of the cleanup of sakura
+    - docs of the storage network in the kubernetes-installation, the network-overview, the
+      security-concepts, the local setups and the architecture-graphics, and a check of the
+      NFS-traffic with `tcpdump` in the test-guide
 
 ### Changed
 
@@ -116,6 +145,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       a snapshot-volume for its copy during a restore
     - the internal reservation of hanami accepts the `disk_size` 0 for a virtual machine with a
       volume
+- storage network for the volumes (#1251):
+    - vagrant: `files/ainari-underlay.sh` was replaced by the generic `files/ainari-pod-iface.sh`,
+      which runs as template-service `ainari-pod-iface@underlay` and `ainari-pod-iface@storage`
 - the debian-based image of sakura contains `procps`, so a cloud-hypervisor process, which doesn't
   react on its api anymore, can be killed
 - the CI tests the docker-build of the dashboard also before merging, not only on `develop`

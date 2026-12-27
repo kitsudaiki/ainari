@@ -90,6 +90,11 @@ ports and IP-ranges.
   internal endpoints, which are only reachable over its internal port and only accept requests
   with the internal API-key and a valid user token. Ryokan and Sakura reach it over TLS within the
   cluster network.
+- **Encrypted volumes in a storage network of their own:** The volumes are encrypted with LUKS by
+  the Sakura-hosts, so the NFS-export of an Onsen-host only contains cipher-text. The NFS-traffic
+  only runs over a dedicated storage network: the NFS-server only listens on its address in this
+  network and only exports to its subnet, so it is neither reachable over the pod-network nor from
+  the VMs.
 
 ### Untrusted key generation in the backend
 
