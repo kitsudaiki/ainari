@@ -40,4 +40,4 @@ openmls_rust_crypto = "0.6"
 
 [dev-dependencies]
 serial_test = "4"
-openmls_basic_credential = "0.6"
+openmls_basic_credential = "0.7"

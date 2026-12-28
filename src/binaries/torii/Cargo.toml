@@ -47,7 +47,7 @@ aya = "0.16"
 # MLS key-exchange
 openmls = "0.10.0"
 openmls_rust_crypto = "0.6"
-openmls_basic_credential = "0.6"
+openmls_basic_credential = "0.7"
 base64 = "0.23"
 
 [build-dependencies]
