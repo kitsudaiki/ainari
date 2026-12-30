@@ -137,6 +137,8 @@ pub(crate) fn secret(state: &MlsState, vni: u32) -> Vec<u8> {
     state.groups[&vni]
         .export_secret(state.provider.crypto(), "test", b"", 32)
         .unwrap()
+        .as_slice()
+        .to_vec()
 }
 
 pub(crate) fn ip(last: u8) -> Ipv4Addr {
