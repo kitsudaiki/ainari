@@ -100,6 +100,7 @@ pub struct DesiredSa {
 pub fn derive_base(group: &MlsGroup, crypto: &impl OpenMlsCrypto) -> Result<Vec<u8>, String> {
     group
         .export_secret(crypto, BASE_EXPORTER_LABEL, b"", BASE_LENGTH)
+        .map(|secret| secret.as_slice().to_vec())
         .map_err(|e| format!("Failed to export the base secret: {e}"))
 }
 
