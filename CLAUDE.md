@@ -27,8 +27,9 @@
 ## Code style
 
 - Match the surrounding code.
-- Every Rust file starts with the Apache license header with the copyright line of the other
-  files (the CI has a license check).
+- Every source file starts with the SPDX header of the other files
+  (`SPDX-FileCopyrightText: <year> Tobias Anker <...>` and `SPDX-License-Identifier: Apache-2.0`),
+  where the year is the one, in which the file was added.
 - Functions have doc comments with `# Arguments` and `# Returns`, as in the existing code.
 - New database tables or columns need migrations for both `sqlite` and `mysql`
   (`src/binaries/<component>/migrations/`), and the matching `docs/deployer/database/<component>_db.md`
