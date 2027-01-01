@@ -8,7 +8,7 @@
 //! transaction, so the quota can't be exceeded by parallel requests and the tree never gets
 //! inconsistent.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use diesel::dsl::count_star;
@@ -18,6 +18,8 @@ use uuid::Uuid;
 
 use crate::core::object_path::join_path;
 use crate::database::db_handle;
+use ainari_api_structs::exports::ObjectExport;
+use ainari_api_structs::imports::ObjectImportResult;
 use ainari_api_structs::object_structs::ObjectKeyType;
 use ainari_api_structs::user_context::UserContext;
 
@@ -1389,6 +1391,343 @@ pub fn remove_unused_project_key(context: &UserContext) -> QueryResult<Option<Uu
     }
     let mut conn = db_handle::DB_CONN.lock();
     conn.transaction(|conn| remove_unused_object_store(conn, &context.project_id))
+}
+
+/// Lists all files and directories of the object store of a project for its export.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<Vec<ObjectEntry>>` - The entries without the running uploads
+pub fn list_objects_of_project(project: &str) -> QueryResult<Vec<ObjectEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::objects::dsl::*;
+
+    objects
+        .filter(project_id.eq(project))
+        .select(ObjectEntry::as_select())
+        .load::<ObjectEntry>(&mut *conn)
+}
+
+/// Searches a file of the object store by the name of its file on the onsen.
+///
+/// Users only get the files of their own project, admins get all files.
+///
+/// # Arguments
+/// * `entry_file_uuid` - The `file_uuid` of the file
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<ObjectEntry, enums::DbError>` - The file, or `NotFound`
+pub fn find_object_by_file_uuid(
+    entry_file_uuid: &Uuid,
+    context: &UserContext,
+) -> Result<ObjectEntry, enums::DbError> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::objects::dsl::*;
+
+    let mut query = objects
+        .filter(file_uuid.eq(entry_file_uuid.to_string()))
+        .filter(is_directory.eq(false))
+        .into_boxed();
+    if context.is_admin != true.to_string() {
+        query = query.filter(project_id.eq(context.project_id.clone()));
+    }
+    match query
+        .select(ObjectEntry::as_select())
+        .first::<ObjectEntry>(&mut *conn)
+    {
+        Ok(entry) => Ok(entry),
+        Err(diesel::result::Error::NotFound) => Err(enums::DbError::NotFound),
+        Err(e) => {
+            log::error!("Database-error: {e:?}");
+            Err(enums::DbError::InternalError)
+        }
+    }
+}
+
+/// Checks if a `file_uuid` is already used by a file or a running upload of any project.
+///
+/// # Arguments
+/// * `entry_file_uuid` - The `file_uuid`
+///
+/// # Returns
+/// * `QueryResult<bool>` - True, if the UUID is used
+pub fn is_file_uuid_taken(entry_file_uuid: &Uuid) -> QueryResult<bool> {
+    let mut conn = db_handle::DB_CONN.lock();
+    let uuid_string = entry_file_uuid.to_string();
+    let files = objects::table
+        .filter(objects::file_uuid.eq(&uuid_string))
+        .select(count_star())
+        .first::<i64>(&mut *conn)?;
+    let uploads = object_uploads::table
+        .filter(object_uploads::uuid.eq(&uuid_string))
+        .select(count_star())
+        .first::<i64>(&mut *conn)?;
+    Ok(files + uploads > 0)
+}
+
+/// Entry of a backup, which is imported into the object store.
+#[derive(Debug, Clone)]
+pub struct ObjectImportEntry {
+    /// The entry of the backup, whose secret is already mapped to its restored UUID
+    pub object: ObjectExport,
+    /// Onsen, where the file was copied to, empty for directories
+    pub onsen_address: String,
+    /// New name of the copied file on the onsen, the nil-UUID for directories
+    pub file_uuid: Uuid,
+}
+
+/// Outcome of the import of the object store.
+#[derive(Debug, Default)]
+pub struct ObjectImportOutcome {
+    /// Numbers of the imported, replaced, skipped and pruned entries
+    pub result: ObjectImportResult,
+    /// Files on the onsens, which are not used anymore and have to be deleted: the old content of
+    /// replaced and pruned files and the copies of the skipped files of the backup
+    pub unused_files: Vec<(String, Uuid)>,
+    /// Secrets, which are not used by any file anymore and have to be deleted in omamori
+    pub unused_secrets: Vec<Uuid>,
+}
+
+/// Imports the entries of a backup into the object store of a project by their paths.
+///
+/// Every imported entry gets a new UUID. A directory of the backup is merged with an existing
+/// directory of the same path. Without `force` an existing entry with the same path is kept and
+/// the entry of the backup, together with its content, is skipped; with `force` it is replaced.
+/// With `prune` all entries of the project, which are not part of the backup, are deleted. If the
+/// project has no object store yet, the secret of the backup becomes its secret. Everything is
+/// done in one transaction.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+/// * `entries` - The entries of the backup, the parents before their content
+/// * `object_secret` - The secret of the object store of the backup
+/// * `force` - Replaces existing entries with the same path
+/// * `prune` - Deletes the entries, which are not part of the backup
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<ObjectImportOutcome>` - What was imported and what has to be cleaned up
+pub fn import_objects(
+    project: &str,
+    entries: &[ObjectImportEntry],
+    object_secret: Option<Uuid>,
+    force: bool,
+    prune: bool,
+    context: &UserContext,
+) -> QueryResult<ObjectImportOutcome> {
+    if context.is_read_only() {
+        return Err(enums::permission_denied_error());
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let mut outcome = ObjectImportOutcome::default();
+        // directories of the backup and the directories of the project, they were imported into
+        let mut directories: HashMap<Uuid, Uuid> = HashMap::from([(Uuid::nil(), Uuid::nil())]);
+        // entries of the project, which are part of the backup afterwards
+        let mut kept: HashSet<Uuid> = HashSet::new();
+        let mut removed: Vec<ObjectEntry> = Vec::new();
+        let mut secrets: HashSet<Uuid> = HashSet::new();
+
+        for entry in entries {
+            let object = &entry.object;
+            secrets.extend(object.secret_uuid);
+            let skip_copy = |outcome: &mut ObjectImportOutcome| {
+                if !object.is_directory {
+                    outcome
+                        .unused_files
+                        .push((entry.onsen_address.clone(), entry.file_uuid));
+                }
+            };
+
+            // the content of a skipped directory is skipped as well
+            let Some(parent) = directories.get(&object.parent_uuid).copied() else {
+                outcome.result.skipped += 1;
+                skip_copy(&mut outcome);
+                continue;
+            };
+            let existing = find_entry(conn, project, &parent, &object.name)?;
+
+            match existing {
+                // directories are merged
+                Some(existing) if existing.is_directory && object.is_directory => {
+                    if force && existing.is_public != object.is_public {
+                        use self::objects::dsl::*;
+                        diesel::update(objects.filter(uuid.eq(existing.uuid.to_string())))
+                            .set(is_public.eq(object.is_public))
+                            .execute(conn)?;
+                    }
+                    directories.insert(object.uuid, existing.uuid);
+                    kept.insert(existing.uuid);
+                }
+                Some(existing) if !force => {
+                    outcome.result.skipped += 1;
+                    kept.insert(existing.uuid);
+                    skip_copy(&mut outcome);
+                }
+                Some(existing) => {
+                    // the replaced entry is removed together with its content
+                    let subtree = collect_subtree(conn, project, existing)?;
+                    delete_entries(conn, project, &subtree)?;
+                    removed.extend(subtree);
+                    let inserted = insert_imported(conn, project, parent, entry, context)?;
+                    if object.is_directory {
+                        directories.insert(object.uuid, inserted);
+                    }
+                    kept.insert(inserted);
+                    outcome.result.replaced += 1;
+                }
+                None => {
+                    let inserted = insert_imported(conn, project, parent, entry, context)?;
+                    if object.is_directory {
+                        directories.insert(object.uuid, inserted);
+                    }
+                    kept.insert(inserted);
+                    outcome.result.imported += 1;
+                }
+            }
+        }
+
+        if prune {
+            let pruned: Vec<ObjectEntry> = objects::table
+                .filter(objects::project_id.eq(project))
+                .select(ObjectEntry::as_select())
+                .load::<ObjectEntry>(conn)?
+                .into_iter()
+                .filter(|entry| !kept.contains(&entry.uuid))
+                .collect();
+            delete_entries(conn, project, &pruned)?;
+            outcome.result.pruned = pruned.len() as u64;
+            removed.extend(pruned);
+        }
+
+        for entry in &removed {
+            if let Some(file) = stored_file_of(entry) {
+                secrets.extend(file.secret_uuid);
+                outcome
+                    .unused_files
+                    .push((file.onsen_address, file.file_uuid));
+            }
+        }
+
+        // a project without object store gets the one of the backup
+        let store = object_stores::table
+            .filter(object_stores::project_id.eq(project))
+            .select(ObjectStoreEntry::as_select())
+            .first::<ObjectStoreEntry>(conn)
+            .optional()?;
+        let store_secret = match (store, object_secret) {
+            (Some(store), _) => Some(store.secret_uuid),
+            (None, Some(secret)) => {
+                diesel::insert_into(object_stores::table)
+                    .values(ObjectStoreEntry {
+                        uuid: Uuid::new_v4(),
+                        project_id: project.to_owned(),
+                        secret_uuid: secret,
+                        created_at: Utc::now(),
+                        created_by: context.user_id.clone(),
+                        updated_at: Utc::now(),
+                        updated_by: context.user_id.clone(),
+                    })
+                    .execute(conn)?;
+                Some(secret)
+            }
+            (None, None) => None,
+        };
+        if let Some(secret) = object_secret {
+            secrets.insert(secret);
+        }
+
+        // the secret of the object store is only released together with it
+        let mut unused = unused_secrets(conn, project, secrets)?;
+        if let Some(store_secret) = store_secret {
+            unused.remove(&store_secret);
+        }
+        if let Some(secret) = remove_unused_object_store(conn, project)? {
+            unused.insert(secret);
+        }
+        outcome.unused_secrets = unused.into_iter().collect();
+        Ok(outcome)
+    })
+}
+
+/// Deletes entries without any checks.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection within a transaction
+/// * `project` - The ID of the project
+/// * `entries` - The entries to delete
+///
+/// # Returns
+/// * `QueryResult<()>` - Ok, if all entries are deleted
+fn delete_entries(
+    conn: &mut DbConnection,
+    project: &str,
+    entries: &[ObjectEntry],
+) -> QueryResult<()> {
+    use self::objects::dsl::*;
+
+    let uuids: Vec<String> = entries.iter().map(|entry| entry.uuid.to_string()).collect();
+    for chunk in uuids.chunks(MAX_UUIDS_PER_QUERY) {
+        diesel::delete(
+            objects
+                .filter(project_id.eq(project))
+                .filter(uuid.eq_any(chunk)),
+        )
+        .execute(conn)?;
+    }
+    Ok(())
+}
+
+/// Inserts an entry of a backup with a new UUID.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection within a transaction
+/// * `project` - The ID of the project
+/// * `parent` - The directory of the project, into which the entry is imported
+/// * `entry` - The entry of the backup
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<Uuid>` - The UUID of the new entry
+fn insert_imported(
+    conn: &mut DbConnection,
+    project: &str,
+    parent: Uuid,
+    entry: &ObjectImportEntry,
+    context: &UserContext,
+) -> QueryResult<Uuid> {
+    let object = &entry.object;
+    let new_entry = ObjectEntry {
+        uuid: Uuid::new_v4(),
+        project_id: project.to_owned(),
+        parent_uuid: parent,
+        name: object.name.clone(),
+        is_directory: object.is_directory,
+        is_public: object.is_public,
+        file_uuid: entry.file_uuid,
+        onsen_address: entry.onsen_address.clone(),
+        file_size: i64::try_from(object.file_size).unwrap_or(i64::MAX),
+        content_type: object.content_type.clone(),
+        key_type: object
+            .key_type
+            .map(|key| key.to_string())
+            .unwrap_or_default(),
+        secret_uuid: object.secret_uuid.unwrap_or_else(Uuid::nil),
+        owner_id: context.user_id.clone(),
+        created_at: Utc::now(),
+        created_by: context.user_id.clone(),
+        updated_at: Utc::now(),
+        updated_by: context.user_id.clone(),
+    };
+    let uuid = new_entry.uuid;
+    diesel::insert_into(objects::table)
+        .values(new_entry)
+        .execute(conn)?;
+    Ok(uuid)
 }
 
 /// Counts the files and directories of a whole project.

@@ -531,11 +531,12 @@ pub async fn register_backup(
 /// * `token` - The authentication token for the API
 /// * `internal_api_key` - The internal API key for accessing protected endpoints
 /// * `backup_uuid` - The unique identifier of the backup
-/// * `direction` - `IntoBackup` to copy the file of an image into the package, `OutOfBackup` to
-///   copy a file of the package to a normal onsen
+/// * `direction` - `IntoBackup` to copy the file of an image or of the object store into the
+///   package, `OutOfBackup` to copy a file of the package to a normal onsen
+/// * `resource` - Kind of the resource, whose file is copied
 /// * `path` - Path of the file relative to the directory of the package
-/// * `image_uuid` - The image, whose file is copied into the package, or the new UUID of the image,
-///   under which the file is stored on the normal onsen
+/// * `resource_uuid` - The image or the `file_uuid` of the file of the object store, which is
+///   copied into the package, or the new UUID, under which the file is stored on the normal onsen
 /// * `insecure_client` - Whether to use an insecure (HTTP) client instead of HTTPS
 ///
 /// # Returns
@@ -549,8 +550,9 @@ pub async fn copy_backup_file(
     internal_api_key: &Secret,
     backup_uuid: &Uuid,
     direction: BackupCopyDirection,
+    resource: BackupResource,
     path: &str,
-    image_uuid: &Uuid,
+    resource_uuid: &Uuid,
     insecure_client: bool,
 ) -> Result<BackupCopyResp, AinariError> {
     let address = ryokan_endpoint.internal_address.clone();
@@ -559,8 +561,9 @@ pub async fn copy_backup_file(
 
     let body = BackupCopyReq {
         direction,
+        resource,
         path: path.to_owned(),
-        image_uuid: *image_uuid,
+        resource_uuid: *resource_uuid,
     };
 
     // large files take their time, so the default timeout of the client is not enough

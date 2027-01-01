@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
-use ainari_api_structs::backup_structs::BackupCopyDirection;
+use ainari_api_structs::backup_structs::{BackupCopyDirection, BackupResource};
 use ainari_api_structs::exports::{ImageExport, SecretExport};
 use ainari_api_structs::imports::{RyokanImageImport, RyokanProjectImportReq};
 use ainari_clients::backup as backup_clients;
@@ -53,6 +53,7 @@ impl Restorer<'_> {
             self.services.key(),
             &self.job.backup_uuid,
             BackupCopyDirection::OutOfBackup,
+            BackupResource::Image,
             &virtual_machine.disk.path,
             &image_uuid,
             self.services.insecure(),
@@ -89,7 +90,10 @@ impl Restorer<'_> {
                 onsen_address: copy.onsen_address,
                 file_path: copy.file_path,
             }],
+            objects: None,
+            object_secret_uuid: None,
             force: false,
+            prune: false,
             id_map: BTreeMap::new(),
         };
         import_project_images(

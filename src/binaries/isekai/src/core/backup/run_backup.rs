@@ -14,7 +14,7 @@ use super::backup_files::{
     delete_backup_content, delete_backup_secrets, file_info, write_metadata,
 };
 use super::collect_metadata::{
-    check_references, collect_images, filter_resources_of_virtual_machine,
+    check_references, collect_ryokan, filter_resources_of_virtual_machine,
     filter_secrets_of_virtual_machines,
 };
 use super::save_virtual_machines::save_virtual_machines;
@@ -92,7 +92,7 @@ async fn create_backup(
     let sakura = save_virtual_machines(job, backup, services, &hanami.virtual_machines).await?;
 
     let ryokan = match backup.scope {
-        BackupScope::Project => Some(collect_images(job, backup, services).await?),
+        BackupScope::Project => Some(collect_ryokan(job, backup, services).await?),
         BackupScope::VirtualMachine(_) => None,
     };
 
@@ -146,6 +146,11 @@ async fn create_backup(
     if let Some(ryokan) = ryokan.as_ref().filter(|ryokan| ryokan.files_included) {
         for image in &ryokan.images {
             files.push(file_info(job, services, &image_path(&image.uuid)).await?);
+        }
+    }
+    if let Some(ryokan) = ryokan.as_ref().filter(|ryokan| ryokan.objects_included) {
+        for object in ryokan.objects.iter().filter(|object| !object.is_directory) {
+            files.push(file_info(job, services, &object_path(&object.file_uuid)).await?);
         }
     }
     let manifest = Manifest {

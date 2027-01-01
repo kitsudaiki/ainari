@@ -287,7 +287,10 @@ async fn remove_secret(secret_uuid: &Uuid, context: &UserContext) {
 ///
 /// * `secrets` - The unused secrets
 /// * `context` - User-context of the request
-async fn remove_secrets(secrets: &[Uuid], context: &UserContext) {
+pub(in crate::api::http_endpoints) async fn remove_secrets(
+    secrets: &[Uuid],
+    context: &UserContext,
+) {
     for secret_uuid in secrets {
         remove_secret(secret_uuid, context).await;
     }
@@ -340,7 +343,10 @@ async fn get_file_key(file: &StoredFile, context: &UserContext) -> Result<Secret
 /// # Returns
 ///
 /// The UUIDs of the files, which were deleted, files on an onsen, which failed, are missing
-async fn delete_files(files: &[(String, Uuid)], context: &UserContext) -> Vec<Uuid> {
+pub(in crate::api::http_endpoints) async fn delete_files(
+    files: &[(String, Uuid)],
+    context: &UserContext,
+) -> Vec<Uuid> {
     let mut by_onsen: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
     for (onsen_address, file_uuid) in files {
         by_onsen.entry(onsen_address).or_default().push(*file_uuid);

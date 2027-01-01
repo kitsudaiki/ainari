@@ -6,6 +6,8 @@
 //! A path starts with `/` and consists of segments, which are separated by `/`. The root `/` is
 //! the only path, which ends with `/`. Every segment is the name of a directory or file.
 
+use uuid::Uuid;
+
 use ainari_api::errors::ErrorResponse;
 
 /// Maximum length of the name of a file or directory in bytes
@@ -113,6 +115,24 @@ pub fn child_path(parent: &str, name: &str) -> String {
     }
 }
 
+/// Returns the path of a file of the object store on the onsen, relative to its storage-location.
+///
+/// It is the same path, which the onsen computes for its object-endpoints
+/// (`object_file_path` in `src/binaries/onsen/src/api/http_endpoints/object/mod.rs`), so the
+/// files can also be copied with the file-endpoints of the onsen, like for a backup.
+///
+/// # Arguments
+///
+/// * `file_uuid` - The `file_uuid` of the file
+///
+/// # Returns
+///
+/// The path `objects/<first 2 hex of the uuid>/<uuid>`
+pub fn onsen_file_path(file_uuid: &Uuid) -> String {
+    let uuid = file_uuid.to_string();
+    format!("objects/{}/{uuid}", &uuid[..2])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +182,15 @@ mod tests {
                 path.escape_default()
             );
         }
+    }
+
+    #[test]
+    fn test_onsen_file_path() {
+        let uuid = Uuid::parse_str("ab12cd34-0000-4000-8000-000000000001").unwrap();
+        assert_eq!(
+            onsen_file_path(&uuid),
+            "objects/ab/ab12cd34-0000-4000-8000-000000000001"
+        );
     }
 
     #[test]

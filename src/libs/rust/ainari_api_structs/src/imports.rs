@@ -11,7 +11,7 @@ use validator::Validate;
 
 use crate::exports::{
     FloatingIpExport, ImageExport, MikoProjectExport, NetworkExport, NetworkFilterExport,
-    PublicKeyExport, SecretExport,
+    ObjectExport, PublicKeyExport, SecretExport,
 };
 use ainari_common::secret::Secret;
 
@@ -60,13 +60,53 @@ pub struct RyokanImageImport {
     pub file_path: String,
 }
 
+/// File or directory of the object store from a backup, whose file was already copied to a normal
+/// onsen.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct RyokanObjectImport {
+    #[validate(nested)]
+    pub object: ObjectExport,
+    /// address of the onsen, where the file was copied to, empty for directories
+    #[validate(length(max = 255))]
+    pub onsen_address: String,
+    /// new name of the file on the onsen, the nil-UUID for directories
+    pub file_uuid: Uuid,
+}
+
+/// Result of the import of the object store.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, JsonSchema, ApiComponent)]
+pub struct ObjectImportResult {
+    /// entries of the backup, which were added
+    pub imported: u64,
+    /// existing entries, which were replaced by entries of the backup (`force`)
+    pub replaced: u64,
+    /// entries of the backup, which were skipped, because an entry with the same path exists
+    pub skipped: u64,
+    /// entries of the project, which are not part of the backup and were deleted (`prune`)
+    pub pruned: u64,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct RyokanProjectImportReq {
     #[validate(nested)]
     pub images: Vec<RyokanImageImport>,
-    /// overwrite existing images of the project with the same UUID
+    /// files and directories of the object store, None, if the object store is not restored. The
+    /// entries are matched by their path, not by their UUID.
+    #[serde(default)]
+    #[validate(nested)]
+    pub objects: Option<Vec<RyokanObjectImport>>,
+    /// secret of the object store of the backup, which becomes the secret of the project, if the
+    /// project has no object store yet
+    #[serde(default)]
+    pub object_secret_uuid: Option<Uuid>,
+    /// overwrite existing images of the project with the same UUID and existing entries of the
+    /// object store with the same path
     #[serde(default)]
     pub force: bool,
+    /// delete the entries of the object store, which are not part of the backup. It is only
+    /// applied, if `objects` is set.
+    #[serde(default)]
+    pub prune: bool,
     /// new UUIDs of the resources, whose UUID was already taken. It is applied to the UUIDs of the
     /// images and to their secrets. UUIDs, which are not part of it, are kept.
     #[serde(default)]
@@ -77,6 +117,8 @@ pub struct RyokanProjectImportReq {
 pub struct RyokanProjectImportResp {
     pub project_id: String,
     pub images: Vec<ImportedResource>,
+    /// result of the import of the object store, if it was imported
+    pub objects: Option<ObjectImportResult>,
 }
 
 /// Import of the resources of a project from a backup into hanami. The virtual_machines are not

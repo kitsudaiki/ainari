@@ -51,6 +51,8 @@ pub async fn create_virtual_machine_backup(
         passphrase: body.passphrase,
         stop_vms: body.stop_vm,
         include_images: false,
+        // a backup of a virtual_machine never contains the object store
+        include_objects: false,
     };
     Ok(CreatedJson(
         super::start_backup(&body.name, backup, None, &context).await?,

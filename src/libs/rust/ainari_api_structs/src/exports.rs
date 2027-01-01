@@ -12,6 +12,7 @@ use crate::virtual_machine_structs::DiskType;
 use validator::Validate;
 
 use crate::network_filter_structs::{FilterDirection, IpRangeRule, PortRangeRule};
+use crate::object_structs::ObjectKeyType;
 use ainari_common::secret::Secret;
 
 /// Quota of a project, like it is stored in a backup.
@@ -70,11 +71,45 @@ pub struct ImageExport {
     pub secret_uuid: Uuid,
 }
 
-/// Images and snapshots of a project, like they are exported from ryokan into a backup.
+/// File or directory of the object store, like it is exported from ryokan into a backup. The
+/// location of the file is not part of it, because the file is stored within the backup itself.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent, Validate)]
+pub struct ObjectExport {
+    /// UUID of the entry at the time of the backup
+    pub uuid: Uuid,
+    /// directory of the entry, the nil-UUID for the entries in the root
+    pub parent_uuid: Uuid,
+    #[validate(length(min = 1, max = 255))]
+    pub name: String,
+    pub is_directory: bool,
+    /// true, if the public access of this entry itself is enabled
+    pub is_public: bool,
+    /// name of the encrypted file, the nil-UUID for directories
+    pub file_uuid: Uuid,
+    /// size of the unencrypted file in bytes, 0 for directories
+    pub file_size: u64,
+    /// content-type of the file, empty for directories
+    #[validate(length(max = 127))]
+    pub content_type: String,
+    /// key, which encrypts the file, None for directories
+    pub key_type: Option<ObjectKeyType>,
+    /// secret, which encrypts a file with the key-type `PROJECT`
+    pub secret_uuid: Option<Uuid>,
+}
+
+/// Images, snapshots and the object store of a project, like they are exported from ryokan into a
+/// backup.
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct RyokanProjectExport {
     #[validate(nested)]
     pub images: Vec<ImageExport>,
+    /// files and directories of the object store
+    #[serde(default)]
+    #[validate(nested)]
+    pub objects: Vec<ObjectExport>,
+    /// secret of the object store of the project, which encrypts its new private files
+    #[serde(default)]
+    pub object_secret_uuid: Option<Uuid>,
 }
 
 /// Network, like it is exported from hanami into a backup.

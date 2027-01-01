@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
       backup, so older backups can't be restored anymore. `SetQuota` of the Go-SDK has two new
       parameters.
+    - `POST /v1alpha/backup/{backup_uuid}/copy/internal` of ryokan requires `resource` (`IMAGE` or
+      `OBJECT`), `image_uuid` was renamed to `resource_uuid`
 
 ### Added
 
@@ -37,6 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       (json- or html-listing for directories) and their `public_url`. Public files are
       re-encrypted with `object_store.public_file_key` of the config, also on moves into or out
       of a public directory.
+    - the object store is part of project-backups (`include_objects`, default `true`) and is
+      restored by its paths: existing entries are kept (skipped) or replaced with `force`, other
+      entries are deleted with `prune`. The restore-plan shows the numbers and the quota of it.
 
 ## v0.25.0
 

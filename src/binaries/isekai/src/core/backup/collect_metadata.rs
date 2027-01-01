@@ -4,14 +4,14 @@
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-use ainari_api_structs::backup_structs::BackupCopyDirection;
+use ainari_api_structs::backup_structs::{BackupCopyDirection, BackupResource};
 use ainari_api_structs::exports::{HanamiProjectExport, OmamoriProjectExport};
 use ainari_clients::backup as backup_clients;
 use ainari_clients::exports::export_project_images;
 use ainari_common::error::AinariError;
 
 use super::BackupJob;
-use crate::core::bundle::{RyokanMetadata, SakuraMetadata, image_path};
+use crate::core::bundle::{RyokanMetadata, SakuraMetadata, image_path, object_path};
 use crate::core::processing::jobs::Job;
 use crate::core::services::Services;
 
@@ -100,15 +100,15 @@ pub(super) fn filter_secrets_of_virtual_machines(
     }
 }
 
-/// Checks, that the secrets, which are required to decrypt the disks and images of the backup,
-/// are part of it. The lock of the project prevents, that they are deleted in the meantime, so
+/// Checks, that the secrets, which are required to decrypt the disks, images and private files of
+/// the object store of the backup, are part of it. The lock of the project prevents, that they are deleted in the meantime, so
 /// this is only a safety-net.
 ///
 /// # Arguments
 ///
 /// * `omamori` - The exported secrets and public-keys
 /// * `sakura` - The saved virtual_machines
-/// * `ryokan` - The exported images
+/// * `ryokan` - The exported images and object store
 ///
 /// # Returns
 ///
@@ -153,11 +153,30 @@ pub(super) fn check_references(
         }
     }
 
+    // public files are encrypted with the key of the config of ryokan and have no secret
+    for object in ryokan
+        .map(|ryokan| ryokan.objects.as_slice())
+        .unwrap_or_default()
+    {
+        if let Some(secret_uuid) = object.secret_uuid
+            && !secrets.contains(&secret_uuid)
+        {
+            return Err(AinariError::internal(format!(
+                "Secret '{secret_uuid}' of object '{}' is missing in the export of omamori",
+                object.uuid
+            )));
+        }
+    }
+
     Ok(hints)
 }
 
-/// Collects the images of the project and copies their files into the backup, if requested.
-pub(super) async fn collect_images(
+/// Collects the images and the object store of the project and copies their files into the
+/// backup, if requested.
+///
+/// The object store is only part of the backup together with its files, because its entries
+/// can't be restored without them.
+pub(super) async fn collect_ryokan(
     job: &Job,
     backup: &BackupJob,
     services: &Services,
@@ -180,8 +199,27 @@ pub(super) async fn collect_images(
                 services.key(),
                 &job.backup_uuid,
                 BackupCopyDirection::IntoBackup,
+                BackupResource::Image,
                 &image_path(&image.uuid),
                 &image.uuid,
+                services.insecure(),
+            )
+            .await?;
+        }
+    }
+
+    if backup.include_objects {
+        job.step("copy files of the object store");
+        for object in export.objects.iter().filter(|object| !object.is_directory) {
+            backup_clients::copy_backup_file(
+                &services.endpoints.ryokan,
+                &services.token().await?,
+                services.key(),
+                &job.backup_uuid,
+                BackupCopyDirection::IntoBackup,
+                BackupResource::Object,
+                &object_path(&object.file_uuid),
+                &object.file_uuid,
                 services.insecure(),
             )
             .await?;
@@ -191,6 +229,13 @@ pub(super) async fn collect_images(
     Ok(RyokanMetadata {
         images: export.images,
         files_included: backup.include_images,
+        objects: if backup.include_objects {
+            export.objects
+        } else {
+            Vec::new()
+        },
+        object_secret_uuid: export.object_secret_uuid.filter(|_| backup.include_objects),
+        objects_included: backup.include_objects,
     })
 }
 
@@ -352,6 +397,7 @@ mod tests {
                 secret_uuid: image_secret,
             }],
             files_included: true,
+            ..Default::default()
         };
         let complete = OmamoriProjectExport {
             secrets: vec![secret(disk_secret), secret(image_secret)],
@@ -387,5 +433,45 @@ mod tests {
         };
         assert!(check_references(&without_image_secret, &sakura, None).is_ok());
         assert!(check_references(&without_image_secret, &sakura, Some(&ryokan)).is_err());
+    }
+
+    #[test]
+    fn test_check_references_of_objects() {
+        use ainari_api_structs::exports::ObjectExport;
+        use ainari_api_structs::object_structs::ObjectKeyType;
+
+        let object_secret = Uuid::new_v4();
+        let object = |key_type, secret_uuid| ObjectExport {
+            uuid: Uuid::new_v4(),
+            parent_uuid: Uuid::nil(),
+            name: "file".to_string(),
+            is_directory: false,
+            is_public: false,
+            file_uuid: Uuid::new_v4(),
+            file_size: 1,
+            content_type: "text/plain".to_string(),
+            key_type: Some(key_type),
+            secret_uuid,
+        };
+        let sakura = SakuraMetadata::default();
+        let ryokan = RyokanMetadata {
+            objects: vec![
+                object(ObjectKeyType::Project, Some(object_secret)),
+                // public files have no secret
+                object(ObjectKeyType::Public, None),
+            ],
+            objects_included: true,
+            ..Default::default()
+        };
+        let complete = OmamoriProjectExport {
+            secrets: vec![secret(object_secret)],
+            public_keys: Vec::new(),
+        };
+        assert!(check_references(&complete, &sakura, Some(&ryokan)).is_ok());
+        let without_secret = OmamoriProjectExport {
+            secrets: Vec::new(),
+            public_keys: Vec::new(),
+        };
+        assert!(check_references(&without_secret, &sakura, Some(&ryokan)).is_err());
     }
 }

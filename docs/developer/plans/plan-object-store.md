@@ -65,7 +65,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 4: ryokan: tree, upload, download and listing
 - [x] Step 5: ryokan: move and delete
 - [x] Step 6: ryokan: public access
-- [ ] Step 7: isekai: backup and restore of the objects
+- [x] Step 7: isekai: backup and restore of the objects
 - [ ] Step 8: dashboard
 - [ ] Step 9: Go SDK and ainarictl
 - [ ] Step 10: Python SDK
@@ -423,22 +423,32 @@ from the `file_uuid` (`objects/<first 2 hex>/<file_uuid>`), so no caller can rea
 - `BackupCopyReq` gets `resource: BackupResource { IMAGE, OBJECT }`, `image_uuid` becomes
   `resource_uuid`. `OBJECT` copies `objects/xx/<uuid>` into the package or out to a normal onsen.
 - Package layout: `objects/<file_uuid>.enc`, the encrypted files unchanged (helper `object_path`
-  in `core/bundle.rs` next to `image_path`).
-- `CreateProjectBackupReq` gets `include_objects` (default `true`), VM-backups never contain
+  in `core/bundle.rs` next to `image_path`). ryokan computes the path of a file on the onsen with
+  `onsen_file_path` in `core/object_path.rs`, which is the same as `object_file_path` of onsen.
+- `RyokanMetadata` of isekai gets `objects`, `object_secret_uuid` and `objects_included` (all
+  `#[serde(default)]`). Without `include_objects` the object store is left out completely, because
+  its entries can't be restored without their files, and a restore doesn't touch it.
+- `ProjectBackupCreateReq` gets `include_objects` (default `true`), VM-backups never contain
   objects. `BackupJob`/`BackupJobOptions` get the flag as well.
 - Backup: `collect_images` is joined by `collect_objects` (copy every file, `file_info` for the
   manifest). `check_references` also checks the secrets of the objects.
 - Restore:
     - `plan.rs`: secrets with owner `object_store` are only restored, when objects are restored;
-      the id-map gives restored objects and their secrets new UUIDs, where needed.
+      the id-map gives their secrets new UUIDs, where needed. The objects themselves always get
+      new UUIDs in ryokan (the API is path-based), so they are not part of the id-map. The plan
+      compares the paths of the backup and the project: warnings with the number of skipped,
+      replaced and pruned entries and the quota-rows `object` and `object_size` (bytes).
     - `restore_project.rs`: `restore_objects` copies the files out of the package to new UUIDs and
       imports the tree with `RyokanProjectImportReq.objects` and `object_secret_uuid`.
     - ryokan import: without `force` an existing entry with the same path is kept and the backup
       entry is skipped (message in the job); directories with the same path are merged. With
-      `force` the existing entry is replaced. With `prune` all objects of the project, which are not
-      in the backup, are deleted. All in one transaction, the onsen-files of replaced/pruned objects
-      are deleted afterwards. If the project has no `object_stores` row yet, the restored key
-      becomes the project key.
+      `force` the existing entry is replaced (a replaced directory together with its content). The
+      content of a skipped directory is skipped as well. With `prune` all objects of the project,
+      which are not in the backup, are deleted. All in one transaction, the onsen-files of
+      replaced/pruned objects and the copies of skipped files are deleted afterwards, like the
+      secrets, which no file uses anymore. If the project has no `object_stores` row yet, the
+      restored key becomes the project key. The tree of the backup is checked first (parents,
+      names, duplicates, cycles, depth, locations of the files).
 - Restored objects keep the `secret_uuid` of the backup, so they work also if the project already
   has another key.
 - Public files are stored in the backup encrypted with `public_file_key`. They are restored
