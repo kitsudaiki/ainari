@@ -15,6 +15,11 @@ use ainari_common::secret::Secret;
 /// the deletion of the project and can't be deleted by the users.
 pub const SECRET_OWNER_BACKUP: &str = "backup";
 
+/// Kind of owner of the secret, which encrypts the private files of the object store of a project.
+/// There is at most one per project, it is created by ryokan with the first private file and
+/// deleted with the last one.
+pub const SECRET_OWNER_OBJECT_STORE: &str = "object_store";
+
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct SecretCreateReq {
     #[validate(length(min = 4, max = 127))]

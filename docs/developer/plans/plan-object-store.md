@@ -27,23 +27,32 @@ described here or referenced by its path in this repository.
 
 ### Clarifications with the human
 
-| Question                         | Answer                         | Rejected alternatives                                    |
-| -------------------------------- | ------------------------------ | -------------------------------------------------------- |
-| Encryption of the files          | one secret per project         | one secret per file (too many secrets), no encryption    |
-| Limits                           | quota in miko + max file size  | only ryokan config, only a max file size                 |
-| Public address                   | path-based, flag only          | random revocable token per link, links with expiry       |
-| Key for public downloads         | token-less omamori endpoint    | key wrapped in ryokan, public files stored unencrypted   |
-| Clients                          | Go SDK, ainarictl, Python SDK, e2e tests | -                                              |
+| Question                | Answer                                   | Rejected alternatives                                 |
+| ----------------------- | ---------------------------------------- | ----------------------------------------------------- |
+| Encryption of the files | one secret per project                   | one secret per file (too many secrets), no encryption |
+| Limits                  | quota in miko + max file size            | only ryokan config, only a max file size              |
+| Public address          | path-based, flag only                    | random revocable token per link, links with expiry    |
+| Key for public files    | key in the ryokan config, re-encryption  | token-less omamori endpoint, public files unencrypted |
+| Clients                 | Go SDK, ainarictl, Python SDK, e2e tests | -                                                     |
 
-- The two answers "quota in miko" and "omamori endpoint" add **miko** and **omamori** to the
-  changed components, beside ryokan, onsen and isekai. The shared libs (`ainari_api`,
-  `ainari_api_structs`, `ainari_clients`) are changed as well.
-- The public download has no user token at all. The token is needed for two calls today: the key
-  from omamori and the file from the onsen. Both get a token-less internal endpoint, which is
-  restricted to object store data (see section 2).
+- The answer "quota in miko" adds **miko** to the changed components, beside ryokan, onsen and
+  isekai. The shared libs (`ainari_api`, `ainari_api_structs`, `ainari_clients`) are changed as
+  well.
+- **Key for public files** (revised by the human after a first implementation of step 2 with a
+  token-less omamori endpoint, which was reverted):
+    - The key for public files is the option `object_store.public_file_key` of the config file of
+      ryokan.
+    - When a file becomes public, ryokan re-encrypts it with this key and stores the new encrypted
+      file in the onsen. When the public access is revoked, the file is re-encrypted with the
+      secret of the project in omamori again.
+    - Every request of omamori for a secret always needs the token of a user. omamori is not
+      changed by this plan.
+- The public download has no user token at all: ryokan decrypts with the key of its config and
+  reads the file over a token-less internal endpoint of the onsen (see section 2).
 - The operator (`deploy/operator`) is not changed: its template
   `deploy/operator/internal/render/templates/ryokan.toml` has no `[object_store]`, so the default of
-  `max_file_size` applies. An operator field can be added later.
+  `max_file_size` applies and the public access is disabled (no `public_file_key`). Operator
+  fields can be added later.
 
 ## Progress
 
@@ -51,7 +60,7 @@ Update this list at the end of every step (the human commits it with the step). 
 checks it, `git log --oneline` and `git status` first, to find out where to continue.
 
 - [x] Step 1: quota of the object store in miko
-- [ ] Step 2: token-less exceptions in `ainari_api` and key-endpoint of omamori
+- [x] Step 2: token-less exceptions in `ainari_api`
 - [ ] Step 3: object-endpoints of onsen
 - [ ] Step 4: ryokan: tree, upload, download and listing
 - [ ] Step 5: ryokan: move and delete
@@ -188,27 +197,33 @@ addition:
 
 ### Decisions (agreed with the human)
 
-- **Components**: ryokan, onsen and isekai, plus miko (quota) and omamori (key for public
-  downloads), and the shared libs `ainari_api`, `ainari_api_structs`, `ainari_clients`.
+- **Components**: ryokan, onsen and isekai, plus miko (quota), and the shared libs `ainari_api`,
+  `ainari_api_structs`, `ainari_clients`. omamori is not changed.
 - **Encryption**: one secret per project (`owned_by = "object_store"`) in omamori. ryokan encrypts
-  every file before it goes to the onsen and decrypts it on download. Every object stores the
-  `secret_uuid` it was encrypted with, so restored objects can keep the key of the backup.
+  every file before it goes to the onsen and decrypts it on download. Every private file stores
+  the `secret_uuid` it was encrypted with, so restored objects can keep the key of the backup.
+- **Public files** are encrypted with the key `object_store.public_file_key` of the ryokan config
+  instead of the project secret (see "Public access").
 - **Quota**: in miko, new fields `max_object` (number of files and directories) and
   `max_object_size` (size of all files together in GiB). The maximum size of a single file is the
   config option `object_store.max_file_size` of ryokan.
 - **Public address**: path-based, no random token:
   `<ryokan public_address>/v1alpha/public/<project_id>/<path>`. Only the `is_public` flag protects
   it. A public directory makes its whole content public, also files added later.
-- **Key for public downloads**: new omamori endpoint
-  `GET /v1alpha/secret/{secret_uuid}/payload/internal`, authorized by the internal API-key alone
-  and only for secrets with owner `object_store`. ryokan caches the payloads in memory.
+- **Key for public files**: option `object_store.public_file_key` in the config file of ryokan.
+  A file is re-encrypted, when it becomes public or private. omamori always needs the token of a
+  user for the secrets, so it has no token-less endpoint.
 - **Clients**: dashboard, Go SDK, ainarictl, Python SDK, e2e tests.
 
 ### Further decisions of this plan
 
-- The tree exists only in the ryokan database. The onsen stores the files flat under their UUID
-  (`objects/<first 2 hex of uuid>/<uuid>`), so move and rename are pure database changes and
-  never touch the onsen. Every file can be on another onsen (`select_onsen` like images).
+- The tree exists only in the ryokan database. The onsen stores the files flat under a
+  `file_uuid` (`objects/<first 2 hex of file_uuid>/<file_uuid>`), which is separate from the UUID of
+  the object. Every new content (upload, overwrite, re-encryption) gets a new `file_uuid`, so the
+  database switches to the new file in one step and the old file is deleted afterwards. Every file
+  can be on another onsen (`select_onsen` like images).
+- Move and rename are database changes and only touch the onsen, when the file becomes public or
+  private by the move (see "Public access").
 - The API is path-based (query `path=/a/b/c`), the responses contain the UUIDs as well.
 - A file upload creates missing parent directories. Uploading a whole directory is done by the
   clients file by file, so there is no size limit for directories beside the quota.
@@ -220,6 +235,7 @@ addition:
 ### Non-goals
 
 - Range-requests, resumable uploads, versioning of files, sharing between projects.
+- Rotation of `public_file_key` (see section 5).
 - Rate-limiting of the public endpoint (left to a reverse-proxy in front of ryokan).
 - Moving between projects, copying of files or directories.
 
@@ -247,16 +263,18 @@ Template for the migrations: `2026-12-18-000001_create_volumes`. New migration
     - `uuid VARCHAR(40) PK`, `project_id VARCHAR(256)`, `parent_uuid VARCHAR(40) NOT NULL` (nil-UUID
       `00000000-...` for entries in the root, no `NULL`, so the unique index works in both
       databases), `name VARCHAR(255)`, `is_directory BOOL`, `is_public BOOL DEFAULT FALSE`.
-    - Only for files (empty/0 for directories): `onsen_address VARCHAR(256)`, `file_path TEXT`,
-      `file_size BIGINT` (unencrypted size), `content_type VARCHAR(128)`, `secret_uuid VARCHAR(40)`.
+    - Only for files (empty/0 for directories): `file_uuid VARCHAR(40)`,
+      `onsen_address VARCHAR(256)`, `file_size BIGINT` (unencrypted size),
+      `content_type VARCHAR(128)`, `key_type VARCHAR(16)` (`PROJECT` or `PUBLIC`),
+      `secret_uuid VARCHAR(40)` (the project secret for `PROJECT`, empty for `PUBLIC`).
     - `owner_id`, `created_at/by`, `updated_at/by` like the other tables.
     - `UNIQUE (project_id, parent_uuid, name)`, index on `(project_id, parent_uuid)`.
-- `object_uploads` (running uploads, for the quota and the cleanup):
-    - `uuid VARCHAR(40) PK` (becomes the UUID of the object), `project_id`, `file_size BIGINT`,
+- `object_uploads` (running uploads and re-encryptions, for the quota and the cleanup):
+    - `uuid VARCHAR(40) PK` (the new `file_uuid`), `project_id`, `file_size BIGINT`,
       `onsen_address VARCHAR(256)`, `created_at`.
     - Counted by the quota check together with `objects`, so parallel uploads can't exceed it.
-    - On startup ryokan deletes the onsen-files of all remaining rows (upload broke off after the
-      onsen-write) and the rows themselves.
+    - On startup ryokan deletes the onsen-files of all remaining rows (upload or re-encryption
+      broke off after the onsen-write) and the rows themselves.
 
 New file `database/object_table.rs` (diesel `table!` for all three, functions with doc comments),
 registered in `database/mod.rs`. All changes, which touch more than one row (move, recursive
@@ -290,8 +308,10 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
        multipart-stream).
     2. Quota check (count + bytes of `objects` and `object_uploads` against `max_object` and
        `max_object_size` of miko) and insert into `object_uploads`, in one transaction.
-    3. Get or create the project key (`object_stores`), encrypt, store on the onsen under
-       `objects/xx/<uuid>` (new onsen-endpoint, see below).
+    3. Encrypt with the key of the target: the public key of the config, if the target directory
+       is public (see "Public access"), otherwise the project key (get or create the
+       `object_stores` row). Store it on the onsen under `objects/xx/<file_uuid>` (new
+       onsen-endpoint, see below).
     4. In one transaction: create the missing parents, insert the file (or replace the old one with
        `overwrite`), delete the `object_uploads` row. Afterwards delete the old onsen-file.
     5. On any error: remove the onsen-file and the `object_uploads` row (pattern of
@@ -299,17 +319,19 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
     - `content_type` from the header of the multipart-field, checked against `type/subtype`
       (max 127 chars), otherwise `application/octet-stream`.
 - **Download**: read the encrypted file from the onsen into the temp-directory, decrypt it there
-  (the tag is checked before anything is sent), stream it and delete the temp-files, when the
-  stream ends or is dropped.
+  with the key of its `key_type` (the tag is checked before anything is sent), stream it and
+  delete the temp-files, when the stream ends or is dropped.
 - **Move**: the target must not exist (`409`), its parent must exist and be a directory, a
   directory can't be moved into itself or its own subtree (walk the parents of the target). Only
-  `parent_uuid` and `name` of one row change.
+  `parent_uuid` and `name` of one row change. If the moved entry becomes public or private by the
+  move, its files are re-encrypted afterwards (see "Public access").
 - **Delete**: collect the subtree (breadth-first over `parent_uuid`), delete the onsen-files grouped
   by `onsen_address` (batch-endpoint of onsen, not existing files are no error), then delete the
   rows in one transaction. A failure in between leaves the rows, so the delete can be repeated.
-  When the last object of a project is gone, the `object_stores` row and its secret are deleted
-  as well, so the project can be deleted in miko. Secrets of restored objects (other
-  `secret_uuid` than the current one) are deleted, when no object references them anymore.
+  When the last file with `key_type = PROJECT` of a project is gone, the `object_stores` row and
+  its secret are deleted as well, so the project can be deleted in miko. Secrets of restored
+  objects (other `secret_uuid` than the current one) are deleted, when no object references them
+  anymore.
 - **Resource count**: `get_project_resource_count_internal` additionally counts `object`.
 
 ### Public access
@@ -319,13 +341,39 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
   (and with it the project lock) for matching requests; the internal API-key is still checked for
   internal endpoints. This replaces nothing of the existing fixed exceptions.
 - ryokan allows `GET`/`HEAD` on paths starting with `/v1alpha/public/`.
+- **Key**: `object_store.public_file_key` of the ryokan config, a base64-encoded 256-bit key
+  (`openssl rand -base64 32`), read and validated at startup. Without it the public access is
+  disabled: `PUT /object/public` with `is_public = true` returns `409`, the public endpoint `404`.
+- **Rule**: a file is encrypted with the public key (`key_type = PUBLIC`) exactly when it is
+  effectively public (its own flag or the flag of a parent), otherwise with the project secret.
+- **Re-encryption** of one file, in a request of the user (with its token):
+    1. Read the encrypted file from the onsen into the temp-directory and decrypt it with the old
+       key (project secret from omamori with the token of the user, or the public key).
+    2. Encrypt it with the new key (public key, or the project secret, created if missing), insert
+       a new `object_uploads` row and store it on an onsen under a new `file_uuid`.
+    3. In one transaction: switch `file_uuid`, `onsen_address`, `key_type` and `secret_uuid` of the
+       object, delete the `object_uploads` row. Afterwards delete the old onsen-file.
+    4. On error: delete the new onsen-file and the `object_uploads` row, the object is unchanged.
+    - The temp-files are always removed. The quota counts the re-encrypted file twice for a short
+      time, like an overwrite.
+- **`PUT /object/public`** changes the flag and then re-encrypts all files, whose effective
+  publicity changed (the file itself, or all files of the subtree of a directory):
+    - Making public: the flag is set first, the public endpoint only serves files with
+      `key_type = PUBLIC`, so files, which are not re-encrypted yet, stay unreachable.
+    - Revoking: the flag is removed first, so the public access ends immediately, then the files
+      are re-encrypted with the project secret.
+    - A failure in between returns `500` and leaves some files with the old key. The request is
+      idempotent: repeating it re-encrypts the remaining files, whose `key_type` doesn't match the
+      rule.
+    - Uploads into a public directory are encrypted with the public key directly. A move, which
+      changes the effective publicity, re-encrypts the moved files the same way.
 - `GET /v1alpha/public/{project_id}/{path:.*}` (no `UserContext`!):
     1. Resolve the path in the project; `404` if it doesn't exist **or** neither the entry nor a
        parent is public (no difference, so private names can't be probed).
-    2. File: get the key over the new omamori-endpoint (cached per `secret_uuid`), read the file
-       over the token-less onsen-endpoint, decrypt and stream it like the normal download.
+    2. File: `404` unless `key_type = PUBLIC`. Read the file over the token-less onsen-endpoint,
+       decrypt it with the public key of the config and stream it like the normal download.
     3. Directory: JSON listing of the direct entries, or a minimal HTML page with escaped names and
-       links, if `Accept` contains `text/html`.
+       links, if `Accept` contains `text/html`. The public endpoint never calls omamori.
     - Security headers on all public responses: `X-Content-Type-Options: nosniff`,
       `Content-Security-Policy: sandbox`; `text/html`, `image/svg+xml` and unknown types are sent as
       `attachment`, other types `inline`.
@@ -349,23 +397,23 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 
 ### omamori
 
-- `GET /v1alpha/secret/{secret_uuid}/payload/internal`: returns the payload only for
-  `owned_by == SECRET_OWNER_OBJECT_STORE` (new constant in
-  `src/libs/rust/ainari_api_structs/src/secret_structs.rs`), otherwise `404`.
-- `allow_without_token` for exactly this route. Register it before `/{secret_uuid}` like the other
-  fixed internal routes in `api/routes/v1alpha.rs`.
+- Not changed: every request for a secret or its payload needs the token of a user. ryokan only
+  reads the project secret within requests of users (upload, download, re-encryption).
+- New constant `SECRET_OWNER_OBJECT_STORE` in
+  `src/libs/rust/ainari_api_structs/src/secret_structs.rs` (used by ryokan and the restore plan of
+  isekai).
 - Users can't delete these secrets already (`delete_secret_v1_0.rs` only allows `owned_by ==
   "user"`). The project export of omamori contains them without changes.
-- Client function `get_secret_payload_internal` in `ainari_clients::secret`.
 
 ### Backup and restore (isekai)
 
 - `RyokanProjectExport` gets `objects: Vec<ObjectExport>` (`uuid`, `parent_uuid`, `name`,
-  `is_directory`, `is_public`, `file_size`, `content_type`, `secret_uuid`) and
+  `is_directory`, `is_public`, `file_uuid`, `file_size`, `content_type`, `key_type`,
+  `secret_uuid`) and
   `object_secret_uuid: Option<Uuid>` (key of `object_stores`), both `#[serde(default)]`.
 - `BackupCopyReq` gets `resource: BackupResource { IMAGE, OBJECT }`, `image_uuid` becomes
   `resource_uuid`. `OBJECT` copies `objects/xx/<uuid>` into the package or out to a normal onsen.
-- Package layout: `objects/<object_uuid>.enc`, the encrypted files unchanged (helper `object_path`
+- Package layout: `objects/<file_uuid>.enc`, the encrypted files unchanged (helper `object_path`
   in `core/bundle.rs` next to `image_path`).
 - `CreateProjectBackupReq` gets `include_objects` (default `true`), VM-backups never contain
   objects. `BackupJob`/`BackupJobOptions` get the flag as well.
@@ -384,6 +432,9 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
       becomes the project key.
 - Restored objects keep the `secret_uuid` of the backup, so they work also if the project already
   has another key.
+- Public files are stored in the backup encrypted with `public_file_key`. They are restored
+  unchanged and can only be read, if ryokan still has the same key (see the rotation in section 5).
+  The restore doesn't re-encrypt them.
 
 ### miko
 
@@ -393,7 +444,11 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 
 ### Config of ryokan
 
-- New section `[object_store]` with `max_file_size` (bytes, default `1073741824` = 1 GiB).
+- New section `[object_store]`:
+    - `max_file_size` (bytes, default `1073741824` = 1 GiB).
+    - `public_file_key` (optional, base64-encoded 256-bit key for the public files, see "Public
+      access"). The example and local-stack configs get a generated test-key, the docs say to
+      generate an own one and to keep it secret like the database-password.
 
 ## 3. Steps
 
@@ -405,12 +460,11 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
   dashboard `api/types.ts`, `quota_update_modal.vue`, `quota_overview.vue`.
 - `docs/deployer/database/miko_db.md`, changelog.
 
-### Step 2: token-less exceptions and key-endpoint of omamori
+### Step 2: token-less exceptions in `ainari_api`
 
 - `allow_without_token` in `auth_middleware.rs` with unit tests (matching and not matching path,
-  internal endpoint still needs the API-key).
-- `SECRET_OWNER_OBJECT_STORE`, the omamori-endpoint with tests (owner `object_store` ok, other
-  owners `404`, without API-key rejected), client function.
+  internal endpoint still needs the API-key and the internal port).
+- `SECRET_OWNER_OBJECT_STORE` in `secret_structs.rs`.
 
 ### Step 3: object-endpoints of onsen
 
@@ -419,7 +473,8 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 
 ### Step 4: ryokan: tree, upload, download and listing
 
-- `core/object_path.rs`, migration and `database/object_table.rs`, config `[object_store]`.
+- `core/object_path.rs`, migration and `database/object_table.rs`, config `[object_store]`
+  (incl. `public_file_key`, validated at startup, only stored in this step).
 - `object_structs.rs`, endpoints `GET /object`, `POST /object/directory`, `POST /object/file`,
   `GET /object/file`, `GET /object/usage`, quota check, cleanup of `object_uploads` on startup,
   resource count.
@@ -431,17 +486,22 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 ### Step 5: ryokan: move and delete
 
 - `POST /object/move`, `DELETE /object`, batch-delete on the onsens, removal of the project key
-  and of unused restored secrets.
+  and of unused restored secrets. The re-encryption of moved files follows in step 6, until then
+  a move only changes the database (there are no public files before step 6).
 - Tests: move into own subtree, target exists, rename in place, recursive delete, delete of a
   non-empty directory without `recursive`.
 
 ### Step 6: ryokan: public access
 
-- `PUT /object/public`, `public_url` in the responses, `GET /v1alpha/public/...` with JSON and
-  HTML listing and the security headers, cache of the keys.
+- Re-encryption of files, `PUT /object/public`, encryption of uploads into public directories
+  with the public key, re-encryption on moves, `public_url` in the responses,
+  `GET /v1alpha/public/...` with JSON and HTML listing and the security headers.
 - Tests: public file, file in a public directory, private file (`404`), not existing path
   (`404`), root can't be public, HTML escaping, token-less request reaches the endpoint
-  (`http_tests.rs`).
+  (`http_tests.rs`), the onsen-file changes its `file_uuid` and `key_type` on publish and revoke
+  (the fake onsen records the files), failure during a re-encryption leaves the object unchanged,
+  repeated `PUT /object/public` after a failure, move into and out of a public directory, public
+  access disabled without `public_file_key`.
 
 ### Step 7: isekai: backup and restore of the objects
 
@@ -493,7 +553,7 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 - Docs (short, bullet points): `docs/user/dashboard/dashboard.md`,
   `docs/user/cli_sdk/cli_sdk_docu.md`, `docs/home/architecture_overview.md` (ryokan/onsen),
   `docs/home/features.md`.
-- Regenerate the OpenAPI files of ryokan, onsen, omamori, miko and isekai with
+- Regenerate the OpenAPI files of ryokan, onsen, miko and isekai with
   `scripts/collect-api-specs.sh`, or list them as "to regenerate" in the summary.
 - `make lint-docs`.
 
@@ -509,7 +569,6 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 | ryokan keys, hosts   | `src/binaries/ryokan/src/api/http_endpoints/mod.rs`, `src/onsen_functions.rs`          |
 | ryokan backup/project | `src/binaries/ryokan/src/api/http_endpoints/{backup,project}/`                        |
 | onsen                | `src/binaries/onsen/src/{api,core/backend}/`                                           |
-| omamori              | `src/binaries/omamori/src/api/{routes/v1alpha.rs,http_endpoints/secret/}`              |
 | miko quota           | `src/binaries/miko/src/{database/quota_table.rs,api/http_endpoints/quota/}`            |
 | isekai               | `src/binaries/isekai/src/core/{backup,restore}/`, `core/bundle.rs`                     |
 | Dashboard            | `src/dashboard/app/src/{App.vue,components/sidebar.vue,components/storage/,api/}`      |
@@ -519,14 +578,16 @@ from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other fil
 - Streaming decryption without temp-file (needs a chunked encryption format).
 - Range-requests for large public media files.
 - Batch-copy of many small files into a backup package.
-- Operator field for `object_store.max_file_size`.
+- Operator fields for `object_store.max_file_size` and `object_store.public_file_key`.
+- Rotation of `public_file_key`: re-encrypt all public files with a new key (today a changed key
+  makes the existing public files unreadable).
 
 ## 6. Commands
 
 ```bash
 cargo fmt
 cargo clippy --all-targets --all-features
-cargo test -p <crate> -- --test-threads=1       # miko, omamori, onsen, ryokan, isekai, ainari_api, ...
+cargo test -p <crate> -- --test-threads=1       # miko, onsen, ryokan, isekai, ainari_api, ...
 (cd src/sdk/go/ainari_sdk && go test ./...)
 (cd src/cli/ainarictl && go test ./...)
 flake8 src/sdk/python

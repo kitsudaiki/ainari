@@ -41,7 +41,14 @@ pub struct ApiValidationConfig {
     /// Writes to locked projects are not rejected. For services, which manage the lock of the
     /// projects themselves, so their users can still handle the job, which holds the lock.
     pub ignore_project_lock: bool,
+    /// Requests, which match one of these predicates, are allowed without the token of a user,
+    /// like the public downloads of the object store.
+    pub token_free_requests: Vec<TokenFreeRequest>,
 }
+
+/// Predicate of a request, which is allowed without token. It gets the method and the decoded
+/// path of the request.
+pub type TokenFreeRequest = fn(&Method, &str) -> bool;
 
 impl ApiValidationConfig {
     /// Creates a new ApiValidationConfig instance
@@ -75,6 +82,7 @@ impl ApiValidationConfig {
             internal_endpoints_port: None,
             internal_endpoints_without_token: false,
             ignore_project_lock: false,
+            token_free_requests: Vec::new(),
         }
     }
 
@@ -130,6 +138,43 @@ impl ApiValidationConfig {
     pub fn ignore_project_lock(mut self) -> Self {
         self.ignore_project_lock = true;
         self
+    }
+
+    /// Allows the requests, which match the given predicate, without the token of a user.
+    ///
+    /// For these requests the check of the token and with it the check of the project-lock is
+    /// skipped. Internal endpoints still need the internal API-key and are still restricted to
+    /// the internal connection. The endpoints get an empty user-context, so they must never use
+    /// it, especially not its project.
+    ///
+    /// # Arguments
+    ///
+    /// * `predicate` - Function, which gets the method and the decoded path of a request and
+    ///   returns true, if the request is allowed without token
+    ///
+    /// # Returns
+    ///
+    /// The config with the additional exception
+    pub fn allow_without_token(mut self, predicate: TokenFreeRequest) -> Self {
+        self.token_free_requests.push(predicate);
+        self
+    }
+
+    /// Checks if a request is allowed without the token of a user by one of the predicates of
+    /// `allow_without_token`.
+    ///
+    /// # Arguments
+    ///
+    /// * `method` - Method of the request
+    /// * `path` - Decoded path of the request of `routed_path`
+    ///
+    /// # Returns
+    ///
+    /// True, if one of the predicates matches the request
+    pub(crate) fn is_token_free_request(&self, method: &Method, path: &str) -> bool {
+        self.token_free_requests
+            .iter()
+            .any(|predicate| predicate(method, path))
     }
 }
 
@@ -244,6 +289,8 @@ pub async fn authorization_middleware(
     // the internal API-key alone, which is checked below
     skip_token_check |=
         api_validation_config.internal_endpoints_without_token && is_internal_endpoint(path);
+    // requests, which the service explicitly allows without token, like public downloads
+    skip_token_check |= api_validation_config.is_token_free_request(req.method(), path);
     // options-request used by browsers also need no checks to be done
     skip_token_check |= *req.method() == Method::OPTIONS;
     skip_internal_endpoint_check |= *req.method() == Method::OPTIONS;
@@ -667,6 +714,93 @@ mod tests {
         assert_ne!(results.2, 200);
         // every other endpoint still needs the token of a user
         assert_ne!(results.3, 200);
+    }
+
+    /// Predicate for the tests, which allows the reads below `/v1alpha/public/` and of one
+    /// internal endpoint without token.
+    fn token_free(method: &Method, path: &str) -> bool {
+        *method == Method::GET
+            && (path.starts_with("/v1alpha/public/") || path == "/v1alpha/object/internal")
+    }
+
+    #[test]
+    fn test_is_token_free_request() {
+        let config = test_config("http://127.0.0.1:1");
+        assert!(!config.is_token_free_request(&Method::GET, "/v1alpha/public/file"));
+
+        let config = config.allow_without_token(token_free);
+        assert!(config.is_token_free_request(&Method::GET, "/v1alpha/public/file"));
+        assert!(config.is_token_free_request(&Method::GET, "/v1alpha/object/internal"));
+        assert!(!config.is_token_free_request(&Method::POST, "/v1alpha/public/file"));
+        assert!(!config.is_token_free_request(&Method::GET, "/v1alpha/publicfile"));
+        assert!(!config.is_token_free_request(&Method::GET, "/v1alpha/vm"));
+    }
+
+    #[actix_web::test]
+    async fn test_requests_allowed_without_token() {
+        let internal = TcpListener::bind("127.0.0.1:0").unwrap();
+        let public = TcpListener::bind("127.0.0.1:0").unwrap();
+        let internal_port = internal.local_addr().unwrap().port();
+        let public_port = public.local_addr().unwrap().port();
+
+        // the verifier is not started, so every request, which needs a token, is rejected
+        let config = test_config("http://127.0.0.1:1")
+            .restrict_internal_endpoints(internal_port)
+            .allow_without_token(token_free);
+
+        let server = HttpServer::new(move || {
+            App::new()
+                .app_data(web::Data::new(config.clone()))
+                .wrap(from_fn(authorization_middleware))
+                .route("/v1alpha/public/{path:.*}", web::get().to(HttpResponse::Ok))
+                .route(
+                    "/v1alpha/public/{path:.*}",
+                    web::post().to(HttpResponse::Ok),
+                )
+                .route("/v1alpha/object/internal", web::get().to(HttpResponse::Ok))
+                .route("/v1alpha/vm", web::get().to(HttpResponse::Ok))
+        })
+        .workers(1)
+        .listen(internal)
+        .unwrap()
+        .listen(public)
+        .unwrap()
+        .run();
+        let handle = server.handle();
+        actix_rt::spawn(server);
+
+        let key = "X-Internal-API-Key: key\r\n";
+        let results = actix_web::rt::task::spawn_blocking(move || {
+            vec![
+                get_status(public_port, "/v1alpha/public/dir/file"),
+                get_status(public_port, "/v1alpha/public/dir%2Ffile"),
+                request_status(public_port, "POST", "/v1alpha/public/dir/file", ""),
+                get_status(public_port, "/v1alpha/vm"),
+                get_status_with_headers(internal_port, "/v1alpha/object/internal", key),
+                get_status(internal_port, "/v1alpha/object/internal"),
+                get_status_with_headers(
+                    internal_port,
+                    "/v1alpha/object/internal",
+                    "X-Internal-API-Key: wrong\r\n",
+                ),
+                get_status_with_headers(public_port, "/v1alpha/object/internal", key),
+            ]
+        })
+        .await
+        .unwrap();
+        handle.stop(true).await;
+
+        // matching requests are allowed without token, also with an encoded path
+        assert_eq!(results[0], 200);
+        assert_eq!(results[1], 200);
+        // other methods and paths still need a token
+        assert_ne!(results[2], 200);
+        assert_ne!(results[3], 200);
+        // a matching internal endpoint still needs the internal API-key and the internal port
+        assert_eq!(results[4], 200);
+        assert_eq!(results[5], 401);
+        assert_eq!(results[6], 401);
+        assert_eq!(results[7], 403);
     }
 
     #[test]
