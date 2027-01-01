@@ -561,6 +561,599 @@
         ]
       }
     },
+    "/v1alpha/object": {
+      "get": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Get file or directory",
+        "description": "Get a file or directory of the object store of the project by its `path`,\\\nlike `/dir/file.txt`. A directory is returned together with its direct entries, directories first\\\nand then sorted by name. The root `/` always exists.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Absolute path like `/dir/file.txt`, the root is `/`",
+            "required": true,
+            "schema": {
+              "description": "Absolute path like `/dir/file.txt`, the root is `/`",
+              "type": "string",
+              "maxLength": 8192,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Delete file or directory",
+        "description": "Delete a file or directory of the object store of the project by its `path`.\\\nA directory, which is not empty, is only deleted with `recursive=true`, otherwise the response is\\\n`409`. The root can't be deleted (`400`).\\\n\\\nThe files are deleted on the onsen first. If this fails, nothing is deleted from the object store\\\nand the delete can be repeated. When no file uses the secret of the project anymore, it is deleted\\\nas well.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Absolute path of the entry",
+            "required": true,
+            "schema": {
+              "description": "Absolute path of the entry",
+              "type": "string",
+              "maxLength": 8192,
+              "minLength": 1
+            }
+          },
+          {
+            "name": "recursive",
+            "in": "query",
+            "description": "Deletes a directory together with its content. Without it, only an empty directory can be deleted.",
+            "required": false,
+            "schema": {
+              "description": "Deletes a directory together with its content. Without it, only an empty directory can be deleted.",
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/object/move": {
+      "post": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Move or rename file or directory",
+        "description": "Move a file or directory of the object store of the project from\\\n`source_path` to `target_path`, which also renames it. A directory is moved together with its\\\ncontent.\\\n\\\nThe parent-directory of the target must exist (`404`). The response is `409`, if the target already\\\nexists, its parent is a file or a directory is moved into itself or one of its subdirectories. The\\\nroot can't be moved (`400`).\\\n\\\nIf the entry is moved into or out of a public directory, its files are re-encrypted afterwards. If\\\nthis fails, the response is `500` and `PUT /v1alpha/object/public` with the path repeats it.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectMoveReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/object/public": {
+      "put": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Enable or disable public access",
+        "description": "Enable or disable the public access of a file or directory of the object store\\\nof the project. A public entry can be read by everyone without account over its `public_url`. A\\\npublic directory makes its whole content public, also the files, which are added later. The root\\\ncan't be public (`400`). Without the key of the public files in the config of ryokan, the public\\\naccess can't be enabled (`409`).\\\n\\\nThe public files are encrypted with the key of the config of ryokan instead of the secret of the\\\nproject, so all files, whose public access changes, are re-encrypted. When the public access is\\\nenabled, the files are only reachable after their re-encryption. When it is disabled, they are not\\\nreachable anymore immediately. If a re-encryption fails, the response is `500` and a repeated\\\nrequest re-encrypts the remaining files.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectPublicReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectResp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/object/directory": {
+      "post": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Create directory",
+        "description": "Create a directory in the object store of the project together with its\\\nmissing parent-directories. An already existing directory is no error. Every new directory counts\\\nto the quota `max_object` of the project (`409`, if the quota is exceeded). If the path or one of\\\nits parents is a file, the response is `409`.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectDirectoryCreateReq"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "ObjectResp",
+                  "description": "File or directory of the object store.",
+                  "type": "object",
+                  "required": [
+                    "content_type",
+                    "created_at",
+                    "created_by",
+                    "entries",
+                    "file_size",
+                    "is_directory",
+                    "is_public",
+                    "name",
+                    "path",
+                    "updated_at",
+                    "updated_by",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "content_type": {
+                      "description": "Content-type of a file, empty for directories",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "description": "Direct entries of a directory, directories first and then sorted by name. Empty for files.",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ObjectBasicResp"
+                      }
+                    },
+                    "file_size": {
+                      "description": "Unencrypted size of a file in bytes, 0 for directories",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    },
+                    "is_directory": {
+                      "type": "boolean"
+                    },
+                    "is_public": {
+                      "description": "True, if the public access of this entry itself is enabled",
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "description": "Name of the entry, empty for the root",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Absolute path of the entry",
+                      "type": "string"
+                    },
+                    "public_url": {
+                      "description": "Address of the public access without an account, if this entry or one of its parents is public",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_by": {
+                      "type": "string"
+                    },
+                    "uuid": {
+                      "description": "UUID of the entry, the nil-UUID for the root",
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/object/file": {
+      "post": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Upload file",
+        "description": "Upload a file into the object store of the project with a multipart-form with\\\nthe fields `path` (like `/dir/file.txt`), the optional `overwrite` (`true` or `false`) and the\\\ncontent as `file`. Missing parent-directories are created.\\\n\\\nAn existing file is only replaced with `overwrite=true`, otherwise the response is `409`, like for\\\nan existing directory with the same path. The file must not be bigger than the maximum file-size of\\\nthe config of ryokan (`400`). Every file and every new directory counts to the quota `max_object`,\\\nthe size of the files to `max_object_size` of the project (`409`, if the quota is exceeded).\\\n\\\nThe content-type of the file is taken from the multipart-field `file`. The file is stored encrypted\\\non an onsen, with the key of the public files, if it is uploaded into a public directory or replaces\\\na public file. If the public access changes during the upload, the response is `409`.",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ObjectUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "ObjectResp",
+                  "description": "File or directory of the object store.",
+                  "type": "object",
+                  "required": [
+                    "content_type",
+                    "created_at",
+                    "created_by",
+                    "entries",
+                    "file_size",
+                    "is_directory",
+                    "is_public",
+                    "name",
+                    "path",
+                    "updated_at",
+                    "updated_by",
+                    "uuid"
+                  ],
+                  "properties": {
+                    "content_type": {
+                      "description": "Content-type of a file, empty for directories",
+                      "type": "string"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "created_by": {
+                      "type": "string"
+                    },
+                    "entries": {
+                      "description": "Direct entries of a directory, directories first and then sorted by name. Empty for files.",
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ObjectBasicResp"
+                      }
+                    },
+                    "file_size": {
+                      "description": "Unencrypted size of a file in bytes, 0 for directories",
+                      "type": "integer",
+                      "format": "uint64",
+                      "minimum": 0.0
+                    },
+                    "is_directory": {
+                      "type": "boolean"
+                    },
+                    "is_public": {
+                      "description": "True, if the public access of this entry itself is enabled",
+                      "type": "boolean"
+                    },
+                    "name": {
+                      "description": "Name of the entry, empty for the root",
+                      "type": "string"
+                    },
+                    "path": {
+                      "description": "Absolute path of the entry",
+                      "type": "string"
+                    },
+                    "public_url": {
+                      "description": "Address of the public access without an account, if this entry or one of its parents is public",
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_by": {
+                      "type": "string"
+                    },
+                    "uuid": {
+                      "description": "UUID of the entry, the nil-UUID for the root",
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "409": {
+            "description": "Conflict with existing resources"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Download file",
+        "description": "Download a file of the object store of the project by its `path`. The file\\\nis decrypted completely, before it is sent, so a manipulated file is never sent. It is always sent\\\nas attachment with its content-type.",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Absolute path like `/dir/file.txt`, the root is `/`",
+            "required": true,
+            "schema": {
+              "description": "Absolute path like `/dir/file.txt`, the root is `/`",
+              "type": "string",
+              "maxLength": 8192,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "400": {
+            "description": "Bad request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/object/usage": {
+      "get": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Get usage of the object store",
+        "description": "Get the number of files and directories and the size of all files of the\\\nobject store of the project, which count to the quotas `max_object` and `max_object_size`. Running\\\nuploads are included.",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObjectUsageResp"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false,
+        "security": [
+          {
+            "user_context": []
+          }
+        ]
+      }
+    },
+    "/v1alpha/public/{project_id}/{path}": {
+      "get": {
+        "tags": [
+          "object"
+        ],
+        "summary": "Get public file or directory",
+        "description": "Get a file or directory of the object store of the project `project_id`,\\\nwhich is public itself or is in a public directory. This is the address `public_url` of the\\\nentries, which needs **no token**, so everyone can read the public entries without account.\\\n\\\nA file is sent with its content-type, only images, audio, video, plain text, pdf and json are shown\\\nin the browser, all other types are sent as attachment. A directory is returned as json with its\\\ndirect entries, or as simple html-page, if the header `Accept` contains `text/html`.\\\n\\\nThe response is `404` for entries, which don't exist, and for entries, which are not public, so the\\\nnames of private entries can't be found out. Without the key of the public files in the config of\\\nryokan, every response is `404`. These requests are logged in the audit-log without user and\\\nproject.",
+        "parameters": [
+          {
+            "name": "project_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "title": "String",
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "pattern": ".*"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          },
+          "404": {
+            "description": "Requested object not found"
+          },
+          "500": {
+            "description": "Internal error"
+          }
+        },
+        "deprecated": false
+      }
+    },
     "/v1alpha/volume/count": {
       "get": {
         "tags": [
@@ -2453,7 +3046,7 @@
           "backup"
         ],
         "summary": "Copy file of backup",
-        "description": "Copy a file between the package of a backup and the normal onsens.\\\n\\\nThe file is streamed chunk by chunk from the source-onsen to the target-onsen, without storing it in\\\nryokan. If the copy fails, the incomplete copy is deleted again.\\\n\\\n- `INTO_BACKUP`: the file of the `READY` image `image_uuid` is copied unchanged into the package\\\n  under `path`. The package must be in the state `CREATING`.\\\n- `OUT_OF_BACKUP`: the file `path` of the package is copied to a normal onsen under\\\n  `images/<image_uuid>`, where it can be registered as image with this UUID afterwards. The UUID\\\n  must not be used by any image yet and the package must be in the state `READY`, so it stays\\\n  untouched.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "description": "Copy a file between the package of a backup and the normal onsens.\\\n\\\nThe file is streamed chunk by chunk from the source-onsen to the target-onsen, without storing it in\\\nryokan. If the copy fails, the incomplete copy is deleted again.\\\n\\\n- `INTO_BACKUP`: the file of the `READY` image `resource_uuid` (resource `IMAGE`) or of the\\\n  object store with the `file_uuid` `resource_uuid` (resource `OBJECT`) is copied unchanged into\\\n  the package under `path`. The package must be in the state `CREATING`.\\\n- `OUT_OF_BACKUP`: the file `path` of the package is copied to a normal onsen under\\\n  `images/<resource_uuid>` (resource `IMAGE`) or `objects/<xx>/<resource_uuid>` (resource\\\n  `OBJECT`), where it can be imported afterwards. The UUID must not be used by any image or file\\\n  of the object store yet and the package must be in the state `READY`, so it stays untouched.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
         "parameters": [
           {
             "name": "backup_uuid",
@@ -2859,7 +3452,7 @@
           "project"
         ],
         "summary": "Count resources of project (internal)",
-        "description": "Count the images and volumes of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin.",
+        "description": "Count the images, volumes and objects of the object store of a project, which still exist. It is used by miko to check, if a project is empty, before it is deleted. This can only be done by an admin.",
         "parameters": [
           {
             "name": "project_id",
@@ -2903,7 +3496,7 @@
           "project"
         ],
         "summary": "Export project",
-        "description": "Export the images and snapshots of a project for a backup.\\\n\\\nOnly the metadata is exported. The files are copied into the backup separately and their location\\\nis not part of the export. Images, which are not `READY`, are skipped, because their file is not\\\ncomplete. Backups are not part of the export. Users, which are not admin, can only export their\\\nown project.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "description": "Export the images, snapshots and the object store of a project for a backup.\\\n\\\nOnly the metadata is exported. The files are copied into the backup separately and their location\\\nis not part of the export. Images, which are not `READY`, are skipped, because their file is not\\\ncomplete, like the running uploads of the object store. Backups are not part of the export. Users, which are not admin, can only export their\\\nown project.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
         "parameters": [
           {
             "name": "project_id",
@@ -2953,7 +3546,7 @@
           "project"
         ],
         "summary": "Import project",
-        "description": "Import the images and snapshots of a project from a backup.\\\n\\\nThe files of the images must already be copied to a normal onsen, for example with\\\n`POST /v1alpha/backup/{backup_uuid}/copy/internal`. Each image is registered as `READY` with the\\\nlocation of its copy (`onsen_address` and `file_path` within `images/`). A backup-target or an\\\nunknown onsen is rejected with `400`.\\\n\\\nThe images keep their UUIDs, unless the `id_map` gives them a new one, which is also applied to\\\ntheir secrets. A UUID, which is used by another project, is rejected with `409`. An existing\\\nimage of the project with the same UUID is rejected with `409`, unless `force` is set, which\\\noverwrites it and deletes its old file, if the location changed. All conflicts are checked, before\\\nanything is changed. The quota of the project is not checked here.\\\nUsers, which are not admin, can only import into their own project.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
+        "description": "Import the images, snapshots and the object store of a project from a backup.\\\n\\\nThe files of the images must already be copied to a normal onsen, for example with\\\n`POST /v1alpha/backup/{backup_uuid}/copy/internal`. Each image is registered as `READY` with the\\\nlocation of its copy (`onsen_address` and `file_path` within `images/`). A backup-target or an\\\nunknown onsen is rejected with `400`.\\\n\\\nThe images keep their UUIDs, unless the `id_map` gives them a new one, which is also applied to\\\ntheir secrets. A UUID, which is used by another project, is rejected with `409`. An existing\\\nimage of the project with the same UUID is rejected with `409`, unless `force` is set, which\\\noverwrites it and deletes its old file, if the location changed. All conflicts are checked, before\\\nanything is changed. The quota of the project is not checked here.\\\nUsers, which are not admin, can only import into their own project.\\\n\\\nThe files of the object store must already be copied to a normal onsen under their new `file_uuid`.\\\nThe entries of the object store are matched by their path and always get new UUIDs. Directories\\\nare merged with existing directories of the same path. Without `force` an existing entry with the\\\nsame path is kept and the entry of the backup is skipped together with its content; with `force`\\\nit is replaced. With `prune` the entries, which are not part of the backup, are deleted. The\\\nobject store is imported in one transaction. Afterwards the files and secrets, which are not used\\\nanymore, are deleted. If the project has no object store yet, the secret of the backup becomes\\\nits secret. The `id_map` is applied to the secrets of the object store.\\\n\\\nThis is an internal call, which is protected by the internal api-key.",
         "parameters": [
           {
             "name": "project_id",
@@ -3039,23 +3632,27 @@
         "type": "object",
         "required": [
           "direction",
-          "image_uuid",
-          "path"
+          "path",
+          "resource",
+          "resource_uuid"
         ],
         "properties": {
           "direction": {
             "$ref": "#/components/schemas/BackupCopyDirection"
-          },
-          "image_uuid": {
-            "description": "`INTO_BACKUP`: image, whose file is copied into the package. `OUT_OF_BACKUP`: new UUID of the image, under which the file is stored on the normal onsen.",
-            "type": "string",
-            "format": "uuid"
           },
           "path": {
             "description": "path of the file relative to the directory of the package",
             "type": "string",
             "maxLength": 1024,
             "minLength": 1
+          },
+          "resource": {
+            "$ref": "#/components/schemas/BackupResource"
+          },
+          "resource_uuid": {
+            "description": "`INTO_BACKUP`: image or `file_uuid` of the file of the object store, which is copied into the package. `OUT_OF_BACKUP`: new UUID of the image or new `file_uuid` of the file of the object store, under which the file is stored on the normal onsen.",
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -3248,6 +3845,27 @@
             "format": "uuid"
           }
         }
+      },
+      "BackupResource": {
+        "description": "Kind of resource, whose file is copied between the package of a backup and the normal onsens.",
+        "oneOf": [
+          {
+            "title": "IMAGE",
+            "description": "The file of an image or snapshot",
+            "type": "string",
+            "enum": [
+              "IMAGE"
+            ]
+          },
+          {
+            "title": "OBJECT",
+            "description": "A file of the object store",
+            "type": "string",
+            "enum": [
+              "OBJECT"
+            ]
+          }
+        ]
       },
       "BackupResp": {
         "title": "BackupResp",
@@ -3964,6 +4582,372 @@
           }
         }
       },
+      "ObjectBasicResp": {
+        "description": "Direct entry of a directory of the object store.",
+        "type": "object",
+        "required": [
+          "content_type",
+          "file_size",
+          "is_directory",
+          "is_public",
+          "name",
+          "path",
+          "updated_at",
+          "uuid"
+        ],
+        "properties": {
+          "content_type": {
+            "description": "Content-type of a file, empty for directories",
+            "type": "string"
+          },
+          "file_size": {
+            "description": "Unencrypted size of a file in bytes, 0 for directories",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "is_directory": {
+            "type": "boolean"
+          },
+          "is_public": {
+            "description": "True, if the public access of this entry itself is enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path of the entry",
+            "type": "string"
+          },
+          "public_url": {
+            "description": "Address of the public access without an account, if this entry or one of its parents is public",
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uuid": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ObjectDirectoryCreateReq": {
+        "title": "ObjectDirectoryCreateReq",
+        "description": "New directory of the object store.",
+        "type": "object",
+        "required": [
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "description": "Absolute path of the directory, missing parent-directories are created as well",
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          }
+        }
+      },
+      "ObjectExport": {
+        "description": "File or directory of the object store, like it is exported from ryokan into a backup. The location of the file is not part of it, because the file is stored within the backup itself.",
+        "type": "object",
+        "required": [
+          "content_type",
+          "file_size",
+          "file_uuid",
+          "is_directory",
+          "is_public",
+          "name",
+          "parent_uuid",
+          "uuid"
+        ],
+        "properties": {
+          "content_type": {
+            "description": "content-type of the file, empty for directories",
+            "type": "string",
+            "maxLength": 127
+          },
+          "file_size": {
+            "description": "size of the unencrypted file in bytes, 0 for directories",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "file_uuid": {
+            "description": "name of the encrypted file, the nil-UUID for directories",
+            "type": "string",
+            "format": "uuid"
+          },
+          "is_directory": {
+            "type": "boolean"
+          },
+          "is_public": {
+            "description": "true, if the public access of this entry itself is enabled",
+            "type": "boolean"
+          },
+          "key_type": {
+            "description": "key, which encrypts the file, None for directories",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ObjectKeyType"
+              }
+            ],
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1
+          },
+          "parent_uuid": {
+            "description": "directory of the entry, the nil-UUID for the entries in the root",
+            "type": "string",
+            "format": "uuid"
+          },
+          "secret_uuid": {
+            "description": "secret, which encrypts a file with the key-type `PROJECT`",
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "uuid": {
+            "description": "UUID of the entry at the time of the backup",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ObjectImportResult": {
+        "description": "Result of the import of the object store.",
+        "type": "object",
+        "required": [
+          "imported",
+          "pruned",
+          "replaced",
+          "skipped"
+        ],
+        "properties": {
+          "imported": {
+            "description": "entries of the backup, which were added",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "pruned": {
+            "description": "entries of the project, which are not part of the backup and were deleted (`prune`)",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "replaced": {
+            "description": "existing entries, which were replaced by entries of the backup (`force`)",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "skipped": {
+            "description": "entries of the backup, which were skipped, because an entry with the same path exists",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
+      "ObjectKeyType": {
+        "description": "Key, with which a file of the object store is encrypted.",
+        "oneOf": [
+          {
+            "title": "PROJECT",
+            "description": "The secret of the project in omamori, for the private files",
+            "type": "string",
+            "enum": [
+              "PROJECT"
+            ]
+          },
+          {
+            "title": "PUBLIC",
+            "description": "The key of the config of ryokan, for the public files",
+            "type": "string",
+            "enum": [
+              "PUBLIC"
+            ]
+          }
+        ]
+      },
+      "ObjectMoveReq": {
+        "title": "ObjectMoveReq",
+        "description": "Move and/or rename of a file or directory of the object store.",
+        "type": "object",
+        "required": [
+          "source_path",
+          "target_path"
+        ],
+        "properties": {
+          "source_path": {
+            "description": "Absolute path of the entry",
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          },
+          "target_path": {
+            "description": "New absolute path of the entry, whose parent-directory must exist",
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          }
+        }
+      },
+      "ObjectPublicReq": {
+        "title": "ObjectPublicReq",
+        "description": "New state of the public access of a file or directory of the object store.",
+        "type": "object",
+        "required": [
+          "is_public",
+          "path"
+        ],
+        "properties": {
+          "is_public": {
+            "description": "Enables or disables the public access. A public directory makes its whole content public.",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the entry, the root can't be public",
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          }
+        }
+      },
+      "ObjectResp": {
+        "title": "ObjectResp",
+        "description": "File or directory of the object store.",
+        "type": "object",
+        "required": [
+          "content_type",
+          "created_at",
+          "created_by",
+          "entries",
+          "file_size",
+          "is_directory",
+          "is_public",
+          "name",
+          "path",
+          "updated_at",
+          "updated_by",
+          "uuid"
+        ],
+        "properties": {
+          "content_type": {
+            "description": "Content-type of a file, empty for directories",
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "entries": {
+            "description": "Direct entries of a directory, directories first and then sorted by name. Empty for files.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectBasicResp"
+            }
+          },
+          "file_size": {
+            "description": "Unencrypted size of a file in bytes, 0 for directories",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "is_directory": {
+            "type": "boolean"
+          },
+          "is_public": {
+            "description": "True, if the public access of this entry itself is enabled",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Name of the entry, empty for the root",
+            "type": "string"
+          },
+          "path": {
+            "description": "Absolute path of the entry",
+            "type": "string"
+          },
+          "public_url": {
+            "description": "Address of the public access without an account, if this entry or one of its parents is public",
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string"
+          },
+          "uuid": {
+            "description": "UUID of the entry, the nil-UUID for the root",
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "ObjectUploadForm": {
+        "title": "ObjectUploadForm",
+        "description": "Multipart-form to upload a file into the object store",
+        "type": "object",
+        "required": [
+          "file",
+          "path"
+        ],
+        "properties": {
+          "file": {
+            "description": "The content of the file",
+            "type": "string",
+            "format": "binary"
+          },
+          "overwrite": {
+            "description": "Replaces an existing file with the same path. Without it, an existing file is a conflict.",
+            "default": false,
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Absolute path of the new file, missing parent-directories are created as well",
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 1
+          }
+        }
+      },
+      "ObjectUsageResp": {
+        "title": "ObjectUsageResp",
+        "description": "Usage of the object store of a project, which counts to its quota.",
+        "type": "object",
+        "required": [
+          "number_of_objects",
+          "used_bytes"
+        ],
+        "properties": {
+          "number_of_objects": {
+            "description": "Number of files and directories, including the running uploads",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          },
+          "used_bytes": {
+            "description": "Unencrypted size of all files in bytes, including the running uploads",
+            "type": "integer",
+            "format": "uint64",
+            "minimum": 0.0
+          }
+        }
+      },
       "ProjectResourceCountInternalResp": {
         "title": "ProjectResourceCountInternalResp",
         "type": "object",
@@ -4019,9 +5003,33 @@
           }
         }
       },
+      "RyokanObjectImport": {
+        "description": "File or directory of the object store from a backup, whose file was already copied to a normal onsen.",
+        "type": "object",
+        "required": [
+          "file_uuid",
+          "object",
+          "onsen_address"
+        ],
+        "properties": {
+          "file_uuid": {
+            "description": "new name of the file on the onsen, the nil-UUID for directories",
+            "type": "string",
+            "format": "uuid"
+          },
+          "object": {
+            "$ref": "#/components/schemas/ObjectExport"
+          },
+          "onsen_address": {
+            "description": "address of the onsen, where the file was copied to, empty for directories",
+            "type": "string",
+            "maxLength": 255
+          }
+        }
+      },
       "RyokanProjectExport": {
         "title": "RyokanProjectExport",
-        "description": "Images and snapshots of a project, like they are exported from ryokan into a backup.",
+        "description": "Images, snapshots and the object store of a project, like they are exported from ryokan into a backup.",
         "type": "object",
         "required": [
           "images"
@@ -4031,6 +5039,21 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ImageExport"
+            }
+          },
+          "object_secret_uuid": {
+            "description": "secret of the object store of the project, which encrypts its new private files",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "objects": {
+            "description": "files and directories of the object store",
+            "default": [],
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectExport"
             }
           }
         }
@@ -4043,7 +5066,7 @@
         ],
         "properties": {
           "force": {
-            "description": "overwrite existing images of the project with the same UUID",
+            "description": "overwrite existing images of the project with the same UUID and existing entries of the object store with the same path",
             "default": false,
             "type": "boolean"
           },
@@ -4061,6 +5084,27 @@
             "items": {
               "$ref": "#/components/schemas/RyokanImageImport"
             }
+          },
+          "object_secret_uuid": {
+            "description": "secret of the object store of the backup, which becomes the secret of the project, if the project has no object store yet",
+            "default": null,
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "objects": {
+            "description": "files and directories of the object store, None, if the object store is not restored. The entries are matched by their path, not by their UUID.",
+            "default": null,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RyokanObjectImport"
+            },
+            "nullable": true
+          },
+          "prune": {
+            "description": "delete the entries of the object store, which are not part of the backup. It is only applied, if `objects` is set.",
+            "default": false,
+            "type": "boolean"
           }
         }
       },
@@ -4077,6 +5121,15 @@
             "items": {
               "$ref": "#/components/schemas/ImportedResource"
             }
+          },
+          "objects": {
+            "description": "result of the import of the object store, if it was imported",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ObjectImportResult"
+              }
+            ],
+            "nullable": true
           },
           "project_id": {
             "type": "string"

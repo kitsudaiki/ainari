@@ -188,6 +188,14 @@ the user when creating the backup.
 
 Remote mounted volumes will be encrypted as LUKS format with AES-256-XTS encryption.
 
+## Encrypted Object store
+
+**Status: <span style="color:#4caf50">implemented</span> (since v0.26.0)**
+
+Files and whole directories can be stored in a directory tree of the project, moved, deleted and
+published over a public address for users without account. The files are always encrypted with
+AES-256-GCM on the storage-backend and are part of the project-backups.
+
 ## Backend in Rust
 
 **Status: <span style="color:#4caf50">Current state</span>**

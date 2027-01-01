@@ -66,10 +66,10 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 5: ryokan: move and delete
 - [x] Step 6: ryokan: public access
 - [x] Step 7: isekai: backup and restore of the objects
-- [ ] Step 8: dashboard
-- [ ] Step 9: Go SDK and ainarictl
-- [ ] Step 10: Python SDK
-- [ ] Step 11: e2e tests, docs, OpenAPI
+- [x] Step 8: dashboard
+- [x] Step 9: Go SDK and ainarictl
+- [x] Step 10: Python SDK
+- [x] Step 11: e2e tests, docs, OpenAPI
 
 ## 0. Rules for working on this plan
 
@@ -569,7 +569,9 @@ from the `file_uuid` (`objects/<first 2 hex>/<file_uuid>`), so no caller can rea
 
 - `testing/ainari_test/suites/objects.py`: upload of files and a directory, listing, move,
   delete, quota, public access with plain HTTP without token, private path `404`, backup and
-  restore of a project with objects (extend `backups.py`).
+  restore of a project with objects. The backup and restore is part of the suite `objects` and not
+  of `backups.py`, because the suite of the backups depends on the virtual machines, while the
+  project of the object store has none, so its restore is really run and not only as dry-run.
 - Docs (short, bullet points): `docs/user/dashboard/dashboard.md`,
   `docs/user/cli_sdk/cli_sdk_docu.md`, `docs/home/architecture_overview.md` (ryokan/onsen),
   `docs/home/features.md`.

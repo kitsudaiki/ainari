@@ -202,6 +202,27 @@ already `READY`. While an image is not ready, the list is refreshed automaticall
 image can be selected for a new virtual machine, the others are shown greyed out with their status.
 **Info** shows the details of an image and **Delete** removes it.
 
+### Files
+
+**Storage > Files** manages the files and directories of the object store of the project. The
+breadcrumb shows the current directory, a double-click opens a directory.
+
+- The toolbar uploads files or a whole directory, creates a new directory and refreshes the list.
+    Files and directories can also be dropped onto the list. With **Overwrite** existing files with
+    the same name are replaced.
+- The uploads run in the background with at most 3 files at the same time, the panel shows the
+    total progress, the failed files and aborts the uploads.
+- The menu of an entry downloads a file, moves or renames it, changes its public access and
+    deletes it. A directory is deleted together with its content.
+- **Public access** makes a file or directory readable without account over the shown address.
+    A public directory makes its whole content public, also the files, which are added later. The
+    column **Public** shows `public` for the entry itself and `inherited` for the content of a
+    public directory.
+
+[![Files](img/object_overview.jpg)](img/object_overview.jpg)
+
+[![Public access](img/object_public.jpg)](img/object_public.jpg)
+
 ### Backups
 
 **Storage > Backups** lists the backups of the project in the tab **BACKUPS** and their jobs in the
@@ -212,6 +233,8 @@ tab **JOBS**. While a backup or a restore is running, the lists are refreshed au
     so its resources can only be read meanwhile.
 - The backup is encrypted with its passphrase, which is never stored. A backup can't be restored
     without it.
+- The images and the files of the project are part of the backup, unless their checkboxes are
+    unchecked.
 - **Restore** calculates the plan of the restore first and shows, which resources get a new UUID,
     which are overwritten and which are deleted, and how the quota is used afterwards. Only after
     the plan was accepted, the backup is restored with the same options.

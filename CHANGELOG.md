@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       parameters.
     - `POST /v1alpha/backup/{backup_uuid}/copy/internal` of ryokan requires `resource` (`IMAGE` or
       `OBJECT`), `image_uuid` was renamed to `resource_uuid`
+    - `CreateProjectBackup` of the Go-SDK has the new parameter `includeObjects`
 
 ### Added
 
@@ -42,6 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - the object store is part of project-backups (`include_objects`, default `true`) and is
       restored by its paths: existing entries are kept (skipped) or replaced with `force`, other
       entries are deleted with `prune`. The restore-plan shows the numbers and the quota of it.
+    - dashboard: new view "Files" in the storage-section with upload of files and directories
+      (also by drag and drop), download, move, delete and public access, gauges of the quota of
+      the object store and the option to leave it out of a backup
+    - `ainarictl object list|mkdir|upload|download|move|delete|public|usage` and the matching
+      functions of the Go- and Python-SDK, `--without_objects` of `ainarictl backup create_project`
+      and `include_objects` of the SDKs
+    - e2e-suite `objects` with upload, download, move, delete, quota, public access without token
+      and backup and restore of the object store
+    - the uploads of the Go- and Python-SDK send the content-type of the file by its extension
+      instead of `application/octet-stream`
 
 ## v0.25.0
 
