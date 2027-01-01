@@ -22,6 +22,7 @@ var (
 	backupPassphraseFile string
 	backupStopVms        bool
 	backupWithoutImages  bool
+	backupWithoutObjects bool
 	backupWait           bool
 	backupProjectId      string
 	backupJobBackupUuid  string
@@ -194,7 +195,7 @@ stored, so the backup can't be restored without it. It is read from the file of
 		context, err := Login()
 		exitOnError(err)
 		passphrase := readBackupPassphrase(true)
-		content, err := ainari_sdk.CreateProjectBackup(context, args[0], passphrase, backupStopVms, !backupWithoutImages)
+		content, err := ainari_sdk.CreateProjectBackup(context, args[0], passphrase, backupStopVms, !backupWithoutImages, !backupWithoutObjects)
 		exitOnError(err)
 		printBackupJob(context, content, "backup")
 	},
@@ -431,6 +432,8 @@ func Init_Backup_Commands(rootCmd *cobra.Command) {
 		"Shut the running virtual_machines down, while their root-disks are saved")
 	createProjectBackupCmd.Flags().BoolVar(&backupWithoutImages, "without_images", false,
 		"Don't copy the images and snapshots of the project into the backup")
+	createProjectBackupCmd.Flags().BoolVar(&backupWithoutObjects, "without_objects", false,
+		"Don't save the files and directories of the object store in the backup")
 	createProjectBackupCmd.Flags().BoolVarP(&backupWait, "wait", "w", false, waitText)
 
 	backupCmd.AddCommand(createVirtualMachineBackupCmd)

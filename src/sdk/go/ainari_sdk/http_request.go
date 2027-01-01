@@ -11,8 +11,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"os"
 	"path/filepath"
 	"sort"
@@ -238,6 +240,16 @@ func (r *progressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// contentTypeOf returns the content-type of a local file by its extension, or
+// application/octet-stream for an unknown extension.
+func contentTypeOf(filePath string) string {
+	contentType := mime.TypeByExtension(filepath.Ext(filePath))
+	if contentType == "" {
+		return "application/octet-stream"
+	}
+	return contentType
+}
+
 // UploadFile uploads a file together with additional text-fields as multipart-form to the
 // specified path. Fields with an empty value are not sent. The file is sent as field "file".
 // It uses the provided AccessContext for authentication and TLS configuration.
@@ -284,7 +296,12 @@ func uploadFileWithToken(context AccessContext, token, path string, fields map[s
 			return outputMap, fmt.Errorf("failed to write form field %s: %v", key, err)
 		}
 	}
-	if _, err := writer.CreateFormFile("file", filepath.Base(filePath)); err != nil {
+	// the content-type of the file is taken from its extension, like a browser does, so a public
+	// file of the object store can be shown in the browser
+	header := make(textproto.MIMEHeader)
+	header.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename=%q`, filepath.Base(filePath)))
+	header.Set("Content-Type", contentTypeOf(filePath))
+	if _, err := writer.CreatePart(header); err != nil {
 		return outputMap, fmt.Errorf("failed to create form part for %s: %v", filePath, err)
 	}
 	head := bytes.Clone(form.Bytes())

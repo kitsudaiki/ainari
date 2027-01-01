@@ -3,6 +3,7 @@
 
 import requests
 import json
+import mimetypes
 import os
 import time
 from typing import Callable, Optional
@@ -344,12 +345,40 @@ def upload_file(context: AccessContext,
     def send(token: str) -> requests.Response:
         # the file is opened again for a repeated request, so it is sent completely again
         with open(file_path, 'rb') as f:
+            # the content-type is taken from the extension, like a browser does, so a public file
+            # of the object store can be shown in the browser
+            content_type = mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
             encoder = MultipartEncoder(
-                fields={**fields, 'file': (os.path.basename(file_path), f,
-                                           'application/octet-stream')})
+                fields={**fields, 'file': (os.path.basename(file_path), f, content_type)})
             # the file is streamed by the encoder, so it has to stay open until the upload is done
             return requests.post(url, data=encoder,
                                  headers=_headers(token, encoder.content_type),
                                  verify=context.verify_connection)
 
     return json.loads(_handle_response(_send(context, send)))
+
+
+def download_file(context: AccessContext,
+                  address: str,
+                  path: str,
+                  values: str,
+                  target_path: str):
+    """
+    Downloads the content of a GET-request into a local file, which is streamed, so also large
+    files are not held in memory.
+
+    Args:
+        context: The AccessContext object containing authentication and connection settings.
+        address: The base URL of the API.
+        path: The path of the endpoint.
+        values: The already encoded query parameters.
+        target_path: Path of the local file, which is overwritten, if it exists.
+    """
+    url = f'{address}{path}?{values}' if values else f'{address}{path}'
+    response = _send(context, lambda token: requests.get(
+        url, headers=_headers(token), verify=context.verify_connection, stream=True))
+    if response.status_code < 200 or response.status_code >= 300:
+        _handle_response(response)
+    with open(target_path, 'wb') as f:
+        for chunk in response.iter_content(chunk_size=1024 * 1024):
+            f.write(chunk)
