@@ -20,6 +20,7 @@ pub mod network_crypto_structs;
 pub mod network_filter_structs;
 pub mod network_interface_structs;
 pub mod network_structs;
+pub mod object_structs;
 pub mod project_structs;
 pub mod proxy_structs;
 pub mod public_key_structs;

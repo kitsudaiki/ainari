@@ -27,3 +27,10 @@ address = "http://127.0.0.1:10417"
 
 [storage]
 tempfile_location = "/tmp/ryokan"
+
+[object_store]
+# maximum size of a single uploaded file in bytes
+max_file_size = 1073741824
+# base64-encoded 256-bit key of the public files (only a test-key, generate an own one with
+# 'openssl rand -base64 32' and keep it secret). Without it, the public access is disabled.
+public_file_key = "9bSCJF7eYuQ5XnodLjAV4E0I5vcACM6rIQdbEdNWcoI="

@@ -1,0 +1,1066 @@
+// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
+
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+
+//     http://www.apache.org/licenses/LICENSE-2.0
+
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+//! Object store of the projects: the directory tree and the metadata of the files.
+//!
+//! The encrypted files themselves are stored flat under their `file_uuid` on the onsen-hosts, so
+//! the tree only exists in these tables. Every change of more than one row is done within one
+//! transaction, so the quota can't be exceeded by parallel requests and the tree never gets
+//! inconsistent.
+
+use chrono::{DateTime, Utc};
+use diesel::dsl::count_star;
+use diesel::prelude::*;
+use diesel::result::DatabaseErrorKind;
+use uuid::Uuid;
+
+use crate::core::object_path::join_path;
+use crate::database::db_handle;
+use ainari_api_structs::object_structs::ObjectKeyType;
+use ainari_api_structs::user_context::UserContext;
+
+use ainari_common::database::DbConnection;
+use ainari_common::enums;
+use ainari_common::objects::*;
+
+// Define the schema
+table! {
+    object_stores (uuid) {
+        uuid -> Varchar,
+        project_id -> Varchar,
+        secret_uuid -> Varchar,
+        created_at -> Varchar,
+        created_by -> Varchar,
+        updated_at -> Varchar,
+        updated_by -> Varchar,
+    }
+}
+
+table! {
+    objects (uuid) {
+        uuid -> Varchar,
+        project_id -> Varchar,
+        parent_uuid -> Varchar,
+        name -> Varchar,
+        is_directory -> Bool,
+        is_public -> Bool,
+        file_uuid -> Varchar,
+        onsen_address -> Varchar,
+        file_size -> BigInt,
+        content_type -> Varchar,
+        key_type -> Varchar,
+        secret_uuid -> Varchar,
+        owner_id -> Varchar,
+        created_at -> Varchar,
+        created_by -> Varchar,
+        updated_at -> Varchar,
+        updated_by -> Varchar,
+    }
+}
+
+table! {
+    object_uploads (uuid) {
+        uuid -> Varchar,
+        project_id -> Varchar,
+        file_size -> BigInt,
+        onsen_address -> Varchar,
+        created_at -> Varchar,
+    }
+}
+
+/// Object store of a project with the secret, which encrypts its private files.
+#[derive(Insertable, Queryable, Selectable, Debug, PartialEq, Clone)]
+#[diesel(table_name = object_stores)]
+pub struct ObjectStoreEntry {
+    /// UUID of the object store, which owns the secret in omamori
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub uuid: Uuid,
+    /// ID of the project, which has at most one object store
+    pub project_id: String,
+    /// Secret of the project in omamori
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub secret_uuid: Uuid,
+    /// Timestamp when the object store was created
+    #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
+    pub created_at: DateTime<Utc>,
+    /// ID of the user who created the object store
+    pub created_by: String,
+    /// Timestamp when the object store was last updated
+    #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
+    pub updated_at: DateTime<Utc>,
+    /// ID of the user who last updated the object store
+    pub updated_by: String,
+}
+
+/// File or directory of the object store.
+#[derive(Insertable, Queryable, Selectable, Debug, PartialEq, Clone)]
+#[diesel(table_name = objects)]
+pub struct ObjectEntry {
+    /// UUID of the entry, which stays the same, also when the content of a file changes
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub uuid: Uuid,
+    /// ID of the project this entry belongs to
+    pub project_id: String,
+    /// Directory of the entry, the nil-UUID for the entries in the root
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub parent_uuid: Uuid,
+    /// Name of the entry within its directory
+    pub name: String,
+    /// True for a directory
+    pub is_directory: bool,
+    /// True, if the public access of this entry itself is enabled
+    pub is_public: bool,
+    /// Name of the file on the onsen, which changes with every new content, the nil-UUID for
+    /// directories
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub file_uuid: Uuid,
+    /// Onsen-host, which stores the file, empty for directories
+    pub onsen_address: String,
+    /// Unencrypted size of the file in bytes, 0 for directories
+    pub file_size: i64,
+    /// Content-type of the file, empty for directories
+    pub content_type: String,
+    /// Key of the encryption of the file (see `ObjectKeyType`), empty for directories
+    pub key_type: String,
+    /// Secret in omamori, which encrypts a file with the key-type `PROJECT`, otherwise the
+    /// nil-UUID
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub secret_uuid: Uuid,
+    /// ID of the user who owns this entry
+    pub owner_id: String,
+    /// Timestamp when the entry was created
+    #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
+    pub created_at: DateTime<Utc>,
+    /// ID of the user who created the entry
+    pub created_by: String,
+    /// Timestamp when the entry was last updated
+    #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
+    pub updated_at: DateTime<Utc>,
+    /// ID of the user who last updated the entry
+    pub updated_by: String,
+}
+
+/// File of the object store, which is uploaded or re-encrypted right now.
+#[derive(Insertable, Queryable, Selectable, Debug, PartialEq, Clone)]
+#[diesel(table_name = object_uploads)]
+pub struct ObjectUploadEntry {
+    /// The new `file_uuid` of the file on the onsen
+    #[diesel(serialize_as = DbUuid, deserialize_as = DbUuid)]
+    pub uuid: Uuid,
+    /// ID of the project, to whose quota the upload counts
+    pub project_id: String,
+    /// Unencrypted size of the file in bytes
+    pub file_size: i64,
+    /// Onsen-host, which stores the file
+    pub onsen_address: String,
+    /// Timestamp when the upload started
+    #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
+    pub created_at: DateTime<Utc>,
+}
+
+/// Limits of the quota of a project for its object store.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObjectLimits {
+    /// Maximum number of files and directories
+    pub max_object: i64,
+    /// Maximum unencrypted size of all files together in bytes
+    pub max_bytes: i64,
+}
+
+/// Content of a file, which was stored on an onsen.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredFile {
+    /// Name of the file on the onsen
+    pub file_uuid: Uuid,
+    /// Onsen-host, which stores the file
+    pub onsen_address: String,
+    /// Unencrypted size of the file in bytes
+    pub file_size: i64,
+    /// Content-type of the file
+    pub content_type: String,
+    /// Key of the encryption of the file
+    pub key_type: ObjectKeyType,
+    /// Secret in omamori for the key-type `PROJECT`
+    pub secret_uuid: Option<Uuid>,
+}
+
+/// Error of a change of the object store.
+#[derive(Debug)]
+pub enum ObjectDbError {
+    /// The change doesn't fit to the existing entries, for example because a parent is a file
+    Conflict(String),
+    /// The change would exceed the quota of the project
+    QuotaExceeded(String),
+    /// The database failed or the user is not allowed to change the object store
+    Db(diesel::result::Error),
+}
+
+impl From<diesel::result::Error> for ObjectDbError {
+    fn from(e: diesel::result::Error) -> Self {
+        ObjectDbError::Db(e)
+    }
+}
+
+/// Usage of the object store of a project, including the running uploads.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ObjectUsage {
+    /// Number of files, directories and running uploads
+    pub number_of_objects: i64,
+    /// Unencrypted size of all files and running uploads in bytes
+    pub used_bytes: i64,
+}
+
+/// Returns the object store of a project.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectStoreEntry>>` - The object store, or None, if the project has none
+pub fn get_object_store(project: &str) -> QueryResult<Option<ObjectStoreEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::object_stores::dsl::*;
+
+    object_stores
+        .filter(project_id.eq(project))
+        .select(ObjectStoreEntry::as_select())
+        .first::<ObjectStoreEntry>(&mut *conn)
+        .optional()
+}
+
+/// Adds the object store of a project, if the project doesn't have one yet.
+///
+/// Two requests can create the object store of the same project at the same time. Only one entry
+/// is stored, the other request gets the stored entry and has to delete its own secret again.
+///
+/// # Arguments
+/// * `entry` - The new object store
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<ObjectStoreEntry>` - The stored object store, which is the given one, if the
+///   project had no object store before
+pub fn add_object_store(
+    entry: ObjectStoreEntry,
+    context: &UserContext,
+) -> QueryResult<ObjectStoreEntry> {
+    if context.is_read_only() {
+        return Err(enums::permission_denied_error());
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::object_stores::dsl::*;
+
+    let existing = |conn: &mut DbConnection| {
+        object_stores
+            .filter(project_id.eq(&entry.project_id))
+            .select(ObjectStoreEntry::as_select())
+            .first::<ObjectStoreEntry>(conn)
+    };
+    if let Some(stored) = existing(&mut conn).optional()? {
+        return Ok(stored);
+    }
+    match diesel::insert_into(object_stores)
+        .values(entry.clone())
+        .execute(&mut *conn)
+    {
+        Ok(_) => Ok(entry),
+        // another ryokan-instance was faster
+        Err(diesel::result::Error::DatabaseError(DatabaseErrorKind::UniqueViolation, _)) => {
+            existing(&mut conn)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Searches an entry by its name within a directory.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `parent` - The UUID of the directory, the nil-UUID for the root
+/// * `entry_name` - The name of the entry
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectEntry>>` - The entry, or None, if the directory has no such entry
+fn find_entry(
+    conn: &mut DbConnection,
+    project: &str,
+    parent: &Uuid,
+    entry_name: &str,
+) -> QueryResult<Option<ObjectEntry>> {
+    use self::objects::dsl::*;
+
+    objects
+        .filter(project_id.eq(project))
+        .filter(parent_uuid.eq(parent.to_string()))
+        .filter(name.eq(entry_name))
+        .select(ObjectEntry::as_select())
+        .first::<ObjectEntry>(conn)
+        .optional()
+}
+
+/// Resolves a path within the object store of a project.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `segments` - The segments of the path, which must not be empty
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectEntry>>` - The entry, or None, if a segment doesn't exist or a
+///   parent is a file
+fn resolve(
+    conn: &mut DbConnection,
+    project: &str,
+    segments: &[String],
+) -> QueryResult<Option<ObjectEntry>> {
+    let mut parent = Uuid::nil();
+    let mut entry = None;
+    for segment in segments {
+        if entry
+            .as_ref()
+            .is_some_and(|e: &ObjectEntry| !e.is_directory)
+        {
+            return Ok(None);
+        }
+        match find_entry(conn, project, &parent, segment)? {
+            Some(found) => {
+                parent = found.uuid;
+                entry = Some(found);
+            }
+            None => return Ok(None),
+        }
+    }
+    Ok(entry)
+}
+
+/// Returns the entry of a path within the object store of the project of the user.
+///
+/// # Arguments
+/// * `segments` - The segments of the path, which must not be empty
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectEntry>>` - The entry, or None, if the path doesn't exist
+pub fn get_object_by_path(
+    segments: &[String],
+    context: &UserContext,
+) -> QueryResult<Option<ObjectEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    resolve(&mut conn, &context.project_id, segments)
+}
+
+/// Lists the direct entries of a directory of the object store of the project of the user.
+///
+/// # Arguments
+/// * `directory` - The UUID of the directory, the nil-UUID for the root
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<Vec<ObjectEntry>>` - The entries, directories first and then sorted by name
+pub fn list_entries(directory: &Uuid, context: &UserContext) -> QueryResult<Vec<ObjectEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::objects::dsl::*;
+
+    let mut entries = objects
+        .filter(project_id.eq(&context.project_id))
+        .filter(parent_uuid.eq(directory.to_string()))
+        .select(ObjectEntry::as_select())
+        .load::<ObjectEntry>(&mut *conn)?;
+    entries.sort_by(|a, b| {
+        b.is_directory
+            .cmp(&a.is_directory)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    Ok(entries)
+}
+
+/// Calculates the usage of the object store of a project, which counts to its quota.
+///
+/// The sizes are summed up here, because the type of the sum differs between the databases.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<ObjectUsage>` - The number of objects and the used bytes, incl. the uploads
+fn usage_of_project(conn: &mut DbConnection, project: &str) -> QueryResult<ObjectUsage> {
+    let object_sizes = {
+        use self::objects::dsl::*;
+        objects
+            .filter(project_id.eq(project))
+            .select(file_size)
+            .load::<i64>(conn)?
+    };
+    let upload_sizes = {
+        use self::object_uploads::dsl::*;
+        object_uploads
+            .filter(project_id.eq(project))
+            .select(file_size)
+            .load::<i64>(conn)?
+    };
+    Ok(ObjectUsage {
+        number_of_objects: (object_sizes.len() + upload_sizes.len()) as i64,
+        used_bytes: object_sizes.iter().chain(upload_sizes.iter()).sum(),
+    })
+}
+
+/// Returns the usage of the object store of a project, which counts to its quota.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<ObjectUsage>` - The number of objects and the used bytes, incl. the uploads
+pub fn get_usage(project: &str) -> QueryResult<ObjectUsage> {
+    let mut conn = db_handle::DB_CONN.lock();
+    usage_of_project(&mut conn, project)
+}
+
+/// Creates a new directory entry.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+/// * `parent` - The UUID of the parent-directory
+/// * `dir_name` - The name of the directory
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `ObjectEntry` - The new entry, which is not stored yet
+fn new_directory_entry(
+    project: &str,
+    parent: &Uuid,
+    dir_name: &str,
+    context: &UserContext,
+) -> ObjectEntry {
+    ObjectEntry {
+        uuid: Uuid::new_v4(),
+        project_id: project.to_owned(),
+        parent_uuid: *parent,
+        name: dir_name.to_owned(),
+        is_directory: true,
+        is_public: false,
+        file_uuid: Uuid::nil(),
+        onsen_address: String::new(),
+        file_size: 0,
+        content_type: String::new(),
+        key_type: String::new(),
+        secret_uuid: Uuid::nil(),
+        owner_id: context.user_id.clone(),
+        created_at: Utc::now(),
+        created_by: context.user_id.clone(),
+        updated_at: Utc::now(),
+        updated_by: context.user_id.clone(),
+    }
+}
+
+/// Makes sure, that all directories of a path exist, and creates the missing ones.
+///
+/// The new directories count to the quota of the project, so they are only created, if they fit
+/// into it.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection within a transaction
+/// * `project` - The ID of the project
+/// * `segments` - The segments of the path of the directory, empty for the root
+/// * `limits` - The limits of the quota of the project
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<Option<ObjectEntry>, ObjectDbError>` - The directory, None for the root, or a
+///   `Conflict`, if a segment is a file, or `QuotaExceeded`
+fn ensure_directories(
+    conn: &mut DbConnection,
+    project: &str,
+    segments: &[String],
+    limits: &ObjectLimits,
+    context: &UserContext,
+) -> Result<Option<ObjectEntry>, ObjectDbError> {
+    // walk along the existing directories
+    let mut directory: Option<ObjectEntry> = None;
+    let mut existing = 0;
+    for segment in segments {
+        let parent = directory.as_ref().map_or(Uuid::nil(), |d| d.uuid);
+        match find_entry(conn, project, &parent, segment)? {
+            Some(entry) if entry.is_directory => {
+                directory = Some(entry);
+                existing += 1;
+            }
+            Some(_) => {
+                return Err(ObjectDbError::Conflict(format!(
+                    "'{}' is a file and not a directory.",
+                    join_path(&segments[..=existing])
+                )));
+            }
+            None => break,
+        }
+    }
+
+    // create the missing ones
+    let missing = &segments[existing..];
+    if missing.is_empty() {
+        return Ok(directory);
+    }
+    let usage = usage_of_project(conn, project)?;
+    if usage.number_of_objects + missing.len() as i64 > limits.max_object {
+        return Err(ObjectDbError::QuotaExceeded(
+            "Maximum number of objects exceeded.".to_string(),
+        ));
+    }
+    for segment in missing {
+        let parent = directory.as_ref().map_or(Uuid::nil(), |d| d.uuid);
+        let entry = new_directory_entry(project, &parent, segment, context);
+        diesel::insert_into(objects::table)
+            .values(entry.clone())
+            .execute(conn)?;
+        directory = Some(entry);
+    }
+    Ok(directory)
+}
+
+/// Creates a directory together with its missing parents in the object store of the project of
+/// the user. An existing directory is no error.
+///
+/// # Arguments
+/// * `segments` - The segments of the path of the directory, which must not be empty
+/// * `limits` - The limits of the quota of the project
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<ObjectEntry, ObjectDbError>` - The directory, or a `Conflict`, if the path or a
+///   parent is a file, or `QuotaExceeded`
+pub fn create_directories(
+    segments: &[String],
+    limits: &ObjectLimits,
+    context: &UserContext,
+) -> Result<ObjectEntry, ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        ensure_directories(conn, &context.project_id, segments, limits, context)?
+            .ok_or_else(|| ObjectDbError::Conflict("The root always exists.".to_string()))
+    })
+}
+
+/// Registers a new upload, if it fits into the quota of its project.
+///
+/// The upload counts as one object with its size, until it is finished or removed, so parallel
+/// uploads can't exceed the quota together.
+///
+/// # Arguments
+/// * `upload` - The new upload
+/// * `limits` - The limits of the quota of the project
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<(), ObjectDbError>` - Ok, if the upload was registered, otherwise `QuotaExceeded`
+pub fn add_upload(
+    upload: ObjectUploadEntry,
+    limits: &ObjectLimits,
+    context: &UserContext,
+) -> Result<(), ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let usage = usage_of_project(conn, &upload.project_id)?;
+        if usage.number_of_objects + 1 > limits.max_object {
+            return Err(ObjectDbError::QuotaExceeded(
+                "Maximum number of objects exceeded.".to_string(),
+            ));
+        }
+        if usage.used_bytes + upload.file_size > limits.max_bytes {
+            return Err(ObjectDbError::QuotaExceeded(
+                "Maximum size of all files of the object store exceeded.".to_string(),
+            ));
+        }
+        diesel::insert_into(object_uploads::table)
+            .values(upload)
+            .execute(conn)?;
+        Ok(())
+    })
+}
+
+/// Removes an upload, which was finished or failed.
+///
+/// # Arguments
+/// * `upload_uuid` - The UUID of the upload
+///
+/// # Returns
+/// * `QueryResult<usize>` - The number of removed rows
+pub fn remove_upload(upload_uuid: &Uuid) -> QueryResult<usize> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::object_uploads::dsl::*;
+    diesel::delete(object_uploads.filter(uuid.eq(upload_uuid.to_string()))).execute(&mut *conn)
+}
+
+/// Lists the uploads of a project, which were started before the given time. They broke off,
+/// so their files on the onsen and their rows have to be removed.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+/// * `started_before` - Uploads, which started before this time, are returned
+///
+/// # Returns
+/// * `QueryResult<Vec<ObjectUploadEntry>>` - The broken uploads
+pub fn list_stale_uploads(
+    project: &str,
+    started_before: DateTime<Utc>,
+) -> QueryResult<Vec<ObjectUploadEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::object_uploads::dsl::*;
+
+    // the timestamps are strings in the database, so they are compared here
+    Ok(object_uploads
+        .filter(project_id.eq(project))
+        .select(ObjectUploadEntry::as_select())
+        .load::<ObjectUploadEntry>(&mut *conn)?
+        .into_iter()
+        .filter(|upload| upload.created_at < started_before)
+        .collect())
+}
+
+/// Adds an uploaded file to the object store and removes its upload.
+///
+/// Missing parent-directories are created. An existing file is only replaced, if `overwrite` is
+/// set; it keeps its UUID and gets the new content.
+///
+/// # Arguments
+/// * `upload_uuid` - The UUID of the upload, which is the `file_uuid` of the stored file
+/// * `segments` - The segments of the path of the file, which must not be empty
+/// * `overwrite` - Replaces an existing file
+/// * `file` - The stored file
+/// * `limits` - The limits of the quota of the project
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<(ObjectEntry, Option<StoredFile>), ObjectDbError>` - The entry of the file together
+///   with the replaced file on the onsen, which has to be deleted, or a `Conflict`, if the path is
+///   a directory, already exists or a parent is a file, or `QuotaExceeded` for the new parents
+pub fn finish_upload(
+    segments: &[String],
+    overwrite: bool,
+    file: &StoredFile,
+    limits: &ObjectLimits,
+    context: &UserContext,
+) -> Result<(ObjectEntry, Option<StoredFile>), ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+    let Some((file_name, parents)) = segments.split_last() else {
+        return Err(ObjectDbError::Conflict(
+            "The root is a directory.".to_string(),
+        ));
+    };
+
+    let project = &context.project_id;
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        // the upload itself already counts as object, so only the new parents are checked
+        let parent = ensure_directories(conn, project, parents, limits, context)?
+            .map_or(Uuid::nil(), |d| d.uuid);
+        let key = file.key_type.to_string();
+        let secret = file.secret_uuid.unwrap_or_else(Uuid::nil).to_string();
+
+        let result = match find_entry(conn, project, &parent, file_name)? {
+            Some(existing) if existing.is_directory => {
+                return Err(ObjectDbError::Conflict(format!(
+                    "'{}' is a directory.",
+                    join_path(segments)
+                )));
+            }
+            Some(_) if !overwrite => {
+                return Err(ObjectDbError::Conflict(format!(
+                    "'{}' already exists.",
+                    join_path(segments)
+                )));
+            }
+            Some(existing) => {
+                use self::objects::dsl::*;
+                diesel::update(objects.filter(uuid.eq(existing.uuid.to_string())))
+                    .set((
+                        file_uuid.eq(file.file_uuid.to_string()),
+                        onsen_address.eq(&file.onsen_address),
+                        file_size.eq(file.file_size),
+                        content_type.eq(&file.content_type),
+                        key_type.eq(&key),
+                        secret_uuid.eq(&secret),
+                        updated_at.eq(Utc::now().to_rfc3339()),
+                        updated_by.eq(&context.user_id),
+                    ))
+                    .execute(conn)?;
+                let replaced = stored_file_of(&existing);
+                let entry = objects
+                    .filter(uuid.eq(existing.uuid.to_string()))
+                    .select(ObjectEntry::as_select())
+                    .first::<ObjectEntry>(conn)?;
+                (entry, replaced)
+            }
+            None => {
+                let entry = ObjectEntry {
+                    uuid: Uuid::new_v4(),
+                    project_id: project.clone(),
+                    parent_uuid: parent,
+                    name: file_name.clone(),
+                    is_directory: false,
+                    is_public: false,
+                    file_uuid: file.file_uuid,
+                    onsen_address: file.onsen_address.clone(),
+                    file_size: file.file_size,
+                    content_type: file.content_type.clone(),
+                    key_type: key,
+                    secret_uuid: file.secret_uuid.unwrap_or_else(Uuid::nil),
+                    owner_id: context.user_id.clone(),
+                    created_at: Utc::now(),
+                    created_by: context.user_id.clone(),
+                    updated_at: Utc::now(),
+                    updated_by: context.user_id.clone(),
+                };
+                diesel::insert_into(objects::table)
+                    .values(entry.clone())
+                    .execute(conn)?;
+                (entry, None)
+            }
+        };
+
+        use self::object_uploads::dsl::*;
+        diesel::delete(object_uploads.filter(uuid.eq(file.file_uuid.to_string()))).execute(conn)?;
+        Ok(result)
+    })
+}
+
+/// Returns the file on the onsen of an entry.
+///
+/// # Arguments
+/// * `entry` - A file of the object store
+///
+/// # Returns
+/// * `Option<StoredFile>` - The file, or None for a directory or an unknown key-type
+pub fn stored_file_of(entry: &ObjectEntry) -> Option<StoredFile> {
+    if entry.is_directory {
+        return None;
+    }
+    let key_type = entry.key_type.parse().ok()?;
+    Some(StoredFile {
+        file_uuid: entry.file_uuid,
+        onsen_address: entry.onsen_address.clone(),
+        file_size: entry.file_size,
+        content_type: entry.content_type.clone(),
+        key_type,
+        secret_uuid: (key_type == ObjectKeyType::Project).then_some(entry.secret_uuid),
+    })
+}
+
+/// Counts the files and directories of a whole project.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<i64>` - The number of objects of the project
+pub fn count_objects_of_project(project: &str) -> QueryResult<i64> {
+    let mut conn = db_handle::DB_CONN.lock();
+    use self::objects::dsl::*;
+
+    objects
+        .filter(project_id.eq(project))
+        .select(count_star())
+        .first::<i64>(&mut *conn)
+}
+
+/// Removes all entries of the object store of a project without any checks, so the tests leave
+/// nothing behind.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+#[cfg(test)]
+pub fn remove_object_store_of_project(project: &str) {
+    let mut conn = db_handle::DB_CONN.lock();
+    let _ =
+        diesel::delete(objects::table.filter(objects::project_id.eq(project))).execute(&mut *conn);
+    let _ = diesel::delete(object_uploads::table.filter(object_uploads::project_id.eq(project)))
+        .execute(&mut *conn);
+    let _ = diesel::delete(object_stores::table.filter(object_stores::project_id.eq(project)))
+        .execute(&mut *conn);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ainari_common::enums::ProjectRole;
+    use serial_test::serial;
+
+    const LIMITS: ObjectLimits = ObjectLimits {
+        max_object: 10,
+        max_bytes: 1000,
+    };
+
+    fn context(project: &str, role: ProjectRole) -> UserContext {
+        UserContext {
+            token: "".to_string(),
+            user_id: "test-user".to_string(),
+            project_id: project.to_string(),
+            is_admin: false.to_string(),
+            project_role: role.to_string(),
+        }
+    }
+
+    fn new_project() -> UserContext {
+        context(
+            &format!("object-test-{}", Uuid::new_v4()),
+            ProjectRole::Member,
+        )
+    }
+
+    fn segments(path: &str) -> Vec<String> {
+        crate::core::object_path::parse_path(path).unwrap()
+    }
+
+    fn upload(context: &UserContext, size: i64) -> ObjectUploadEntry {
+        ObjectUploadEntry {
+            uuid: Uuid::new_v4(),
+            project_id: context.project_id.clone(),
+            file_size: size,
+            onsen_address: "http://onsen".to_string(),
+            created_at: Utc::now(),
+        }
+    }
+
+    fn stored_file(file_uuid: Uuid, size: i64) -> StoredFile {
+        StoredFile {
+            file_uuid,
+            onsen_address: "http://onsen".to_string(),
+            file_size: size,
+            content_type: "text/plain".to_string(),
+            key_type: ObjectKeyType::Project,
+            secret_uuid: Some(Uuid::new_v4()),
+        }
+    }
+
+    /// Uploads a file like the endpoint, without the onsen.
+    fn add_file(
+        context: &UserContext,
+        path: &str,
+        size: i64,
+        overwrite: bool,
+    ) -> Result<(ObjectEntry, Option<StoredFile>), ObjectDbError> {
+        let upload = upload(context, size);
+        let file_uuid = upload.uuid;
+        add_upload(upload, &LIMITS, context)?;
+        let result = finish_upload(
+            &segments(path),
+            overwrite,
+            &stored_file(file_uuid, size),
+            &LIMITS,
+            context,
+        );
+        let _ = remove_upload(&file_uuid);
+        result
+    }
+
+    #[test]
+    #[serial]
+    fn test_directories_and_files() {
+        let context = new_project();
+
+        let directory = create_directories(&segments("/a/b"), &LIMITS, &context).unwrap();
+        assert_eq!(directory.name, "b");
+        // an existing directory is returned again
+        let again = create_directories(&segments("/a/b"), &LIMITS, &context).unwrap();
+        assert_eq!(again.uuid, directory.uuid);
+
+        let (file, replaced) = add_file(&context, "/a/b/file", 10, false).unwrap();
+        assert!(replaced.is_none());
+        assert_eq!(file.parent_uuid, directory.uuid);
+        assert_eq!(file.key_type, "PROJECT");
+        let found = get_object_by_path(&segments("/a/b/file"), &context).unwrap();
+        assert_eq!(found.map(|f| f.uuid), Some(file.uuid));
+        assert!(
+            get_object_by_path(&segments("/a/b/file/x"), &context)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            get_object_by_path(&segments("/A"), &context)
+                .unwrap()
+                .is_none()
+        );
+
+        // directories first, then sorted by name
+        add_file(&context, "/a/0", 1, false).unwrap();
+        create_directories(&segments("/a/z"), &LIMITS, &context).unwrap();
+        let root_dir = get_object_by_path(&segments("/a"), &context)
+            .unwrap()
+            .unwrap();
+        let names: Vec<String> = list_entries(&root_dir.uuid, &context)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(names, ["b", "z", "0"]);
+
+        // other projects don't see the entries
+        let other = new_project();
+        assert!(
+            get_object_by_path(&segments("/a"), &other)
+                .unwrap()
+                .is_none()
+        );
+        assert!(list_entries(&Uuid::nil(), &other).unwrap().is_empty());
+        assert_eq!(count_objects_of_project(&context.project_id).unwrap(), 5);
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_conflicts_and_overwrite() {
+        let context = new_project();
+        let (file, _) = add_file(&context, "/dir/file", 10, false).unwrap();
+
+        assert!(matches!(
+            add_file(&context, "/dir/file", 10, false),
+            Err(ObjectDbError::Conflict(_))
+        ));
+        assert!(matches!(
+            add_file(&context, "/dir", 10, true),
+            Err(ObjectDbError::Conflict(_))
+        ));
+        assert!(matches!(
+            add_file(&context, "/dir/file/x", 10, true),
+            Err(ObjectDbError::Conflict(_))
+        ));
+        assert!(matches!(
+            create_directories(&segments("/dir/file"), &LIMITS, &context),
+            Err(ObjectDbError::Conflict(_))
+        ));
+
+        // the replaced file keeps its UUID and returns the old content
+        let (replaced, old) = add_file(&context, "/dir/file", 20, true).unwrap();
+        assert_eq!(replaced.uuid, file.uuid);
+        assert_eq!(replaced.file_size, 20);
+        assert_ne!(replaced.file_uuid, file.file_uuid);
+        assert_eq!(old.map(|o| o.file_uuid), Some(file.file_uuid));
+
+        // nothing of the rejected uploads stays behind
+        let usage = get_usage(&context.project_id).unwrap();
+        assert_eq!(usage.number_of_objects, 2);
+        assert_eq!(usage.used_bytes, 20);
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_quota() {
+        let context = new_project();
+
+        // the running uploads count to the quota
+        let first = upload(&context, 600);
+        add_upload(first.clone(), &LIMITS, &context).unwrap();
+        assert!(matches!(
+            add_upload(upload(&context, 401), &LIMITS, &context),
+            Err(ObjectDbError::QuotaExceeded(_))
+        ));
+        remove_upload(&first.uuid).unwrap();
+        add_upload(upload(&context, 1000), &LIMITS, &context).unwrap();
+        remove_object_store_of_project(&context.project_id);
+
+        // new parent-directories count as well
+        create_directories(&segments("/1/2/3/4/5/6/7/8"), &LIMITS, &context).unwrap();
+        assert!(matches!(
+            create_directories(&segments("/a/b/c"), &LIMITS, &context),
+            Err(ObjectDbError::QuotaExceeded(_))
+        ));
+        // the new parent and the file fit exactly into the quota
+        add_file(&context, "/x/file", 1, false).unwrap();
+        assert!(matches!(
+            add_file(&context, "/1/other", 1, false),
+            Err(ObjectDbError::QuotaExceeded(_))
+        ));
+        assert_eq!(
+            get_usage(&context.project_id).unwrap().number_of_objects,
+            10
+        );
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_stale_uploads() {
+        let context = new_project();
+        let mut old = upload(&context, 1);
+        old.created_at = Utc::now() - chrono::TimeDelta::hours(25);
+        add_upload(old.clone(), &LIMITS, &context).unwrap();
+        add_upload(upload(&context, 1), &LIMITS, &context).unwrap();
+
+        let stale = list_stale_uploads(
+            &context.project_id,
+            Utc::now() - chrono::TimeDelta::hours(24),
+        )
+        .unwrap();
+        assert_eq!(stale, [old]);
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_object_store_is_added_once() {
+        let context = new_project();
+        let entry = |secret: Uuid| ObjectStoreEntry {
+            uuid: Uuid::new_v4(),
+            project_id: context.project_id.clone(),
+            secret_uuid: secret,
+            created_at: Utc::now(),
+            created_by: "test-user".to_string(),
+            updated_at: Utc::now(),
+            updated_by: "test-user".to_string(),
+        };
+        assert!(get_object_store(&context.project_id).unwrap().is_none());
+
+        let first = add_object_store(entry(Uuid::new_v4()), &context).unwrap();
+        // the second request gets the stored object store
+        let second = add_object_store(entry(Uuid::new_v4()), &context).unwrap();
+        assert_eq!(second, first);
+        assert_eq!(get_object_store(&context.project_id).unwrap(), Some(first));
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_observers_are_read_only() {
+        let member = new_project();
+        let observer = context(&member.project_id, ProjectRole::Observer);
+
+        assert!(matches!(
+            create_directories(&segments("/dir"), &LIMITS, &observer),
+            Err(ObjectDbError::Db(_))
+        ));
+        assert!(matches!(
+            add_upload(upload(&observer, 1), &LIMITS, &observer),
+            Err(ObjectDbError::Db(_))
+        ));
+        assert_eq!(get_usage(&member.project_id).unwrap().number_of_objects, 0);
+    }
+}

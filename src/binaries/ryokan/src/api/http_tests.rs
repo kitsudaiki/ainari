@@ -4,15 +4,20 @@
 //! Http-tests of the endpoints of ryokan, which run without a stack.
 //!
 //! A fake miko verifies the tokens, another fake serves the parts of miko (endpoints, quota),
-//! omamori (secrets) and onsen (volumes), which ryokan calls. The fake records the secrets and
-//! volumes, so the tests check, that ryokan cleans up after a failure.
+//! omamori (secrets) and onsen (volumes and files of the object store), which ryokan calls. The
+//! fake records the secrets, volumes and files, so the tests check, that ryokan cleans up after a
+//! failure.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
 use actix_web::http::StatusCode;
+use actix_web::http::header::CONTENT_TYPE;
 use actix_web::{App, HttpResponse, HttpServer, web};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use chrono::TimeDelta;
 use chrono::Utc;
 use serde_json::{Value, json};
 use serial_test::serial;
@@ -21,8 +26,8 @@ use uuid::Uuid;
 use ainari_api::auth_middleware::ApiValidationConfig;
 use ainari_api::testing::FakeMiko;
 use ainari_api_structs::storage_structs::{
-    StorageBackendResp, StorageBackendType, VolumeConnection, VolumeCreateInternalReq,
-    VolumeInfoResp, VolumeResizeInternalReq, VolumeState,
+    ObjectFilesDeleteReq, StorageBackendResp, StorageBackendType, VolumeConnection,
+    VolumeCreateInternalReq, VolumeInfoResp, VolumeResizeInternalReq, VolumeState,
 };
 use ainari_common::config::{Api, MikoEndpoint};
 use ainari_common::secret::Secret;
@@ -30,6 +35,7 @@ use ainari_common::secret::Secret;
 use super::http_server::create_server;
 use crate::config;
 use crate::database::host_table::{self, HostEntry};
+use crate::database::object_table::{self, ObjectLimits, ObjectUploadEntry};
 use crate::database::volume_table;
 
 /// State of the fake components, which the tests change and check
@@ -44,6 +50,13 @@ struct FakeState {
     secrets: HashSet<Uuid>,
     /// Volumes, which exist in the onsen
     volumes: HashSet<Uuid>,
+    /// Limits of the quota of the object store
+    max_object: i32,
+    max_object_size: i32,
+    /// The onsen fails to store a file of the object store
+    fail_object_upload: bool,
+    /// Files of the object store, which exist in the onsen
+    objects: HashMap<Uuid, Vec<u8>>,
 }
 
 type Shared = web::Data<Arc<Mutex<FakeState>>>;
@@ -67,6 +80,7 @@ impl Drop for TestRyokan {
         config::set_miko_endpoint(None);
         let _ = host_table::remove_test_host(&self.host_uuid);
         let _ = volume_table::remove_volumes_of_project(&self.project);
+        object_table::remove_object_store_of_project(&self.project);
     }
 }
 
@@ -81,6 +95,8 @@ fn start_fake_components() -> (String, Arc<Mutex<FakeState>>) {
     let state = Arc::new(Mutex::new(FakeState {
         max_volume: 10,
         max_volume_size: 100,
+        max_object: 100,
+        max_object_size: 1,
         ..Default::default()
     }));
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -98,6 +114,22 @@ fn start_fake_components() -> (String, Arc<Mutex<FakeState>>) {
                 web::post().to(new_secret),
             )
             .route("/v1alpha/secret/clone/internal", web::post().to(new_secret))
+            .route(
+                "/v1alpha/secret/{uuid}/payload",
+                web::get().to(secret_payload),
+            )
+            .route(
+                "/v1alpha/object/delete/internal",
+                web::post().to(delete_object_files),
+            )
+            .route(
+                "/v1alpha/object/{uuid}/internal",
+                web::put().to(upload_object_file),
+            )
+            .route(
+                "/v1alpha/object/{uuid}/internal",
+                web::get().to(download_object_file),
+            )
             .route(
                 "/v1alpha/secret/{uuid}/internal",
                 web::delete().to(delete_secret),
@@ -140,7 +172,8 @@ async fn quota(state: Shared) -> HttpResponse {
     HttpResponse::Ok().json(json!({
         "project_id": "project", "max_virtual_machine": 10, "max_image": 10, "max_secret": 100,
         "max_network": 10, "max_floating_ip": 10, "max_volume": state.max_volume,
-        "max_volume_size": state.max_volume_size, "max_object": 10000, "max_object_size": 10,
+        "max_volume_size": state.max_volume_size, "max_object": state.max_object,
+        "max_object_size": state.max_object_size,
         "created_at": Utc::now(), "created_by": "admin", "updated_at": Utc::now(), "updated_by": "admin",
     }))
 }
@@ -154,6 +187,46 @@ async fn new_secret(state: Shared) -> HttpResponse {
         "created_at": Utc::now(), "created_by": "user", "updated_at": Utc::now(),
         "updated_by": "user",
     }))
+}
+
+/// Payload of a secret of the omamori, which is a valid key derived from its UUID
+async fn secret_payload(state: Shared, uuid: web::Path<Uuid>) -> HttpResponse {
+    if !state.lock().unwrap().secrets.contains(&uuid) {
+        return HttpResponse::NotFound().finish();
+    }
+    let key = [uuid.as_bytes().as_slice(), uuid.as_bytes().as_slice()].concat();
+    HttpResponse::Ok().json(json!({"secret_payload": STANDARD.encode(key)}))
+}
+
+/// Stores a file of the object store in the onsen, which fails, if the test requests it
+async fn upload_object_file(
+    state: Shared,
+    uuid: web::Path<Uuid>,
+    body: web::Bytes,
+) -> HttpResponse {
+    let mut state = state.lock().unwrap();
+    if state.fail_object_upload {
+        return HttpResponse::InternalServerError().body("storage is broken");
+    }
+    state.objects.insert(*uuid, body.to_vec());
+    HttpResponse::NoContent().finish()
+}
+
+/// Sends a file of the object store of the onsen
+async fn download_object_file(state: Shared, uuid: web::Path<Uuid>) -> HttpResponse {
+    match state.lock().unwrap().objects.get(&uuid) {
+        Some(content) => HttpResponse::Ok().body(content.clone()),
+        None => HttpResponse::NotFound().finish(),
+    }
+}
+
+/// Deletes files of the object store of the onsen
+async fn delete_object_files(state: Shared, body: web::Json<ObjectFilesDeleteReq>) -> HttpResponse {
+    let mut state = state.lock().unwrap();
+    for uuid in &body.file_uuids {
+        state.objects.remove(uuid);
+    }
+    HttpResponse::NoContent().finish()
 }
 
 /// Deletes a secret of the omamori
@@ -314,6 +387,96 @@ impl TestRyokan {
         volume["uuid"].as_str().unwrap().parse().unwrap()
     }
 
+    /// Uploads a file into the object store.
+    ///
+    /// # Returns
+    ///
+    /// The status and the json-body of the response
+    async fn upload(&self, path: &str, content: &[u8], overwrite: bool) -> (StatusCode, Value) {
+        let boundary = "http-test-boundary";
+        let mut body = Vec::new();
+        for (name, value) in [("path", path), ("overwrite", &overwrite.to_string())] {
+            body.extend_from_slice(
+                format!(
+                    "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n\
+                     {value}\r\n"
+                )
+                .as_bytes(),
+            );
+        }
+        body.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
+                 filename=\"file\"\r\nContent-Type: text/plain\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend_from_slice(content);
+        body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+        let mut response = awc::Client::default()
+            .post(format!("{}/v1alpha/object/file", self.address))
+            .bearer_auth(&self.token)
+            .insert_header((
+                CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            ))
+            .send_body(body)
+            .await
+            .unwrap();
+        let content = response.body().await.unwrap();
+        let value = serde_json::from_slice(&content).unwrap_or(Value::Null);
+        (response.status(), value)
+    }
+
+    /// Downloads a file of the object store.
+    ///
+    /// # Returns
+    ///
+    /// The status, the header `Content-Disposition` and the content of the response
+    async fn download(&self, path: &str) -> (StatusCode, String, Vec<u8>) {
+        let mut response = awc::Client::default()
+            .get(format!("{}/v1alpha/object/file", self.address))
+            .query(&[("path", path)])
+            .unwrap()
+            .bearer_auth(&self.token)
+            .send()
+            .await
+            .unwrap();
+        let disposition = response
+            .headers()
+            .get("Content-Disposition")
+            .map(|value| value.to_str().unwrap().to_string())
+            .unwrap_or_default();
+        let content = response.body().limit(1 << 20).await.unwrap().to_vec();
+        (response.status(), disposition, content)
+    }
+
+    /// Returns a file or directory of the object store.
+    async fn get_object(&self, path: &str) -> (StatusCode, Value) {
+        let query = serde_urlencoded::to_string([("path", path)]).unwrap();
+        self.request("GET", &format!("object?{query}"), None).await
+    }
+
+    /// Names of the entries of a directory of the object store
+    async fn entry_names(&self, path: &str) -> Vec<String> {
+        let (status, directory) = self.get_object(path).await;
+        assert_eq!(status, StatusCode::OK, "{directory}");
+        directory["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Number of objects of the usage of the object store
+    async fn number_of_objects(&self) -> u64 {
+        let (status, usage) = self.request("GET", "object/usage", None).await;
+        assert_eq!(status, StatusCode::OK, "{usage}");
+        usage["number_of_objects"].as_u64().unwrap()
+    }
+
     /// Number of secrets and volumes in the fakes of omamori and onsen
     fn stored(&self) -> (usize, usize) {
         let state = self.state.lock().unwrap();
@@ -428,4 +591,217 @@ async fn test_attached_volume_is_not_changed() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(ryokan.stored(), (1, 1));
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_upload_and_download_object() {
+    let ryokan = start_ryokan().await;
+    let content: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
+
+    let (status, file) = ryokan.upload("/docs/report.txt", &content, false).await;
+    assert_eq!(status, StatusCode::CREATED, "{file}");
+    assert_eq!(file["path"], "/docs/report.txt");
+    assert_eq!(file["file_size"], content.len());
+    assert_eq!(file["content_type"], "text/plain");
+    assert_eq!(file["is_directory"], false);
+
+    // the missing parent was created and the entries are listed directories first
+    ryokan.upload("/docs/a.txt", b"a", false).await;
+    ryokan
+        .request("POST", "object/directory", Some(json!({"path": "/docs/z"})))
+        .await;
+    assert_eq!(ryokan.entry_names("/").await, ["docs"]);
+    assert_eq!(
+        ryokan.entry_names("/docs").await,
+        ["z", "a.txt", "report.txt"]
+    );
+    let (status, _) = ryokan.get_object("/docs/missing").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // the file is stored encrypted and all files share the one secret of the project
+    {
+        let state = ryokan.state.lock().unwrap();
+        assert_eq!(state.objects.len(), 2);
+        assert!(
+            state
+                .objects
+                .values()
+                .all(|stored| stored.as_slice() != content.as_slice())
+        );
+        assert_eq!(state.secrets.len(), 1);
+    }
+
+    let (status, disposition, downloaded) = ryokan.download("/docs/report.txt").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(downloaded, content);
+    assert_eq!(disposition, "attachment; filename*=UTF-8\'\'report.txt");
+    let (status, _, _) = ryokan.download("/docs").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    assert_eq!(ryokan.number_of_objects().await, 4);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_upload_conflicts() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/dir/file", b"old", false).await;
+
+    // an existing file is only replaced with overwrite, which deletes the old content
+    let (status, _) = ryokan.upload("/dir/file", b"new", false).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, replaced) = ryokan.upload("/dir/file", b"new", true).await;
+    assert_eq!(status, StatusCode::CREATED, "{replaced}");
+    assert_eq!(ryokan.download("/dir/file").await.2, b"new");
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+
+    // a directory is never replaced by a file and a file is no directory
+    for path in ["/dir", "/dir/file/sub"] {
+        let (status, _) = ryokan.upload(path, b"x", true).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}");
+    }
+    let (status, _) = ryokan
+        .request(
+            "POST",
+            "object/directory",
+            Some(json!({"path": "/dir/file/sub"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // invalid paths
+    for path in ["dir/file", "/", "/dir/../file"] {
+        let (status, _) = ryokan.upload(path, b"x", false).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
+
+    // nothing of the rejected uploads stays behind
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+    assert_eq!(ryokan.number_of_objects().await, 2);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_create_object_directory() {
+    let ryokan = start_ryokan().await;
+    let create =
+        |path: &str| ryokan.request("POST", "object/directory", Some(json!({"path": path})));
+
+    let (status, directory) = create("/a/b/c").await;
+    assert_eq!(status, StatusCode::CREATED, "{directory}");
+    assert_eq!(directory["path"], "/a/b/c");
+    assert_eq!(directory["is_directory"], true);
+    // an existing directory is no error
+    assert_eq!(create("/a/b").await.0, StatusCode::CREATED);
+    assert_eq!(ryokan.number_of_objects().await, 3);
+    assert_eq!(create("/a/./b").await.0, StatusCode::BAD_REQUEST);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_upload_over_quota() {
+    let ryokan = start_ryokan().await;
+    ryokan.state.lock().unwrap().max_object = 2;
+
+    assert_eq!(
+        ryokan.upload("/dir/first", b"1", false).await.0,
+        StatusCode::CREATED
+    );
+    // the file itself and its new parent-directory don't fit anymore
+    assert_eq!(
+        ryokan.upload("/second", b"2", false).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        ryokan.upload("/other/second", b"2", false).await.0,
+        StatusCode::CONFLICT
+    );
+    let (status, _) = ryokan
+        .request("POST", "object/directory", Some(json!({"path": "/new"})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // the size of all files is limited as well
+    {
+        let mut state = ryokan.state.lock().unwrap();
+        state.max_object = 100;
+        state.max_object_size = 0;
+    }
+    assert_eq!(
+        ryokan.upload("/dir/big", b"2", false).await.0,
+        StatusCode::CONFLICT
+    );
+
+    assert_eq!(ryokan.number_of_objects().await, 2);
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_failed_upload_is_cleaned_up() {
+    let ryokan = start_ryokan().await;
+    ryokan.state.lock().unwrap().fail_object_upload = true;
+
+    let (status, _) = ryokan.upload("/dir/file", b"content", false).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+
+    // neither the file nor its upload stays behind
+    assert!(ryokan.entry_names("/").await.is_empty());
+    assert_eq!(ryokan.number_of_objects().await, 0);
+    assert!(ryokan.state.lock().unwrap().objects.is_empty());
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_stale_uploads_are_removed() {
+    let ryokan = start_ryokan().await;
+    let limits = ObjectLimits {
+        max_object: 100,
+        max_bytes: 1 << 30,
+    };
+    let context = ainari_api_structs::user_context::UserContext {
+        token: String::new(),
+        user_id: "test-user".to_string(),
+        project_id: ryokan.project.clone(),
+        is_admin: false.to_string(),
+        project_role: ainari_common::enums::ProjectRole::Member.to_string(),
+    };
+
+    // an upload, which broke off a day ago, and one, which still runs
+    let hosts = host_table::list_hosts(&context).unwrap();
+    let onsen_address = &hosts
+        .iter()
+        .find(|h| h.uuid == ryokan.host_uuid)
+        .unwrap()
+        .address;
+    let stale = Uuid::new_v4();
+    let running = Uuid::new_v4();
+    for (uuid, age) in [(stale, TimeDelta::hours(25)), (running, TimeDelta::zero())] {
+        let upload = ObjectUploadEntry {
+            uuid,
+            project_id: ryokan.project.clone(),
+            file_size: 10,
+            onsen_address: onsen_address.clone(),
+            created_at: chrono::Utc::now() - age,
+        };
+        assert!(object_table::add_upload(upload, &limits, &context).is_ok());
+        ryokan
+            .state
+            .lock()
+            .unwrap()
+            .objects
+            .insert(uuid, vec![0; 10]);
+    }
+    assert_eq!(ryokan.number_of_objects().await, 2);
+
+    // the next upload of the project removes the upload, which broke off, with its file
+    assert_eq!(
+        ryokan.upload("/file", b"x", false).await.0,
+        StatusCode::CREATED
+    );
+    assert_eq!(ryokan.number_of_objects().await, 2);
+    let state = ryokan.state.lock().unwrap();
+    assert!(!state.objects.contains_key(&stale));
+    assert!(state.objects.contains_key(&running));
 }

@@ -56,6 +56,21 @@ read from the env-variable `AINARI_MYSQL_PASSWORD`.
 | ------------------- | ------ | ---------- | ----------------------------------------------- |
 | `tempfile_location` | string | _required_ | Directory where temporary files will be stored. |
 
+### `object_store` Configuration
+
+Optional, all options have defaults.
+
+| Parameter         | Type    | Default      | Description                                                        |
+| ----------------- | ------- | ------------ | ------------------------------------------------------------------ |
+| `max_file_size`   | integer | `1073741824` | Maximum size of a single uploaded file of the object store in bytes. |
+| `public_file_key` | string  | -            | Base64-encoded 256-bit key, which encrypts the public files of the object store. Without it, the public access is disabled. |
+
+!!! warning
+
+    Generate an own `public_file_key` with `openssl rand -base64 32` and keep it secret like the
+    database-password. An invalid key stops ryokan at startup. A changed key makes the existing
+    public files unreadable.
+
 ## Example
 
 !!! info

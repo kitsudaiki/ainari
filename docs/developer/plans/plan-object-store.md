@@ -62,7 +62,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 1: quota of the object store in miko
 - [x] Step 2: token-less exceptions in `ainari_api`
 - [x] Step 3: object-endpoints of onsen
-- [ ] Step 4: ryokan: tree, upload, download and listing
+- [x] Step 4: ryokan: tree, upload, download and listing
 - [ ] Step 5: ryokan: move and delete
 - [ ] Step 6: ryokan: public access
 - [ ] Step 7: isekai: backup and restore of the objects
@@ -263,18 +263,20 @@ Template for the migrations: `2026-12-18-000001_create_volumes`. New migration
     - `uuid VARCHAR(40) PK`, `project_id VARCHAR(256)`, `parent_uuid VARCHAR(40) NOT NULL` (nil-UUID
       `00000000-...` for entries in the root, no `NULL`, so the unique index works in both
       databases), `name VARCHAR(255)`, `is_directory BOOL`, `is_public BOOL DEFAULT FALSE`.
-    - Only for files (empty/0 for directories): `file_uuid VARCHAR(40)`,
+    - Only for files (empty/0/nil-UUID for directories): `file_uuid VARCHAR(40)`,
       `onsen_address VARCHAR(256)`, `file_size BIGINT` (unencrypted size),
       `content_type VARCHAR(128)`, `key_type VARCHAR(16)` (`PROJECT` or `PUBLIC`),
-      `secret_uuid VARCHAR(40)` (the project secret for `PROJECT`, empty for `PUBLIC`).
+      `secret_uuid VARCHAR(40)` (the project secret for `PROJECT`, nil-UUID for `PUBLIC`).
     - `owner_id`, `created_at/by`, `updated_at/by` like the other tables.
     - `UNIQUE (project_id, parent_uuid, name)`, index on `(project_id, parent_uuid)`.
 - `object_uploads` (running uploads and re-encryptions, for the quota and the cleanup):
     - `uuid VARCHAR(40) PK` (the new `file_uuid`), `project_id`, `file_size BIGINT`,
       `onsen_address VARCHAR(256)`, `created_at`.
     - Counted by the quota check together with `objects`, so parallel uploads can't exceed it.
-    - On startup ryokan deletes the onsen-files of all remaining rows (upload or re-encryption
-      broke off after the onsen-write) and the rows themselves.
+    - Rows older than 24 hours broke off (ryokan stopped during an upload or re-encryption). The
+      onsen only deletes files with the token of a user, so they are not removed at startup, but
+      at the beginning of the next upload of the project, with its token (`remove_stale_uploads`
+      in `api/http_endpoints/object/mod.rs`). Step 5 does the same at the beginning of a delete.
 
 New file `database/object_table.rs` (diesel `table!` for all three, functions with doc comments),
 registered in `database/mod.rs`. All changes, which touch more than one row (move, recursive
@@ -477,7 +479,7 @@ from the `file_uuid` (`objects/<first 2 hex>/<file_uuid>`), so no caller can rea
 - `core/object_path.rs`, migration and `database/object_table.rs`, config `[object_store]`
   (incl. `public_file_key`, validated at startup, only stored in this step).
 - `object_structs.rs`, endpoints `GET /object`, `POST /object/directory`, `POST /object/file`,
-  `GET /object/file`, `GET /object/usage`, quota check, cleanup of `object_uploads` on startup,
+  `GET /object/file`, `GET /object/usage`, quota check, cleanup of stale `object_uploads`,
   resource count.
 - Reuse the multipart-helpers of `create_image_v1_0.rs` (move `read_text_field` and
   `write_field_into_file` into a shared module and add the size limit), don't copy them.
@@ -487,8 +489,9 @@ from the `file_uuid` (`objects/<first 2 hex>/<file_uuid>`), so no caller can rea
 ### Step 5: ryokan: move and delete
 
 - `POST /object/move`, `DELETE /object`, batch-delete on the onsens, removal of the project key
-  and of unused restored secrets. The re-encryption of moved files follows in step 6, until then
-  a move only changes the database (there are no public files before step 6).
+  and of unused restored secrets, `remove_stale_uploads` at the beginning of a delete. The
+  re-encryption of moved files follows in step 6, until then a move only changes the database
+  (there are no public files before step 6).
 - Tests: move into own subtree, target exists, rename in place, recursive delete, delete of a
   non-empty directory without `recursive`.
 

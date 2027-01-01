@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - internal endpoints of onsen for the files of the object store, which are stored under
       `objects/<xx>/<file_uuid>`: upload, download without token of a user and batch-delete
       (`/v1alpha/object/...`), with the matching client functions in `ainari_clients`
+    - object store in ryokan with the tables `object_stores`, `objects` and `object_uploads`:
+      get a file or directory, create directories, upload and download files and get the usage
+      (`/v1alpha/object/...`). The files are encrypted with one secret per project in omamori.
+    - config-section `[object_store]` of ryokan with `max_file_size` and `public_file_key`
 
 ## v0.25.0
 
