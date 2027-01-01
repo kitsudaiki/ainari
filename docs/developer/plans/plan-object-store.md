@@ -63,7 +63,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 2: token-less exceptions in `ainari_api`
 - [x] Step 3: object-endpoints of onsen
 - [x] Step 4: ryokan: tree, upload, download and listing
-- [ ] Step 5: ryokan: move and delete
+- [x] Step 5: ryokan: move and delete
 - [ ] Step 6: ryokan: public access
 - [ ] Step 7: isekai: backup and restore of the objects
 - [ ] Step 8: dashboard
@@ -331,7 +331,11 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
   by `onsen_address` (batch-endpoint of onsen, not existing files are no error), then delete the
   rows in one transaction. A failure in between leaves the rows, so the delete can be repeated.
   When the last file with `key_type = PROJECT` of a project is gone, the `object_stores` row and
-  its secret are deleted as well, so the project can be deleted in miko. Secrets of restored
+  its secret are deleted as well, so the project can be deleted in miko. This waits, while an
+  upload of the project runs (it may already use the secret), and is also done after a failed
+  upload, which may have created the secret. Before the rows are deleted, the subtree is collected
+  again within the transaction; if it changed (upload into a deleted directory), the delete
+  returns `409` and can be repeated. Secrets of restored
   objects (other `secret_uuid` than the current one) are deleted, when no object references them
   anymore.
 - **Resource count**: `get_project_resource_count_internal` additionally counts `object`.

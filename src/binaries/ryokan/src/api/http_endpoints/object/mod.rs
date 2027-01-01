@@ -1,16 +1,5 @@
-// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
-
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-
-//     http://www.apache.org/licenses/LICENSE-2.0
-
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-FileCopyrightText: 2027 Tobias Anker <tobias.anker@kitsunemimi.moe>
+// SPDX-License-Identifier: Apache-2.0
 
 //! Endpoints of the object store, which stores files and directories of a project.
 //!
@@ -19,9 +8,11 @@
 //! omamori, public files with the key of the config of ryokan.
 
 pub mod create_object_directory_v1_0;
+pub mod delete_object_v1_0;
 pub mod download_object_file_v1_0;
 pub mod get_object_usage_v1_0;
 pub mod get_object_v1_0;
+pub mod move_object_v1_0;
 pub mod upload_object_file_v1_0;
 
 use std::collections::BTreeMap;
@@ -88,9 +79,11 @@ async fn get_object_limits(context: &UserContext) -> Result<ObjectLimits, ErrorR
 ///
 /// # Returns
 ///
-/// `409` for conflicts and an exceeded quota, `403` for read-only users, otherwise `500`
+/// `404` for missing entries, `409` for conflicts and an exceeded quota, `403` for read-only
+/// users, otherwise `500`
 fn map_object_db_error(action: &str, e: ObjectDbError, context: &UserContext) -> ErrorResponse {
     match e {
+        ObjectDbError::NotFound(msg) => ErrorResponse::NotFound(msg),
         ObjectDbError::Conflict(msg) | ObjectDbError::QuotaExceeded(msg) => {
             ErrorResponse::Conflict(msg)
         }
@@ -211,6 +204,34 @@ async fn remove_secret(secret_uuid: &Uuid, context: &UserContext) {
     };
     if let Err(e) = result {
         log::error!("Failed to delete unused secret {secret_uuid}: {e}");
+    }
+}
+
+/// Deletes the secrets of the object store, which are not used anymore. Failures are only logged,
+/// because the change of the object store itself is already done.
+///
+/// # Arguments
+///
+/// * `secrets` - The unused secrets
+/// * `context` - User-context of the request
+async fn remove_secrets(secrets: &[Uuid], context: &UserContext) {
+    for secret_uuid in secrets {
+        remove_secret(secret_uuid, context).await;
+    }
+}
+
+/// Removes the object store of the project together with its secret, if no file uses it anymore.
+/// It is used after a failed upload, which may have created the object store, so failures are
+/// only logged.
+///
+/// # Arguments
+///
+/// * `context` - User-context of the request
+async fn remove_unused_project_key(context: &UserContext) {
+    match object_table::remove_unused_project_key(context) {
+        Ok(Some(secret_uuid)) => remove_secret(&secret_uuid, context).await,
+        Ok(None) => {}
+        Err(e) => log::error!("Failed to remove unused object store: {e}"),
     }
 }
 

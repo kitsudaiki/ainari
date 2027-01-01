@@ -1,16 +1,5 @@
-// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
-
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-
-//     http://www.apache.org/licenses/LICENSE-2.0
-
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-FileCopyrightText: 2027 Tobias Anker <tobias.anker@kitsunemimi.moe>
+// SPDX-License-Identifier: Apache-2.0
 
 use actix_multipart::Multipart;
 use actix_web::dev::Payload;
@@ -204,6 +193,8 @@ pub async fn upload_object(
                 if let Err(e) = object_table::remove_upload(&file_uuid) {
                     log::error!("Failed to remove failed upload {file_uuid}: {e}");
                 }
+                // the first upload of a project creates its secret, which is not used then
+                super::remove_unused_project_key(&context).await;
                 Err(e)
             }
         }

@@ -1,16 +1,5 @@
-// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
-
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-
-//     http://www.apache.org/licenses/LICENSE-2.0
-
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-FileCopyrightText: 2027 Tobias Anker <tobias.anker@kitsunemimi.moe>
+// SPDX-License-Identifier: Apache-2.0
 
 //! Object store of the projects: the directory tree and the metadata of the files.
 //!
@@ -18,6 +7,8 @@
 //! the tree only exists in these tables. Every change of more than one row is done within one
 //! transaction, so the quota can't be exceeded by parallel requests and the tree never gets
 //! inconsistent.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use diesel::dsl::count_star;
@@ -198,6 +189,8 @@ pub struct StoredFile {
 /// Error of a change of the object store.
 #[derive(Debug)]
 pub enum ObjectDbError {
+    /// An entry of the change doesn't exist
+    NotFound(String),
     /// The change doesn't fit to the existing entries, for example because a parent is a file
     Conflict(String),
     /// The change would exceed the quota of the project
@@ -769,6 +762,348 @@ pub fn stored_file_of(entry: &ObjectEntry) -> Option<StoredFile> {
     })
 }
 
+/// Maximum number of UUIDs within one `IN`-clause, which is below the limit of the variables of
+/// a statement of sqlite
+const MAX_UUIDS_PER_QUERY: usize = 500;
+
+/// Moves and/or renames a file or directory of the object store of the project of the user.
+///
+/// Only the parent and the name of the entry change, the content of a directory moves with it.
+///
+/// # Arguments
+/// * `source` - The segments of the path of the entry, which must not be empty
+/// * `target` - The segments of the new path, which must not be empty
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<ObjectEntry, ObjectDbError>` - The moved entry, `NotFound`, if the entry or the new
+///   parent doesn't exist, or a `Conflict`, if the target exists, its parent is a file or a
+///   directory is moved into itself
+pub fn move_object(
+    source: &[String],
+    target: &[String],
+    context: &UserContext,
+) -> Result<ObjectEntry, ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+    let Some((target_name, target_parents)) = target.split_last() else {
+        return Err(ObjectDbError::Conflict(
+            "The root can't be a target.".to_string(),
+        ));
+    };
+
+    let project = &context.project_id;
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let entry = resolve(conn, project, source)?.ok_or_else(|| {
+            ObjectDbError::NotFound(format!("'{}' not found.", join_path(source)))
+        })?;
+
+        let parent = if target_parents.is_empty() {
+            None
+        } else {
+            let parent = resolve(conn, project, target_parents)?.ok_or_else(|| {
+                ObjectDbError::NotFound(format!("'{}' not found.", join_path(target_parents)))
+            })?;
+            if !parent.is_directory {
+                return Err(ObjectDbError::Conflict(format!(
+                    "'{}' is a file and not a directory.",
+                    join_path(target_parents)
+                )));
+            }
+            Some(parent)
+        };
+        let parent_uuid_of_target = parent.as_ref().map_or(Uuid::nil(), |p| p.uuid);
+        if find_entry(conn, project, &parent_uuid_of_target, target_name)?.is_some() {
+            return Err(ObjectDbError::Conflict(format!(
+                "'{}' already exists.",
+                join_path(target)
+            )));
+        }
+
+        // a directory can't become a part of its own subtree, so the parents of the target are
+        // walked up to the root
+        let mut ancestor = parent;
+        while let Some(current) = ancestor {
+            if current.uuid == entry.uuid {
+                return Err(ObjectDbError::Conflict(format!(
+                    "'{}' can't be moved into itself.",
+                    join_path(source)
+                )));
+            }
+            ancestor = get_entry(conn, project, &current.parent_uuid)?;
+        }
+
+        use self::objects::dsl::*;
+        diesel::update(objects.filter(uuid.eq(entry.uuid.to_string())))
+            .set((
+                parent_uuid.eq(parent_uuid_of_target.to_string()),
+                name.eq(target_name),
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(&context.user_id),
+            ))
+            .execute(conn)?;
+        Ok(objects
+            .filter(uuid.eq(entry.uuid.to_string()))
+            .select(ObjectEntry::as_select())
+            .first::<ObjectEntry>(conn)?)
+    })
+}
+
+/// Returns an entry by its UUID.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `entry_uuid` - The UUID of the entry, the nil-UUID for the root
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectEntry>>` - The entry, or None for the root or a missing entry
+fn get_entry(
+    conn: &mut DbConnection,
+    project: &str,
+    entry_uuid: &Uuid,
+) -> QueryResult<Option<ObjectEntry>> {
+    if entry_uuid.is_nil() {
+        return Ok(None);
+    }
+    use self::objects::dsl::*;
+
+    objects
+        .filter(project_id.eq(project))
+        .filter(uuid.eq(entry_uuid.to_string()))
+        .select(ObjectEntry::as_select())
+        .first::<ObjectEntry>(conn)
+        .optional()
+}
+
+/// Collects an entry together with all entries below it, breadth-first over the directories.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `entry` - The entry, whose subtree is collected
+///
+/// # Returns
+/// * `QueryResult<Vec<ObjectEntry>>` - The entry itself as first element and all entries below it
+fn collect_subtree(
+    conn: &mut DbConnection,
+    project: &str,
+    entry: ObjectEntry,
+) -> QueryResult<Vec<ObjectEntry>> {
+    use self::objects::dsl::*;
+
+    let mut directories = vec![entry.uuid.to_string()];
+    let mut subtree = vec![entry];
+    while !directories.is_empty() {
+        let mut children = Vec::new();
+        for chunk in directories.chunks(MAX_UUIDS_PER_QUERY) {
+            children.extend(
+                objects
+                    .filter(project_id.eq(project))
+                    .filter(parent_uuid.eq_any(chunk))
+                    .select(ObjectEntry::as_select())
+                    .load::<ObjectEntry>(conn)?,
+            );
+        }
+        directories = children
+            .iter()
+            .filter(|child| child.is_directory)
+            .map(|child| child.uuid.to_string())
+            .collect();
+        subtree.extend(children);
+    }
+    Ok(subtree)
+}
+
+/// Returns an entry of the object store of the project of the user together with all entries
+/// below it.
+///
+/// # Arguments
+/// * `segments` - The segments of the path of the entry, which must not be empty
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<Vec<ObjectEntry>, ObjectDbError>` - The entry itself as first element and all entries
+///   below it, or `NotFound`
+pub fn get_subtree(
+    segments: &[String],
+    context: &UserContext,
+) -> Result<Vec<ObjectEntry>, ObjectDbError> {
+    let mut conn = db_handle::DB_CONN.lock();
+    let entry = resolve(&mut conn, &context.project_id, segments)?
+        .ok_or_else(|| ObjectDbError::NotFound(format!("'{}' not found.", join_path(segments))))?;
+    Ok(collect_subtree(&mut conn, &context.project_id, entry)?)
+}
+
+/// Deletes an entry together with all entries below it.
+///
+/// The files on the onsen have to be deleted before, so the subtree is collected again within
+/// the transaction. If it changed in the meantime, for example by an upload into a deleted
+/// directory, nothing is deleted.
+///
+/// # Arguments
+/// * `subtree` - The entry and all entries below it, like returned by `get_subtree`
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<Vec<Uuid>, ObjectDbError>` - The secrets of the deleted files, which are not used by
+///   any other file anymore and have to be deleted in omamori, or a `Conflict`, if the subtree
+///   changed
+pub fn delete_subtree(
+    subtree: &[ObjectEntry],
+    context: &UserContext,
+) -> Result<Vec<Uuid>, ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+    let Some(root) = subtree.first() else {
+        return Ok(Vec::new());
+    };
+
+    let project = &context.project_id;
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let Some(current_root) = get_entry(conn, project, &root.uuid)? else {
+            return Err(ObjectDbError::NotFound(format!(
+                "'{}' not found.",
+                root.name
+            )));
+        };
+        let current: HashSet<Uuid> = collect_subtree(conn, project, current_root)?
+            .iter()
+            .map(|entry| entry.uuid)
+            .collect();
+        let expected: HashSet<Uuid> = subtree.iter().map(|entry| entry.uuid).collect();
+        if current != expected {
+            return Err(ObjectDbError::Conflict(
+                "The content changed during the delete, please try again.".to_string(),
+            ));
+        }
+
+        let uuids: Vec<String> = subtree.iter().map(|entry| entry.uuid.to_string()).collect();
+        for chunk in uuids.chunks(MAX_UUIDS_PER_QUERY) {
+            use self::objects::dsl::*;
+            diesel::delete(
+                objects
+                    .filter(project_id.eq(project))
+                    .filter(uuid.eq_any(chunk)),
+            )
+            .execute(conn)?;
+        }
+
+        let secrets: HashSet<Uuid> = subtree
+            .iter()
+            .filter_map(|entry| stored_file_of(entry)?.secret_uuid)
+            .collect();
+        let mut unused = unused_secrets(conn, project, secrets)?;
+        // the secret of the project is only released together with its object store, which is
+        // kept, while an upload could still use it
+        let store = object_stores::table
+            .filter(object_stores::project_id.eq(project))
+            .select(ObjectStoreEntry::as_select())
+            .first::<ObjectStoreEntry>(conn)
+            .optional()?;
+        if let Some(store) = store {
+            unused.remove(&store.secret_uuid);
+        }
+        if let Some(secret) = remove_unused_object_store(conn, project)? {
+            unused.insert(secret);
+        }
+        Ok(unused.into_iter().collect())
+    })
+}
+
+/// Filters the secrets, which are not used by any file of a project anymore.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `secrets` - The secrets to check
+///
+/// # Returns
+/// * `QueryResult<HashSet<Uuid>>` - The secrets, which no file references
+fn unused_secrets(
+    conn: &mut DbConnection,
+    project: &str,
+    mut secrets: HashSet<Uuid>,
+) -> QueryResult<HashSet<Uuid>> {
+    use self::objects::dsl::*;
+
+    let candidates: Vec<String> = secrets.iter().map(Uuid::to_string).collect();
+    for chunk in candidates.chunks(MAX_UUIDS_PER_QUERY) {
+        let used = objects
+            .filter(project_id.eq(project))
+            .filter(key_type.eq(ObjectKeyType::Project.as_str()))
+            .filter(secret_uuid.eq_any(chunk))
+            .select(secret_uuid)
+            .distinct()
+            .load::<String>(conn)?;
+        for secret in used {
+            if let Ok(secret) = Uuid::parse_str(&secret) {
+                secrets.remove(&secret);
+            }
+        }
+    }
+    Ok(secrets)
+}
+
+/// Removes the object store of a project, if no file is encrypted with its secret anymore and no
+/// upload runs, which could use the secret.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection within a transaction
+/// * `project` - The ID of the project
+///
+/// # Returns
+/// * `QueryResult<Option<Uuid>>` - The secret of the removed object store, which has to be deleted
+///   in omamori, or None, if the object store is still used or doesn't exist
+fn remove_unused_object_store(conn: &mut DbConnection, project: &str) -> QueryResult<Option<Uuid>> {
+    let store = object_stores::table
+        .filter(object_stores::project_id.eq(project))
+        .select(ObjectStoreEntry::as_select())
+        .first::<ObjectStoreEntry>(conn)
+        .optional()?;
+    let Some(store) = store else {
+        return Ok(None);
+    };
+
+    let uploads = object_uploads::table
+        .filter(object_uploads::project_id.eq(project))
+        .select(count_star())
+        .first::<i64>(conn)?;
+    if uploads > 0 {
+        return Ok(None);
+    }
+    let unused = unused_secrets(conn, project, HashSet::from([store.secret_uuid]))?;
+    if unused.is_empty() {
+        return Ok(None);
+    }
+
+    diesel::delete(object_stores::table.filter(object_stores::uuid.eq(store.uuid.to_string())))
+        .execute(conn)?;
+    Ok(Some(store.secret_uuid))
+}
+
+/// Removes the object store of the project of the user, if no file is encrypted with its secret
+/// anymore and no upload runs. It is used after a failed upload, which may have created the
+/// object store.
+///
+/// # Arguments
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<Option<Uuid>>` - The secret of the removed object store, which has to be deleted
+///   in omamori
+pub fn remove_unused_project_key(context: &UserContext) -> QueryResult<Option<Uuid>> {
+    if context.is_read_only() {
+        return Err(enums::permission_denied_error());
+    }
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| remove_unused_object_store(conn, &context.project_id))
+}
+
 /// Counts the files and directories of a whole project.
 ///
 /// # Arguments
@@ -1062,5 +1397,170 @@ mod tests {
             Err(ObjectDbError::Db(_))
         ));
         assert_eq!(get_usage(&member.project_id).unwrap().number_of_objects, 0);
+    }
+
+    /// Names of the entries of a subtree
+    fn names(subtree: &[ObjectEntry]) -> Vec<&str> {
+        subtree.iter().map(|entry| entry.name.as_str()).collect()
+    }
+
+    #[test]
+    #[serial]
+    fn test_move_object() {
+        let context = new_project();
+        create_directories(&segments("/a/b/c"), &LIMITS, &context).unwrap();
+        create_directories(&segments("/other"), &LIMITS, &context).unwrap();
+        let (file, _) = add_file(&context, "/a/file", 1, false).unwrap();
+
+        // move and rename in one step, the UUID stays the same
+        let moved =
+            move_object(&segments("/a/file"), &segments("/other/renamed"), &context).unwrap();
+        assert_eq!(moved.uuid, file.uuid);
+        assert_eq!(moved.name, "renamed");
+        assert!(
+            get_object_by_path(&segments("/a/file"), &context)
+                .unwrap()
+                .is_none()
+        );
+
+        // rename in place, the names are case-sensitive
+        move_object(
+            &segments("/other/renamed"),
+            &segments("/other/Renamed"),
+            &context,
+        )
+        .unwrap();
+
+        // a directory moves with its content, also into the root
+        move_object(&segments("/a/b"), &segments("/b"), &context).unwrap();
+        assert!(
+            get_object_by_path(&segments("/b/c"), &context)
+                .unwrap()
+                .is_some()
+        );
+
+        for (source, target) in [
+            // into itself or its own subtree
+            ("/b", "/b/c/b"),
+            ("/b", "/b/x"),
+            // the target exists
+            ("/b", "/other"),
+            ("/b", "/b"),
+            // the parent of the target is a file
+            ("/b", "/other/Renamed/b"),
+        ] {
+            assert!(
+                matches!(
+                    move_object(&segments(source), &segments(target), &context),
+                    Err(ObjectDbError::Conflict(_))
+                ),
+                "{source} -> {target}"
+            );
+        }
+        for (source, target) in [("/missing", "/x"), ("/b", "/missing/b")] {
+            assert!(
+                matches!(
+                    move_object(&segments(source), &segments(target), &context),
+                    Err(ObjectDbError::NotFound(_))
+                ),
+                "{source} -> {target}"
+            );
+        }
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_delete_subtree() {
+        let context = new_project();
+        add_file(&context, "/a/b/file", 1, false).unwrap();
+        add_file(&context, "/a/other", 1, false).unwrap();
+        add_file(&context, "/keep", 1, false).unwrap();
+
+        let subtree = get_subtree(&segments("/a"), &context).unwrap();
+        assert_eq!(names(&subtree)[0], "a");
+        let mut sorted = names(&subtree);
+        sorted.sort();
+        assert_eq!(sorted, ["a", "b", "file", "other"]);
+        assert!(matches!(
+            get_subtree(&segments("/missing"), &context),
+            Err(ObjectDbError::NotFound(_))
+        ));
+
+        // an entry, which was added in the meantime, stops the delete
+        add_file(&context, "/a/b/new", 1, false).unwrap();
+        assert!(matches!(
+            delete_subtree(&subtree, &context),
+            Err(ObjectDbError::Conflict(_))
+        ));
+
+        let subtree = get_subtree(&segments("/a"), &context).unwrap();
+        delete_subtree(&subtree, &context).unwrap();
+        assert!(
+            get_object_by_path(&segments("/a"), &context)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(count_objects_of_project(&context.project_id).unwrap(), 1);
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_unused_secrets_are_returned() {
+        let context = new_project();
+        let project_secret = Uuid::new_v4();
+        add_object_store(
+            ObjectStoreEntry {
+                uuid: Uuid::new_v4(),
+                project_id: context.project_id.clone(),
+                secret_uuid: project_secret,
+                created_at: Utc::now(),
+                created_by: "test-user".to_string(),
+                updated_at: Utc::now(),
+                updated_by: "test-user".to_string(),
+            },
+            &context,
+        )
+        .unwrap();
+
+        // two files with the secret of the project and one with a restored secret
+        let add = |path: &str, secret: Uuid| {
+            let upload = upload(&context, 1);
+            let mut file = stored_file(upload.uuid, 1);
+            file.secret_uuid = Some(secret);
+            add_upload(upload, &LIMITS, &context).unwrap();
+            finish_upload(&segments(path), false, &file, &LIMITS, &context).unwrap();
+        };
+        let restored_secret = Uuid::new_v4();
+        add("/first", project_secret);
+        add("/second", project_secret);
+        add("/restored", restored_secret);
+
+        let delete = |path: &str| {
+            let subtree = get_subtree(&segments(path), &context).unwrap();
+            delete_subtree(&subtree, &context).unwrap()
+        };
+        assert!(delete("/first").is_empty());
+        assert_eq!(delete("/restored"), [restored_secret]);
+
+        // the object store is kept, while an upload runs, which could use its secret
+        let running = upload(&context, 1);
+        add_upload(running.clone(), &LIMITS, &context).unwrap();
+        assert!(delete("/second").is_empty());
+        assert!(get_object_store(&context.project_id).unwrap().is_some());
+
+        // afterwards it is removed, like after a failed upload
+        remove_upload(&running.uuid).unwrap();
+        assert_eq!(
+            remove_unused_project_key(&context).unwrap(),
+            Some(project_secret)
+        );
+        assert!(get_object_store(&context.project_id).unwrap().is_none());
+        assert_eq!(remove_unused_project_key(&context).unwrap(), None);
+
+        remove_object_store_of_project(&context.project_id);
     }
 }

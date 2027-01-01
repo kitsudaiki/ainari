@@ -52,7 +52,12 @@ pub fn v1alpha_routes() -> Scope {
         )
         .service(
             scope("/object")
-                .service(resource("").route(get().to(get_object_v1_0::get_object)))
+                .service(
+                    resource("")
+                        .route(get().to(get_object_v1_0::get_object))
+                        .route(delete().to(delete_object_v1_0::delete_object)),
+                )
+                .service(resource("/move").route(post().to(move_object_v1_0::move_object)))
                 .service(resource("/directory").route(
                     post().to(create_object_directory_v1_0::create_object_directory),
                 ))

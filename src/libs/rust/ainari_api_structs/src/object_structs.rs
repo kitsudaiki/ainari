@@ -1,16 +1,5 @@
-// Copyright 2022-2026 Tobias Anker <tobias.anker@kitsunemimi.moe>
-
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
-
-//     http://www.apache.org/licenses/LICENSE-2.0
-
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// SPDX-FileCopyrightText: 2027 Tobias Anker <tobias.anker@kitsunemimi.moe>
+// SPDX-License-Identifier: Apache-2.0
 
 //! Structs of the object store of ryokan, which stores files and directories of a project.
 
@@ -77,6 +66,29 @@ pub struct ObjectDirectoryCreateReq {
     /// Absolute path of the directory, missing parent-directories are created as well
     #[validate(length(min = 1, max = "MAX_OBJECT_PATH_LENGTH"))]
     pub path: String,
+}
+
+/// Move and/or rename of a file or directory of the object store.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct ObjectMoveReq {
+    /// Absolute path of the entry
+    #[validate(length(min = 1, max = "MAX_OBJECT_PATH_LENGTH"))]
+    pub source_path: String,
+    /// New absolute path of the entry, whose parent-directory must exist
+    #[validate(length(min = 1, max = "MAX_OBJECT_PATH_LENGTH"))]
+    pub target_path: String,
+}
+
+/// File or directory of the object store, which is deleted.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct ObjectDeleteQuery {
+    /// Absolute path of the entry
+    #[validate(length(min = 1, max = "MAX_OBJECT_PATH_LENGTH"))]
+    pub path: String,
+    /// Deletes a directory together with its content. Without it, only an empty directory can be
+    /// deleted.
+    #[serde(default)]
+    pub recursive: bool,
 }
 
 /// Fields of the multipart-form, which are uploaded together with a file of the object store.

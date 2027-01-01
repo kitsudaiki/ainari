@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       get a file or directory, create directories, upload and download files and get the usage
       (`/v1alpha/object/...`). The files are encrypted with one secret per project in omamori.
     - config-section `[object_store]` of ryokan with `max_file_size` and `public_file_key`
+    - move, rename and delete (also recursive) of files and directories of the object store. The
+      secret of the project is deleted with its last private file.
 
 ## v0.25.0
 

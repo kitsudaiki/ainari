@@ -55,6 +55,8 @@ struct FakeState {
     max_object_size: i32,
     /// The onsen fails to store a file of the object store
     fail_object_upload: bool,
+    /// The onsen fails to delete files of the object store
+    fail_object_delete: bool,
     /// Files of the object store, which exist in the onsen
     objects: HashMap<Uuid, Vec<u8>>,
 }
@@ -223,6 +225,9 @@ async fn download_object_file(state: Shared, uuid: web::Path<Uuid>) -> HttpRespo
 /// Deletes files of the object store of the onsen
 async fn delete_object_files(state: Shared, body: web::Json<ObjectFilesDeleteReq>) -> HttpResponse {
     let mut state = state.lock().unwrap();
+    if state.fail_object_delete {
+        return HttpResponse::InternalServerError().body("storage is broken");
+    }
     for uuid in &body.file_uuids {
         state.objects.remove(uuid);
     }
@@ -468,6 +473,28 @@ impl TestRyokan {
             .iter()
             .map(|entry| entry["name"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    /// Moves a file or directory of the object store.
+    async fn move_object(&self, source: &str, target: &str) -> (StatusCode, Value) {
+        self.request(
+            "POST",
+            "object/move",
+            Some(json!({"source_path": source, "target_path": target})),
+        )
+        .await
+    }
+
+    /// Deletes a file or directory of the object store.
+    async fn delete_object(&self, path: &str, recursive: bool) -> StatusCode {
+        let query = serde_urlencoded::to_string([
+            ("path", path.to_string()),
+            ("recursive", recursive.to_string()),
+        ])
+        .unwrap();
+        self.request("DELETE", &format!("object?{query}"), None)
+            .await
+            .0
     }
 
     /// Number of objects of the usage of the object store
@@ -804,4 +831,137 @@ async fn test_stale_uploads_are_removed() {
     let state = ryokan.state.lock().unwrap();
     assert!(!state.objects.contains_key(&stale));
     assert!(state.objects.contains_key(&running));
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_move_object() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/a/b/file", b"content", false).await;
+    ryokan.upload("/other/x", b"x", false).await;
+
+    // move and rename together, the content moves with a directory
+    let (status, moved) = ryokan.move_object("/a/b", "/other/renamed").await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["path"], "/other/renamed");
+    assert_eq!(moved["entries"][0]["path"], "/other/renamed/file");
+    assert_eq!(ryokan.download("/other/renamed/file").await.2, b"content");
+    assert!(ryokan.entry_names("/a").await.is_empty());
+
+    // rename in place
+    assert_eq!(
+        ryokan.move_object("/other/x", "/other/y").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(ryokan.entry_names("/other").await, ["renamed", "y"]);
+
+    for (source, target, expected) in [
+        ("/other", "/other/renamed/other", StatusCode::CONFLICT),
+        ("/other/y", "/other/renamed", StatusCode::CONFLICT),
+        ("/other", "/other/y/other", StatusCode::CONFLICT),
+        ("/missing", "/x", StatusCode::NOT_FOUND),
+        ("/other", "/missing/other", StatusCode::NOT_FOUND),
+        ("/", "/x", StatusCode::BAD_REQUEST),
+        ("/other", "/", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(
+            ryokan.move_object(source, target).await.0,
+            expected,
+            "{source} -> {target}"
+        );
+    }
+
+    // a move never touches the files on the onsen
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 2);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_delete_object() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/dir/sub/first", b"1", false).await;
+    ryokan.upload("/dir/second", b"2", false).await;
+    ryokan.upload("/keep", b"3", false).await;
+    assert_eq!(ryokan.stored().0, 1);
+
+    // a directory with content is only deleted recursively
+    assert_eq!(
+        ryokan.delete_object("/dir", false).await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        ryokan.delete_object("/dir/second", false).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        ryokan.delete_object("/dir", true).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(ryokan.entry_names("/").await, ["keep"]);
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+
+    assert_eq!(
+        ryokan.delete_object("/dir", true).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        ryokan.delete_object("/", true).await,
+        StatusCode::BAD_REQUEST
+    );
+
+    // an empty directory needs no recursive
+    ryokan
+        .request("POST", "object/directory", Some(json!({"path": "/empty"})))
+        .await;
+    assert_eq!(
+        ryokan.delete_object("/empty", false).await,
+        StatusCode::NO_CONTENT
+    );
+
+    // with the last file the secret of the project is deleted, so the project can be deleted
+    assert_eq!(
+        ryokan.delete_object("/keep", false).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(ryokan.number_of_objects().await, 0);
+    assert_eq!(ryokan.stored().0, 0);
+    assert!(ryokan.state.lock().unwrap().objects.is_empty());
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_failed_delete_can_be_repeated() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/dir/file", b"1", false).await;
+    ryokan.state.lock().unwrap().fail_object_delete = true;
+
+    // nothing is deleted, if the onsen fails
+    assert_eq!(
+        ryokan.delete_object("/dir", true).await,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(ryokan.number_of_objects().await, 2);
+    assert_eq!(ryokan.stored().0, 1);
+
+    ryokan.state.lock().unwrap().fail_object_delete = false;
+    assert_eq!(
+        ryokan.delete_object("/dir", true).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(ryokan.number_of_objects().await, 0);
+    assert_eq!(ryokan.stored().0, 0);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_failed_first_upload_removes_the_secret() {
+    let ryokan = start_ryokan().await;
+    ryokan.state.lock().unwrap().fail_object_upload = true;
+
+    // the secret of the project was created for the upload, but is not used by any file
+    assert_eq!(
+        ryokan.upload("/file", b"1", false).await.0,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(ryokan.stored().0, 0);
 }

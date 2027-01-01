@@ -182,7 +182,8 @@ while `backend_id` is the name of its object in the backend, which changes with 
 ## object_stores
 
 Object store of a project, created with its first private file. `secret_uuid` is the secret of the
-project in omamori (owner `object_store`), which encrypts the private files.
+project in omamori (owner `object_store`), which encrypts the private files. The row and the secret
+are deleted, when no file uses the secret anymore and no upload of the project runs.
 
 | field       | type         | is primary | constraints       |
 | ----------- | ------------ | ---------- | ----------------- |
