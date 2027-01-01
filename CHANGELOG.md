@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### BREAKING-CHANGES
+
+- Object store (#1285):
+    - the quota of a project has the new limits `max_object` and `max_object_size`, which are
+      required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
+      backup, so older backups can't be restored anymore. `SetQuota` of the Go-SDK has two new
+      parameters.
+    - `POST /v1alpha/backup/{backup_uuid}/copy/internal` of ryokan requires `resource` (`IMAGE` or
+      `OBJECT`), `image_uuid` was renamed to `resource_uuid`
+    - `CreateProjectBackup` of the Go-SDK has the new parameter `includeObjects`
+
+### Added
+
+- Object store (#1285):
+    - quota of the object store of a project in miko: `max_object` (number of files and
+      directories, default `10000`) and `max_object_size` (size of all files in GiB, default
+      `10`), also in the CLI, the SDKs and the quota-dialog of the dashboard
+    - `allow_without_token` of the auth-middleware of `ainari_api`: a service can allow single
+      requests without the token of a user, internal endpoints still need the internal API-key
+    - internal endpoints of onsen for the files of the object store, which are stored under
+      `objects/<xx>/<file_uuid>`: upload, download without token of a user and batch-delete
+      (`/v1alpha/object/...`), with the matching client functions in `ainari_clients`
+    - object store in ryokan with the tables `object_stores`, `objects` and `object_uploads`:
+      get a file or directory, create directories, upload and download files and get the usage
+      (`/v1alpha/object/...`). The files are encrypted with one secret per project in omamori.
+    - config-section `[object_store]` of ryokan with `max_file_size` and `public_file_key`
+    - move, rename and delete (also recursive) of files and directories of the object store. The
+      secret of the project is deleted with its last private file.
+    - public access of files and directories of the object store (`PUT /v1alpha/object/public`):
+      public entries are reachable without token over `GET /v1alpha/public/{project_id}/{path}`
+      (json- or html-listing for directories) and their `public_url`. Public files are
+      re-encrypted with `object_store.public_file_key` of the config, also on moves into or out
+      of a public directory.
+    - the object store is part of project-backups (`include_objects`, default `true`) and is
+      restored by its paths: existing entries are kept (skipped) or replaced with `force`, other
+      entries are deleted with `prune`. The restore-plan shows the numbers and the quota of it.
+    - dashboard: new view "Files" in the storage-section with upload of files and directories
+      (also by drag and drop), download, move, delete and public access, gauges of the quota of
+      the object store and the option to leave it out of a backup
+    - `ainarictl object list|mkdir|upload|download|move|delete|public|usage` and the matching
+      functions of the Go- and Python-SDK, `--without_objects` of `ainarictl backup create_project`
+      and `include_objects` of the SDKs
+    - e2e-suite `objects` with upload, download, move, delete, quota, public access without token
+      and backup and restore of the object store
+    - the uploads of the Go- and Python-SDK send the content-type of the file by its extension
+      instead of `application/octet-stream`
+
 ## v0.25.0
 
 ### BREAKING-CHANGES

@@ -574,6 +574,62 @@ not together with a virtual machine.
     volume.delete_all_volumes(context)
     ```
 
+## Object store
+
+The object store keeps files and directories of the project in a directory tree. The files are
+stored encrypted on the onsen-hosts, the tree in ryokan. All entries are addressed by their
+absolute path, like `/docs/report.pdf`, the root is `/`.
+
+- Names have 1 to 255 bytes, are case-sensitive and must not be `.` or `..` or contain `/` or
+  control characters. A path has at most 32 levels.
+- An upload creates missing directories. An existing file is only replaced with `overwrite`.
+- The size of a single file is limited by `object_store.max_file_size` of ryokan (default 1 GiB),
+  the number of files and directories and the size of all files by `max_object` and
+  `max_object_size` of the [quota](#quotas).
+- A private file is encrypted with the secret of the project, which is created with the first
+  file and deleted with the last one.
+- A public file or directory can be read by everyone without account over its `public_url`
+  (`GET /v1alpha/public/<PROJECT_ID>/<PATH>` of ryokan). A public directory makes its whole
+  content public, also the files, which are added later, and is listed as json, or as html-page
+  for a browser. Other paths return `404`.
+- Public files are encrypted with `object_store.public_file_key` of ryokan, so enabling or
+  disabling the public access re-encrypts the files. Without this key, the public access is
+  disabled.
+- The object store is part of the [backups](#backups) of the project.
+
+=== "CLI"
+
+    ```bash
+    ainarictl object list [<PATH>]
+    ainarictl object mkdir <PATH>
+    ainarictl object upload [-r] [--overwrite] <LOCAL_PATH> <REMOTE_PATH>
+    ainarictl object download <REMOTE_PATH> <LOCAL_PATH>
+    ainarictl object move <SOURCE_PATH> <TARGET_PATH>
+    ainarictl object delete [-r] <PATH>
+    ainarictl object public <PATH> --enable|--disable
+    ainarictl object usage
+    ```
+
+    With `-r` `upload` uploads a local directory recursively into `<REMOTE_PATH>` and `delete`
+    deletes a directory together with its content.
+
+=== "Python-SDK"
+
+    ```python
+    from ainari_sdk import object as obj
+
+    obj.upload_file(context, "/docs/report.pdf", "report.pdf", overwrite=False)
+    obj.upload_directory(context, "/photos", "./photos")    # number of uploaded files
+    obj.create_directory(context, "/archive")
+    # {"path": "/", "entries": [{"name": "docs", "is_directory": true, ...}], ...}
+    obj.get_object(context, "/")
+    obj.download_file(context, "/docs/report.pdf", "copy.pdf")
+    obj.move_object(context, "/docs/report.pdf", "/archive/report-2026.pdf")
+    result = obj.set_public(context, "/archive", True)    # result["public_url"]
+    obj.get_usage(context)    # {"number_of_objects": 3, "used_bytes": 1024}
+    obj.delete_object(context, "/archive", recursive=True)
+    ```
+
 ## Networks
 
 === "CLI"
@@ -1340,12 +1396,15 @@ machines are shut down for the time of their copy and started again afterwards.
 
 The images and snapshots of the project are copied into the backup as well, so it is
 self-contained. `--without_images` only saves their metadata, which makes the backup smaller and
-faster, but they can't be restored then.
+faster, but they can't be restored then. The files and directories of the
+[object store](#object-store) are saved as well, `--without_objects` leaves them out completely.
+A restore matches them by their paths: existing entries are kept, or replaced with `force`, and
+`prune` deletes the entries, which are not part of the backup.
 
 === "CLI"
 
     ```bash
-    ainarictl backup create_project [--stop_vms] [--without_images] [-w] <BACKUP_NAME>
+    ainarictl backup create_project [--stop_vms] [--without_images] [--without_objects] [-w] <BACKUP_NAME>
     ainarictl backup create_vm [--stop_vm] [-w] <VIRTUAL_MACHINE_UUID> <BACKUP_NAME>
     ```
 
@@ -1941,7 +2000,9 @@ restore, they are rejected with `409`. A locked project can't be deleted.
 
 Maximum number of resources per project. The resources of all users of a project count against the
 same quota. Every project gets a quota with a limit of 10 for each resource, when it is created,
-and a limit of 100 GiB for the size of all its volumes together (`max_volume_size`).
+and a limit of 100 GiB for the size of all its volumes together (`max_volume_size`). The object
+store allows 10000 files and directories (`max_object`) and 10 GiB for all files together
+(`max_object_size`).
 Every user can see the quota of the project of the current login, only admins can see and set the
 quotas of other projects.
 
@@ -1957,7 +2018,8 @@ quotas of other projects.
     ainarictl quota set <PROJECT_ID> \
         --max_virtual_machine <N> --max_image <N> --max_secret <N> \
         --max_network <N> --max_floating_ip <N> \
-        --max_volume <N> --max_volume_size <GIB>
+        --max_volume <N> --max_volume_size <GIB> \
+        --max_object <N> --max_object_size <GIB>
     ```
 
     example:
@@ -1990,5 +2052,7 @@ quotas of other projects.
                     2,    # max_network
                     2,    # max_floating_ip
                     max_volume=5,
-                    max_volume_size=200)
+                    max_volume_size=200,
+                    max_object=20000,
+                    max_object_size=50)
     ```

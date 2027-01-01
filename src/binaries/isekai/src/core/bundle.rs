@@ -7,7 +7,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use ainari_api_structs::exports::{ImageExport, SakuraVirtualMachineExport};
+use ainari_api_structs::exports::{ImageExport, ObjectExport, SakuraVirtualMachineExport};
 use ainari_common::encryption::{decrypt_bytes, encrypt_bytes};
 use ainari_common::error::AinariError;
 
@@ -20,7 +20,7 @@ pub const METADATA_SCHEMA_VERSION: u32 = 1;
 pub const MIKO_METADATA: &str = "metadata/miko.json.enc";
 /// Metadata of omamori: the secrets and public-keys
 pub const OMAMORI_METADATA: &str = "metadata/omamori.json.enc";
-/// Metadata of ryokan: the images and snapshots
+/// Metadata of ryokan: the images, snapshots and the object store
 pub const RYOKAN_METADATA: &str = "metadata/ryokan.json.enc";
 /// Metadata of hanami: the networks, virtual_machines, packet-filters and floating ip-addresses
 pub const HANAMI_METADATA: &str = "metadata/hanami.json.enc";
@@ -51,6 +51,19 @@ pub fn disk_path(virtual_machine_uuid: &Uuid) -> String {
 /// The path relative to the directory of the backup.
 pub fn image_path(image_uuid: &Uuid) -> String {
     format!("images/{image_uuid}.enc")
+}
+
+/// Path of a file of the object store within a backup.
+///
+/// # Arguments
+///
+/// * `file_uuid` - The `file_uuid` of the file at the time of the backup
+///
+/// # Returns
+///
+/// The path relative to the directory of the backup.
+pub fn object_path(file_uuid: &Uuid) -> String {
+    format!("objects/{file_uuid}.enc")
 }
 
 /// Content of a metadata-file, which is versioned, so an older backup can be migrated, when it
@@ -103,6 +116,15 @@ pub struct RyokanMetadata {
     pub images: Vec<ImageExport>,
     /// true, if the files of the images are part of the backup under `images/`
     pub files_included: bool,
+    /// files and directories of the object store, only filled, if `objects_included` is set
+    #[serde(default)]
+    pub objects: Vec<ObjectExport>,
+    /// secret of the object store of the project
+    #[serde(default)]
+    pub object_secret_uuid: Option<Uuid>,
+    /// true, if the object store with its files is part of the backup under `objects/`
+    #[serde(default)]
+    pub objects_included: bool,
 }
 
 /// Encrypts the content of a metadata-file.
@@ -198,6 +220,7 @@ mod tests {
                 secret_uuid: Uuid::new_v4(),
             }],
             files_included: true,
+            ..Default::default()
         }
     }
 
@@ -289,5 +312,6 @@ mod tests {
         let uuid = Uuid::new_v4();
         assert_eq!(disk_path(&uuid), format!("disks/{uuid}.enc"));
         assert_eq!(image_path(&uuid), format!("images/{uuid}.enc"));
+        assert_eq!(object_path(&uuid), format!("objects/{uuid}.enc"));
     }
 }

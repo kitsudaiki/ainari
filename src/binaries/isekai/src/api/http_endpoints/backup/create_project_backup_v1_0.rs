@@ -29,7 +29,8 @@ rejected with `409`.
 
 With `stop_vms` every running virtual_machine is shut down, while its root-disk is saved, and
 started again afterwards. Otherwise the virtual_machines are only paused shortly. With
-`include_images` the files of the images of the project are copied into the backup as well.
+`include_images` the files of the images of the project are copied into the backup as well. With
+`include_objects` (default) the files and directories of the object store are saved as well.
 
 The backup is encrypted with a key, which is derived from the `passphrase`. The passphrase is not
 stored, so the backup can't be restored without it.
@@ -55,6 +56,7 @@ pub async fn create_project_backup(
         passphrase: body.passphrase,
         stop_vms: body.stop_vms,
         include_images: body.include_images,
+        include_objects: body.include_objects,
     };
     Ok(CreatedJson(
         super::start_backup(&body.name, backup, project_id, &context).await?,

@@ -310,6 +310,7 @@ mod tests {
             passphrase: Secret::from("passphrase"),
             stop_vms: false,
             include_images: false,
+            include_objects: false,
         };
         let result = start_backup(
             "backup",

@@ -159,7 +159,9 @@ when all tokens, which were created before the deletion, are expired.
 
 Maximum number of resources per project. `id` is the ID of the project. `max_volume` counts all
 volumes of the project including the snapshot-volumes, `max_volume_size` is the size of all
-volumes together in GiB. In the SQLite-database both columns are at the end of the table.
+volumes together in GiB. `max_object` counts the files and directories of the object store,
+`max_object_size` is the size of all its files together in GiB. In the SQLite-database the
+columns of the volumes and objects are at the end of the table.
 
 | field               | type         | is primary | constraints              |
 | ------------------- | ------------ | ---------- | ------------------------ |
@@ -171,6 +173,8 @@ volumes together in GiB. In the SQLite-database both columns are at the end of t
 | max_floating_ip     | INTEGER      |            |                          |
 | max_volume          | INTEGER      |            | `NOT NULL DEFAULT 10`    |
 | max_volume_size     | INTEGER      |            | `NOT NULL DEFAULT 100`   |
+| max_object          | INTEGER      |            | `NOT NULL DEFAULT 10000` |
+| max_object_size     | INTEGER      |            | `NOT NULL DEFAULT 10`    |
 | created_at          | VARCHAR(64)  |            |                          |
 | created_by          | VARCHAR(256) |            |                          |
 | updated_at          | VARCHAR(64)  |            |                          |

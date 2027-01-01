@@ -207,15 +207,27 @@ pub enum BackupCopyDirection {
     OutOfBackup,
 }
 
+/// Kind of resource, whose file is copied between the package of a backup and the normal onsens.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, JsonSchema, ApiComponent)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BackupResource {
+    /// The file of an image or snapshot
+    Image,
+    /// A file of the object store
+    Object,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct BackupCopyReq {
     pub direction: BackupCopyDirection,
+    pub resource: BackupResource,
     /// path of the file relative to the directory of the package
     #[validate(length(min = 1, max = 1024))]
     pub path: String,
-    /// `INTO_BACKUP`: image, whose file is copied into the package. `OUT_OF_BACKUP`: new UUID of
-    /// the image, under which the file is stored on the normal onsen.
-    pub image_uuid: Uuid,
+    /// `INTO_BACKUP`: image or `file_uuid` of the file of the object store, which is copied into
+    /// the package. `OUT_OF_BACKUP`: new UUID of the image or new `file_uuid` of the file of the
+    /// object store, under which the file is stored on the normal onsen.
+    pub resource_uuid: Uuid,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
@@ -295,6 +307,9 @@ pub struct ProjectBackupCreateReq {
     /// Copy the images and snapshots of the project into the backup, so it is self-contained
     #[serde(default = "default_true")]
     pub include_images: bool,
+    /// Save the files and directories of the object store of the project in the backup
+    #[serde(default = "default_true")]
+    pub include_objects: bool,
     /// Project, which is saved. If not set, the project of the token is saved. Only admins can
     /// save another project.
     #[validate(length(min = 4, max = 127))]
@@ -658,6 +673,7 @@ mod tests {
                 .unwrap();
         assert!(req.validate().is_ok());
         assert!(req.include_images);
+        assert!(req.include_objects);
         assert!(!req.stop_vms);
 
         // a short passphrase is rejected
@@ -686,6 +702,14 @@ mod tests {
         // a project above its quota can still be reduced
         assert!(!usage(6, 5, 3).is_exceeded());
         assert!(!usage(5, 5, 3).is_exceeded());
+    }
+
+    #[test]
+    fn test_backup_resource() {
+        let json = serde_json::to_string(&BackupResource::Object).unwrap();
+        assert_eq!(json, "\"OBJECT\"");
+        let resource: BackupResource = serde_json::from_str("\"IMAGE\"").unwrap();
+        assert_eq!(resource, BackupResource::Image);
     }
 
     #[test]

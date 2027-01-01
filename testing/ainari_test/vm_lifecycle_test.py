@@ -9,6 +9,7 @@ It runs the suites of ./suites against a running stack:
     auth              login, tokens, endpoints, versions and quota
     hosts             registration and resources of the sakura- and onsen-hosts
     resources         public key, cloud-image, network and secrets
+    objects           files and directories of the object store and their public access
     host_isolation    isolated sakura-hosts, which are only used by a single project
     virtual_machines  reserve and create the virtual machines on given sakura-hosts
     proxies           proxies of the torii towards the sakura-hosts

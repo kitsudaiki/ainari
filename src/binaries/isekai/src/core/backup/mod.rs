@@ -57,6 +57,8 @@ pub struct BackupJob {
     pub stop_vms: bool,
     /// Copy the files of the images of the project into the backup
     pub include_images: bool,
+    /// Save the object store of the project with its files in the backup
+    pub include_objects: bool,
 }
 
 /// Options of a backup-job, like they are stored in the database. The passphrase is never part
@@ -67,6 +69,7 @@ pub struct BackupJobOptions {
     pub virtual_machine_uuid: Option<Uuid>,
     pub stop_vms: bool,
     pub include_images: bool,
+    pub include_objects: bool,
 }
 
 impl BackupJob {
@@ -77,6 +80,7 @@ impl BackupJob {
             virtual_machine_uuid: self.scope.virtual_machine_uuid(),
             stop_vms: self.stop_vms,
             include_images: self.include_images,
+            include_objects: self.include_objects,
         })
         .unwrap_or_default()
     }
@@ -93,6 +97,7 @@ mod tests {
             passphrase: Secret::from("very secret passphrase"),
             stop_vms: true,
             include_images: false,
+            include_objects: false,
         };
         let options = job.options();
         assert!(options.contains("VIRTUAL_MACHINE"));

@@ -3,9 +3,9 @@
 
 use uuid::Uuid;
 
-use ainari_api_structs::backup_structs::BackupCopyDirection;
+use ainari_api_structs::backup_structs::{BackupCopyDirection, BackupResource};
 use ainari_api_structs::imports::{
-    HanamiProjectImportReq, RyokanImageImport, RyokanProjectImportReq,
+    HanamiProjectImportReq, RyokanImageImport, RyokanObjectImport, RyokanProjectImportReq,
 };
 use ainari_clients::backup as backup_clients;
 use ainari_clients::exports::export_project_networks;
@@ -14,8 +14,9 @@ use ainari_clients::imports::import_project_images;
 use ainari_common::error::AinariError;
 
 use super::Restorer;
-use super::plan::{images_restored, restored_secrets};
-use crate::core::bundle::{BackupVirtualMachine, image_path};
+use super::plan::{images_restored, objects_restored, restored_secrets};
+use crate::core::bundle::{BackupVirtualMachine, image_path, object_path};
+use crate::database::job_table;
 
 impl Restorer<'_> {
     /// Restores all resources of a project in the order of their dependencies.
@@ -61,6 +62,7 @@ impl Restorer<'_> {
         .await?;
 
         self.restore_images().await?;
+        self.restore_objects().await?;
 
         self.job.step("restore networks");
         if !metadata.hanami.networks.is_empty() {
@@ -126,6 +128,7 @@ impl Restorer<'_> {
                 self.services.key(),
                 &self.job.backup_uuid,
                 BackupCopyDirection::OutOfBackup,
+                BackupResource::Image,
                 &image_path(&image.uuid),
                 &Uuid::new_v4(),
                 self.services.insecure(),
@@ -140,7 +143,10 @@ impl Restorer<'_> {
 
         let request = RyokanProjectImportReq {
             images,
+            objects: None,
+            object_secret_uuid: None,
             force: self.restore.force,
+            prune: false,
             id_map: self.id_map.clone(),
         };
         import_project_images(
@@ -153,6 +159,83 @@ impl Restorer<'_> {
         )
         .await
         .map(|_| ())
+    }
+
+    /// Copies the files of the object store out of the backup to normal onsens and imports the
+    /// object store in ryokan.
+    ///
+    /// Every file gets a new `file_uuid`, so it never collides with an existing file. The entries
+    /// are matched by their paths in ryokan, which also prunes the entries, which are not part of
+    /// the backup. The object store is only restored, if the backup contains it.
+    async fn restore_objects(&self) -> Result<(), AinariError> {
+        let Some(ryokan) = &self.restore.metadata.ryokan else {
+            return Ok(());
+        };
+        if !objects_restored(&self.restore.metadata) {
+            return Ok(());
+        }
+
+        self.job.step("restore object store");
+        let mut objects = Vec::with_capacity(ryokan.objects.len());
+        for object in &ryokan.objects {
+            if object.is_directory {
+                objects.push(RyokanObjectImport {
+                    object: object.clone(),
+                    onsen_address: String::new(),
+                    file_uuid: Uuid::nil(),
+                });
+                continue;
+            }
+            let file_uuid = Uuid::new_v4();
+            let copy = backup_clients::copy_backup_file(
+                &self.services.endpoints.ryokan,
+                &self.services.token().await?,
+                self.services.key(),
+                &self.job.backup_uuid,
+                BackupCopyDirection::OutOfBackup,
+                BackupResource::Object,
+                &object_path(&object.file_uuid),
+                &file_uuid,
+                self.services.insecure(),
+            )
+            .await?;
+            objects.push(RyokanObjectImport {
+                object: object.clone(),
+                onsen_address: copy.onsen_address,
+                file_uuid,
+            });
+        }
+
+        let request = RyokanProjectImportReq {
+            images: Vec::new(),
+            objects: Some(objects),
+            object_secret_uuid: ryokan.object_secret_uuid,
+            force: self.restore.force,
+            prune: self.restore.prune,
+            id_map: self.id_map.clone(),
+        };
+        let resp = import_project_images(
+            &self.services.endpoints.ryokan,
+            &self.services.token().await?,
+            self.services.key(),
+            &self.job.project_id,
+            &request,
+            self.services.insecure(),
+        )
+        .await?;
+
+        if let Some(result) = resp.objects
+            && result.skipped > 0
+        {
+            let _ = job_table::add_message_to_job(
+                &self.job.uuid,
+                &format!(
+                    "{} entries of the object store were skipped, because entries with the same                      path exist in the project. A restore with 'force' replaces them.",
+                    result.skipped
+                ),
+            );
+        }
+        Ok(())
     }
 
     /// Restores a virtual_machine of a project-backup under the UUID of the plan.

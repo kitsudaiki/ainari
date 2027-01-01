@@ -5,21 +5,27 @@ use actix_web::web::Json;
 use actix_web::web::Path;
 use apistos::api_operation;
 use chrono::Utc;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path as FilePath};
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::api::http_endpoints::object::{delete_files, remove_secrets};
 use crate::config;
+use crate::core::object_path::{MAX_DEPTH, check_name};
 use crate::database::host_table;
 use crate::database::image_table::{self, ImageEntry};
+use crate::database::object_table::{self, ObjectImportEntry};
 
 use ainari_api::common_functions::*;
 use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
 use ainari_api_structs::image_structs::ImageStatus;
 use ainari_api_structs::imports::{
-    ImportedResource, RyokanProjectImportReq, RyokanProjectImportResp,
+    ImportedResource, ObjectImportResult, RyokanObjectImport, RyokanProjectImportReq,
+    RyokanProjectImportResp,
 };
+use ainari_api_structs::object_structs::ObjectKeyType;
 use ainari_api_structs::user_context::UserContext;
 use ainari_clients::storage;
 
@@ -29,7 +35,7 @@ const IMAGE_DIRECTORY: &str = "images";
 #[api_operation(
     tag = "project",
     summary = "Import project",
-    description = r###"Import the images and snapshots of a project from a backup.
+    description = r###"Import the images, snapshots and the object store of a project from a backup.
 
 The files of the images must already be copied to a normal onsen, for example with
 `POST /v1alpha/backup/{backup_uuid}/copy/internal`. Each image is registered as `READY` with the
@@ -42,6 +48,15 @@ image of the project with the same UUID is rejected with `409`, unless `force` i
 overwrites it and deletes its old file, if the location changed. All conflicts are checked, before
 anything is changed. The quota of the project is not checked here.
 Users, which are not admin, can only import into their own project.
+
+The files of the object store must already be copied to a normal onsen under their new `file_uuid`.
+The entries of the object store are matched by their path and always get new UUIDs. Directories
+are merged with existing directories of the same path. Without `force` an existing entry with the
+same path is kept and the entry of the backup is skipped together with its content; with `force`
+it is replaced. With `prune` the entries, which are not part of the backup, are deleted. The
+object store is imported in one transaction. Afterwards the files and secrets, which are not used
+anymore, are deleted. If the project has no object store yet, the secret of the backup becomes
+its secret. The `id_map` is applied to the secrets of the object store.
 
 This is an internal call, which is protected by the internal api-key."###,
     error_code = 400,
@@ -67,6 +82,10 @@ pub async fn import_project_internal(
     for import in &body.images {
         check_image_location(&import.onsen_address, &import.file_path, &context)?;
     }
+    let objects = match &body.objects {
+        Some(objects) => Some(order_objects(objects, &context)?),
+        None => None,
+    };
 
     // check all conflicts, before anything is changed
     let image_uuids: Vec<Uuid> = body
@@ -140,10 +159,196 @@ pub async fn import_project_internal(
         });
     }
 
+    let objects = match objects {
+        Some(objects) => Some(import_objects(&project_id, &body, &objects, &context).await?),
+        None => None,
+    };
+
     Ok(Json(RyokanProjectImportResp {
         project_id: project_id.clone(),
         images: imported,
+        objects,
     }))
+}
+
+/// Imports the object store of a backup and deletes the files and secrets, which are not used
+/// anymore afterwards.
+///
+/// # Arguments
+///
+/// * `project_id` - The project
+/// * `body` - The request of the import with the options and the `id_map`
+/// * `objects` - The entries of the backup, the parents before their content
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// The numbers of the imported, replaced, skipped and pruned entries
+async fn import_objects(
+    project_id: &str,
+    body: &RyokanProjectImportReq,
+    objects: &[&RyokanObjectImport],
+    context: &UserContext,
+) -> Result<ObjectImportResult, ErrorResponse> {
+    let new_uuid = |uuid: &Uuid| *body.id_map.get(uuid).unwrap_or(uuid);
+    let entries: Vec<ObjectImportEntry> = objects
+        .iter()
+        .map(|import| {
+            let mut object = import.object.clone();
+            object.secret_uuid = object.secret_uuid.as_ref().map(new_uuid);
+            ObjectImportEntry {
+                object,
+                onsen_address: import.onsen_address.clone(),
+                file_uuid: import.file_uuid,
+            }
+        })
+        .collect();
+
+    let outcome = object_table::import_objects(
+        project_id,
+        &entries,
+        body.object_secret_uuid.as_ref().map(new_uuid),
+        body.force,
+        body.prune,
+        context,
+    )
+    .map_err(|e| map_db_write_error("import object store", e, Some(context)))?;
+
+    // the object store is already imported, so the failures of the cleanup are only logged
+    let deleted = delete_files(&outcome.unused_files, context).await;
+    if deleted.len() != outcome.unused_files.len() {
+        log::warn!(
+            "Failed to delete {} unused files of the object store of project '{project_id}'",
+            outcome.unused_files.len() - deleted.len()
+        );
+    }
+    remove_secrets(&outcome.unused_secrets, context).await;
+
+    Ok(outcome.result)
+}
+
+/// Checks the entries of the object store of a backup and sorts them, so every directory comes
+/// before its content.
+///
+/// # Arguments
+///
+/// * `objects` - The entries of the backup
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// The sorted entries, or `400`, if the tree is invalid: a parent is missing or no directory,
+/// a name is invalid or used twice within a directory, the tree is too deep or has a cycle, or a
+/// file has no valid location or key
+fn order_objects<'a>(
+    objects: &'a [RyokanObjectImport],
+    context: &UserContext,
+) -> Result<Vec<&'a RyokanObjectImport>, ErrorResponse> {
+    let invalid = |msg: String| ErrorResponse::BadRequest(msg);
+
+    let mut by_uuid: HashMap<Uuid, &RyokanObjectImport> = HashMap::new();
+    let mut names: HashSet<(Uuid, &str)> = HashSet::new();
+    let mut checked_onsens: HashSet<&str> = HashSet::new();
+    for import in objects {
+        let object = &import.object;
+        check_name(&object.name)?;
+        if by_uuid.insert(object.uuid, import).is_some() || object.uuid.is_nil() {
+            return Err(invalid(format!(
+                "The object '{}' is not unique.",
+                object.uuid
+            )));
+        }
+        if !names.insert((object.parent_uuid, object.name.as_str())) {
+            return Err(invalid(format!(
+                "The name '{}' is used twice within a directory.",
+                object.name
+            )));
+        }
+        if object.is_directory {
+            continue;
+        }
+        let valid_key = match object.key_type {
+            Some(ObjectKeyType::Project) => object.secret_uuid.is_some(),
+            Some(ObjectKeyType::Public) => true,
+            None => false,
+        };
+        if !valid_key || import.file_uuid.is_nil() {
+            return Err(invalid(format!(
+                "The file '{}' has no valid key or file_uuid.",
+                object.uuid
+            )));
+        }
+        if checked_onsens.insert(import.onsen_address.as_str()) {
+            check_onsen(&import.onsen_address, context)?;
+        }
+    }
+
+    // breadth-first from the root, so every parent is placed before its content and entries,
+    // which are not reachable from the root, are detected
+    let mut children: BTreeMap<Uuid, Vec<&RyokanObjectImport>> = BTreeMap::new();
+    for import in objects {
+        children
+            .entry(import.object.parent_uuid)
+            .or_default()
+            .push(import);
+    }
+    let mut ordered = Vec::with_capacity(objects.len());
+    let mut level = vec![Uuid::nil()];
+    let mut depth = 0;
+    while !level.is_empty() {
+        let mut next = Vec::new();
+        for parent in level {
+            for import in children.remove(&parent).unwrap_or_default() {
+                if import.object.is_directory {
+                    next.push(import.object.uuid);
+                }
+                ordered.push(import);
+            }
+        }
+        if !next.is_empty() {
+            depth += 1;
+        }
+        if depth > MAX_DEPTH {
+            return Err(invalid(format!(
+                "The object store has more than {MAX_DEPTH} levels."
+            )));
+        }
+        level = next;
+    }
+    if ordered.len() != objects.len() {
+        return Err(invalid(
+            "The object store has entries, whose parent is missing or no directory.".to_string(),
+        ));
+    }
+    Ok(ordered)
+}
+
+/// Checks, that an onsen is registered and no backup-target, so it can store imported files.
+///
+/// # Arguments
+///
+/// * `onsen_address` - Address of the onsen
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// `Ok(())`, or `400`, if the onsen is unknown or a backup-target
+fn check_onsen(onsen_address: &str, context: &UserContext) -> Result<(), ErrorResponse> {
+    match host_table::get_host_by_address(&onsen_address.to_string(), context) {
+        Ok(host) if !host.is_backup_target => Ok(()),
+        Ok(_) => Err(ErrorResponse::BadRequest(format!(
+            "Onsen '{onsen_address}' is a backup-target and can't store images or objects."
+        ))),
+        Err(ainari_common::enums::DbError::NotFound) => Err(ErrorResponse::BadRequest(format!(
+            "Onsen '{onsen_address}' is not registered."
+        ))),
+        Err(e) => Err(map_db_id_get_delete_error(
+            "onsen-host",
+            onsen_address,
+            e,
+            Some(context),
+        )),
+    }
 }
 
 /// Checks the location of the file of an imported image.
@@ -168,21 +373,7 @@ fn check_image_location(
             "'{file_path}' is no valid path of a file within '{IMAGE_DIRECTORY}/'."
         )));
     }
-    match host_table::get_host_by_address(&onsen_address.to_string(), context) {
-        Ok(host) if !host.is_backup_target => Ok(()),
-        Ok(_) => Err(ErrorResponse::BadRequest(format!(
-            "Onsen '{onsen_address}' is a backup-target and can't store images."
-        ))),
-        Err(ainari_common::enums::DbError::NotFound) => Err(ErrorResponse::BadRequest(format!(
-            "Onsen '{onsen_address}' is not registered."
-        ))),
-        Err(e) => Err(map_db_id_get_delete_error(
-            "onsen-host",
-            onsen_address,
-            e,
-            Some(context),
-        )),
-    }
+    check_onsen(onsen_address, context)
 }
 
 /// Checks, that a path points to a file within the directory of the images.
@@ -201,7 +392,7 @@ mod tests {
     use crate::api::http_endpoints::project::export_project_internal_v1_0::export_project_internal;
     use crate::database::db_handle;
     use crate::database::host_table::HostEntry;
-    use ainari_api_structs::exports::{ImageExport, RyokanProjectExport};
+    use ainari_api_structs::exports::{ImageExport, ObjectExport, RyokanProjectExport};
     use ainari_api_structs::imports::RyokanImageImport;
     use ainari_common::enums::ProjectRole;
     use diesel::prelude::*;
@@ -303,7 +494,10 @@ mod tests {
                     file_path: format!("images/{}", Uuid::new_v4()),
                 })
                 .collect(),
+            objects: None,
+            object_secret_uuid: None,
             force,
+            prune: false,
             id_map,
         };
         import_project_internal(Path::from(project.to_string()), Json(body), context.clone())
@@ -485,7 +679,10 @@ mod tests {
                 onsen_address: host.address.clone(),
                 file_path: "backups/other/disk.enc".to_string(),
             }],
+            objects: None,
+            object_secret_uuid: None,
             force: false,
+            prune: false,
             id_map: id_map(),
         };
         let result =
@@ -522,6 +719,245 @@ mod tests {
         assert!(image_table::find_image(&new_uuid).unwrap().is_none());
 
         cleanup(&[&project, &target], &[&host, &backup_target]);
+    }
+
+    /// Adds a file to the object store of a project, like an upload without the onsen.
+    fn add_object_file(context: &UserContext, path: &str, onsen: &str) -> Uuid {
+        let limits = object_table::ObjectLimits {
+            max_object: 1000,
+            max_bytes: 1 << 30,
+        };
+        let file_uuid = Uuid::new_v4();
+        object_table::add_upload(
+            object_table::ObjectUploadEntry {
+                uuid: file_uuid,
+                project_id: context.project_id.clone(),
+                file_size: 3,
+                onsen_address: onsen.to_string(),
+                created_at: Utc::now(),
+            },
+            &limits,
+            context,
+        )
+        .unwrap();
+        let file = object_table::StoredFile {
+            file_uuid,
+            onsen_address: onsen.to_string(),
+            file_size: 3,
+            content_type: "text/plain".to_string(),
+            key_type: ObjectKeyType::Project,
+            secret_uuid: Some(Uuid::new_v4()),
+        };
+        let segments = crate::core::object_path::parse_path(path).unwrap();
+        object_table::finish_upload(&segments, false, &file, &limits, context).unwrap();
+        file_uuid
+    }
+
+    /// The entries of the export like they were copied to the given onsen.
+    fn object_imports(exported: &RyokanProjectExport, onsen: &str) -> Vec<RyokanObjectImport> {
+        exported
+            .objects
+            .iter()
+            .map(|object| RyokanObjectImport {
+                object: object.clone(),
+                onsen_address: if object.is_directory {
+                    String::new()
+                } else {
+                    onsen.to_string()
+                },
+                file_uuid: if object.is_directory {
+                    Uuid::nil()
+                } else {
+                    Uuid::new_v4()
+                },
+            })
+            .collect()
+    }
+
+    /// Imports the object store of a backup.
+    async fn import_objects(
+        project: &str,
+        objects: Vec<RyokanObjectImport>,
+        object_secret_uuid: Option<Uuid>,
+        force: bool,
+        prune: bool,
+    ) -> Result<ObjectImportResult, ErrorResponse> {
+        let body = RyokanProjectImportReq {
+            images: Vec::new(),
+            objects: Some(objects),
+            object_secret_uuid,
+            force,
+            prune,
+            id_map: BTreeMap::new(),
+        };
+        import_project_internal(
+            Path::from(project.to_string()),
+            Json(body),
+            context(project, false, ProjectRole::Admin),
+        )
+        .await
+        .map(|resp| resp.into_inner().objects.unwrap())
+    }
+
+    /// File-UUID of an entry of the object store, the nil-UUID for directories
+    fn file_uuid_of(project: &str, path: &str) -> Option<Uuid> {
+        let segments = crate::core::object_path::parse_path(path).unwrap();
+        object_table::get_object_by_path(&segments, &context(project, false, ProjectRole::Admin))
+            .unwrap()
+            .map(|entry| entry.file_uuid)
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn test_import_objects() {
+        let host = add_host(false);
+        let source = new_project();
+        let source_context = context(&source, false, ProjectRole::Admin);
+        add_object_file(&source_context, "/docs/a", &host.address);
+        add_object_file(&source_context, "/docs/new", &host.address);
+        add_object_file(&source_context, "/other/x", &host.address);
+        let exported = export(&source).await;
+        assert_eq!(exported.objects.len(), 5);
+        assert!(exported.object_secret_uuid.is_none());
+
+        let target = new_project();
+        let target_context = context(&target, false, ProjectRole::Admin);
+        let old_a = add_object_file(&target_context, "/docs/a", &host.address);
+        add_object_file(&target_context, "/docs/keep", &host.address);
+        // the files of the backup are encrypted with the secret of its object store
+        let project_secret = Uuid::new_v4();
+        let mut imports = object_imports(&exported, &host.address);
+        for import in imports.iter_mut().filter(|i| !i.object.is_directory) {
+            import.object.secret_uuid = Some(project_secret);
+        }
+
+        // the directories are merged and the existing file is kept without force
+        let result = import_objects(&target, imports.clone(), Some(project_secret), false, false)
+            .await
+            .unwrap();
+        assert_eq!(
+            result,
+            ObjectImportResult {
+                imported: 3,
+                replaced: 0,
+                skipped: 1,
+                pruned: 0,
+            }
+        );
+        assert_eq!(file_uuid_of(&target, "/docs/a"), Some(old_a));
+        assert!(file_uuid_of(&target, "/other/x").is_some());
+        // the project had no object store, so the one of the backup is used
+        assert_eq!(
+            object_table::get_object_store(&target)
+                .unwrap()
+                .map(|store| store.secret_uuid),
+            Some(project_secret)
+        );
+
+        // with force the existing file is replaced, with prune the other files are deleted
+        let result = import_objects(&target, imports, None, true, true)
+            .await
+            .unwrap();
+        assert_eq!(result.replaced, 3);
+        assert_eq!(result.pruned, 1);
+        assert_ne!(file_uuid_of(&target, "/docs/a"), Some(old_a));
+        assert!(file_uuid_of(&target, "/docs/keep").is_none());
+        assert_eq!(object_table::count_objects_of_project(&target).unwrap(), 5);
+
+        object_table::remove_object_store_of_project(&source);
+        object_table::remove_object_store_of_project(&target);
+        cleanup(&[&source, &target], &[&host]);
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn test_import_objects_replaces_directory_with_file() {
+        let host = add_host(false);
+        let source = new_project();
+        add_object_file(
+            &context(&source, false, ProjectRole::Admin),
+            "/entry",
+            &host.address,
+        );
+        let exported = export(&source).await;
+
+        let target = new_project();
+        add_object_file(
+            &context(&target, false, ProjectRole::Admin),
+            "/entry/inner",
+            &host.address,
+        );
+        let imports = object_imports(&exported, &host.address);
+
+        // without force the directory is kept, with force it is replaced with its content
+        let result = import_objects(&target, imports.clone(), None, false, false)
+            .await
+            .unwrap();
+        assert_eq!(result.skipped, 1);
+        let result = import_objects(&target, imports, None, true, false)
+            .await
+            .unwrap();
+        assert_eq!(result.replaced, 1);
+        assert!(file_uuid_of(&target, "/entry/inner").is_none());
+        assert_eq!(object_table::count_objects_of_project(&target).unwrap(), 1);
+
+        object_table::remove_object_store_of_project(&source);
+        object_table::remove_object_store_of_project(&target);
+        cleanup(&[&source, &target], &[&host]);
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn test_import_invalid_objects() {
+        let host = add_host(false);
+        let backup_target = add_host(true);
+        let source = new_project();
+        add_object_file(
+            &context(&source, false, ProjectRole::Admin),
+            "/dir/file",
+            &host.address,
+        );
+        let exported = export(&source).await;
+        let target = new_project();
+        let valid = object_imports(&exported, &host.address);
+        let file_index = valid.iter().position(|i| !i.object.is_directory).unwrap();
+
+        let mut missing_parent = valid.clone();
+        missing_parent.retain(|import| !import.object.is_directory);
+        let mut duplicate = valid.clone();
+        duplicate.push(RyokanObjectImport {
+            object: ObjectExport {
+                uuid: Uuid::new_v4(),
+                ..valid[file_index].object.clone()
+            },
+            ..valid[file_index].clone()
+        });
+        let mut cycle = valid.clone();
+        let dir_index = 1 - file_index;
+        cycle[dir_index].object.parent_uuid = cycle[file_index].object.uuid;
+        let mut no_key = valid.clone();
+        no_key[file_index].object.key_type = None;
+        let on_backup_target = object_imports(&exported, &backup_target.address);
+        let mut invalid_name = valid.clone();
+        invalid_name[file_index].object.name = "..".to_string();
+
+        for imports in [
+            missing_parent,
+            duplicate,
+            cycle,
+            no_key,
+            on_backup_target,
+            invalid_name,
+        ] {
+            assert!(matches!(
+                import_objects(&target, imports, None, false, false).await,
+                Err(ErrorResponse::BadRequest(_))
+            ));
+        }
+        assert_eq!(object_table::count_objects_of_project(&target).unwrap(), 0);
+
+        object_table::remove_object_store_of_project(&source);
+        cleanup(&[&source, &target], &[&host, &backup_target]);
     }
 
     #[test]

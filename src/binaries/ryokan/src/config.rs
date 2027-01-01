@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2025 Tobias Anker <tobias.anker@kitsunemimi.moe>
 // SPDX-License-Identifier: Apache-2.0
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use once_cell::sync::Lazy;
 use serde::Deserialize;
 use std::env;
@@ -23,6 +25,7 @@ use ainari_common::secret::Secret;
 /// * `sqlite` - Configuration of a local sqlite-database from ainari_common.
 /// * `mysql` - Configuration of a remote mysql-database from ainari_common.
 /// * `miko` - Configuration for Miko endpoint settings from ainari_common.
+/// * `object_store` - Configuration of the object store.
 #[derive(Debug, Deserialize)]
 pub struct Config {
     // general values
@@ -47,6 +50,9 @@ pub struct Config {
     /// Remote mysql-database, required if `database_type` is `mysql`
     pub mysql: Option<ainari_config::MysqlDatabase>,
     pub miko: ainari_config::MikoEndpoint,
+    /// Settings of the object store, which has defaults for all values
+    #[serde(default)]
+    pub object_store: ObjectStore,
 }
 
 /// Default value for skip_tls_verification.
@@ -65,6 +71,60 @@ fn default_insecure_clients() -> bool {
 #[derive(Debug, Deserialize)]
 pub struct Storage {
     pub tempfile_location: String,
+}
+
+/// Configuration of the object store.
+#[derive(Debug, Deserialize)]
+pub struct ObjectStore {
+    /// Maximum size of a single uploaded file in bytes
+    #[serde(default = "default_max_file_size")]
+    pub max_file_size: u64,
+    /// Base64-encoded 256-bit key, with which the public files are encrypted. Without it, the
+    /// public access of the object store is disabled.
+    #[serde(default)]
+    pub public_file_key: Option<Secret>,
+}
+
+impl Default for ObjectStore {
+    fn default() -> Self {
+        ObjectStore {
+            max_file_size: default_max_file_size(),
+            public_file_key: None,
+        }
+    }
+}
+
+/// Default maximum size of a single file of the object store.
+///
+/// # Returns
+/// u64 - 1 GiB
+fn default_max_file_size() -> u64 {
+    1 << 30
+}
+
+/// Checks the settings of the object store, so an invalid key is already detected at startup
+/// and not only with the first public file.
+///
+/// # Arguments
+/// * `object_store` - The settings of the object store
+///
+/// # Returns
+/// `Ok(())`, or a description of the invalid setting
+pub fn check_object_store(object_store: &ObjectStore) -> Result<(), String> {
+    if object_store.max_file_size == 0 {
+        return Err("'object_store.max_file_size' must be bigger than 0".to_string());
+    }
+    if let Some(key) = &object_store.public_file_key {
+        let decoded = STANDARD
+            .decode(key.reveal().trim())
+            .map_err(|_| "'object_store.public_file_key' is not valid base64".to_string())?;
+        if decoded.len() != 32 {
+            return Err(
+                "'object_store.public_file_key' must be a base64-encoded 256-bit key".to_string(),
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Global singleton configuration instance.
@@ -139,6 +199,41 @@ pub fn set_miko_endpoint(endpoint: Option<ainari_config::MikoEndpoint>) {
     *MIKO_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = endpoint;
 }
 
+/// Key of the public files, which is replaced in the http-tests. The outer `Option` is the
+/// override itself, the inner one the key.
+#[cfg(test)]
+static PUBLIC_FILE_KEY_OVERRIDE: std::sync::Mutex<Option<Option<Secret>>> =
+    std::sync::Mutex::new(None);
+
+/// Returns the key, with which the public files of the object store are encrypted.
+///
+/// # Returns
+///
+/// The key of the config, or None, if the public access is disabled.
+pub fn public_file_key() -> Option<Secret> {
+    #[cfg(test)]
+    if let Some(key) = PUBLIC_FILE_KEY_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return key;
+    }
+    CONFIG.object_store.public_file_key.clone()
+}
+
+/// Replaces the key of the public files in a http-test.
+///
+/// # Arguments
+///
+/// * `key` - None for the key of the config, `Some(None)` to disable the public access
+#[cfg(test)]
+pub fn set_public_file_key(key: Option<Option<Secret>>) {
+    *PUBLIC_FILE_KEY_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = key;
+}
+
 /// Global singleton for internal API key.
 /// Loads the key from the "INTERNAL_API_KEY" environment variable.
 ///
@@ -165,3 +260,34 @@ pub static ONSEN_REGISTRATION_KEY: Lazy<Secret> =
             process::exit(1);
         }
     });
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn object_store(max_file_size: u64, public_file_key: Option<&str>) -> ObjectStore {
+        ObjectStore {
+            max_file_size,
+            public_file_key: public_file_key.map(Secret::from),
+        }
+    }
+
+    #[test]
+    fn test_check_object_store() {
+        let key = STANDARD.encode([7u8; 32]);
+        assert!(check_object_store(&ObjectStore::default()).is_ok());
+        assert!(check_object_store(&object_store(1, Some(&key))).is_ok());
+
+        assert!(check_object_store(&object_store(0, None)).is_err());
+        assert!(check_object_store(&object_store(1, Some("not base64!"))).is_err());
+        let short_key = STANDARD.encode([7u8; 16]);
+        assert!(check_object_store(&object_store(1, Some(&short_key))).is_err());
+    }
+
+    #[test]
+    fn test_object_store_defaults() {
+        let object_store: ObjectStore = toml::from_str("").unwrap();
+        assert_eq!(object_store.max_file_size, 1 << 30);
+        assert!(object_store.public_file_key.is_none());
+    }
+}

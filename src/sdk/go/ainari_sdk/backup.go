@@ -23,14 +23,15 @@ type RestoreOptions struct {
 // CreateProjectBackup creates a backup of the whole project of the token. The backup is created by
 // a job in the background, so the response contains the backup and the job, which can be polled.
 // The project is locked, until the job is done. The passphrase is not stored, so the backup can't
-// be restored without it.
-func CreateProjectBackup(context AccessContext, name, passphrase string, stopVms, includeImages bool) (map[string]interface{}, error) {
+// be restored without it. includeObjects saves the files and directories of the object store.
+func CreateProjectBackup(context AccessContext, name, passphrase string, stopVms, includeImages, includeObjects bool) (map[string]interface{}, error) {
 	path := "v1alpha/backup"
 	jsonBody := map[string]interface{}{
-		"name":           name,
-		"passphrase":     passphrase,
-		"stop_vms":       stopVms,
-		"include_images": includeImages,
+		"name":            name,
+		"passphrase":      passphrase,
+		"stop_vms":        stopVms,
+		"include_images":  includeImages,
+		"include_objects": includeObjects,
 	}
 	return SendPost(context, context.IsekaiAddress, path, jsonBody)
 }

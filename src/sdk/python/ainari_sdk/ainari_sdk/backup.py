@@ -16,11 +16,13 @@ def create_project_backup(context: AccessContext,
                           name: str,
                           passphrase: str,
                           stop_vms: bool = False,
-                          include_images: bool = True) -> dict:
+                          include_images: bool = True,
+                          include_objects: bool = True) -> dict:
     """
     Creates a backup of the whole project of the token. The backup is created by a job in the
     background, so the response contains the backup and the job, which can be polled. The project
-    is locked, until the job is done.
+    is locked, until the job is done. `include_objects` saves the files and directories of the
+    object store.
 
     The backup is encrypted with a key, which is derived from the passphrase. The passphrase is
     not stored, so the backup can't be restored without it.
@@ -31,6 +33,7 @@ def create_project_backup(context: AccessContext,
         "passphrase": passphrase,
         "stop_vms": stop_vms,
         "include_images": include_images,
+        "include_objects": include_objects,
     }
     return ainari_request.send_post_request(context,
                                             context.isekai_address,

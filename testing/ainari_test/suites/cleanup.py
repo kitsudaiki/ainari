@@ -84,6 +84,12 @@ def reset_host_isolation(ctx):
     delete_kind(ctx, "host_isolation")
 
 
+@suite.test("delete files and directories of the object store")
+def delete_objects(ctx):
+    # the secret of the object store is deleted together with the last file
+    delete_kind(ctx, "objects")
+
+
 @suite.test("delete secrets")
 def delete_secrets(ctx):
     delete_kind(ctx, "secret")

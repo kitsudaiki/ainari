@@ -178,3 +178,69 @@ while `backend_id` is the name of its object in the backend, which changes with 
 | created_by            | VARCHAR(256) |            | `NOT NULL`               |
 | updated_at            | VARCHAR(64)  |            | `NOT NULL`               |
 | updated_by            | VARCHAR(256) |            | `NOT NULL`               |
+
+## object_stores
+
+Object store of a project, created with its first private file. `secret_uuid` is the secret of the
+project in omamori (owner `object_store`), which encrypts the private files. The row and the secret
+are deleted, when no file uses the secret anymore and no upload of the project runs.
+
+| field       | type         | is primary | constraints       |
+| ----------- | ------------ | ---------- | ----------------- |
+| uuid        | VARCHAR(40)  | x          |                   |
+| project_id  | VARCHAR(256) |            | `NOT NULL UNIQUE` |
+| secret_uuid | VARCHAR(40)  |            | `NOT NULL`        |
+| created_at  | VARCHAR(64)  |            | `NOT NULL`        |
+| created_by  | VARCHAR(256) |            | `NOT NULL`        |
+| updated_at  | VARCHAR(64)  |            | `NOT NULL`        |
+| updated_by  | VARCHAR(256) |            | `NOT NULL`        |
+
+## objects
+
+Files and directories of the object store. The files are stored encrypted on an onsen under
+`objects/<xx>/<file_uuid>`.
+
+- `parent_uuid` is the nil-UUID for the entries in the root.
+- The names are unique within a directory (`UNIQUE (project_id, parent_uuid, name)`), the
+  comparison is case-sensitive.
+- `file_uuid` changes with every new content of a file, it is the nil-UUID for directories.
+- `key_type` is `PROJECT` (encrypted with `secret_uuid`) or `PUBLIC` (encrypted with
+  `object_store.public_file_key` of the config, `secret_uuid` is the nil-UUID).
+- The file-columns are empty or `0` for directories.
+
+| field         | type         | is primary | constraints              |
+| ------------- | ------------ | ---------- | ------------------------ |
+| uuid          | VARCHAR(40)  | x          |                          |
+| project_id    | VARCHAR(256) |            | `NOT NULL`               |
+| parent_uuid   | VARCHAR(40)  |            | `NOT NULL`               |
+| name          | VARCHAR(255) |            | `NOT NULL`               |
+| is_directory  | BOOLEAN      |            | `NOT NULL`               |
+| is_public     | BOOLEAN      |            | `NOT NULL DEFAULT FALSE` |
+| file_uuid     | VARCHAR(40)  |            | `NOT NULL`               |
+| onsen_address | VARCHAR(256) |            | `NOT NULL`               |
+| file_size     | BIGINT       |            | `NOT NULL`               |
+| content_type  | VARCHAR(128) |            | `NOT NULL`               |
+| key_type      | VARCHAR(16)  |            | `NOT NULL`               |
+| secret_uuid   | VARCHAR(40)  |            | `NOT NULL`               |
+| owner_id      | VARCHAR(256) |            | `NOT NULL`               |
+| created_at    | VARCHAR(64)  |            | `NOT NULL`               |
+| created_by    | VARCHAR(256) |            | `NOT NULL`               |
+| updated_at    | VARCHAR(64)  |            | `NOT NULL`               |
+| updated_by    | VARCHAR(256) |            | `NOT NULL`               |
+
+## object_uploads
+
+Files of the object store, which are uploaded right now. They count to the quota of the project
+together with `objects`. `uuid` is the new `file_uuid`.
+
+- An upload, which is older than 24 hours, broke off. It is removed together with its file on the
+  onsen at the beginning of the next upload of the project, because the onsen only deletes files
+  with the token of a user.
+
+| field         | type         | is primary | constraints |
+| ------------- | ------------ | ---------- | ----------- |
+| uuid          | VARCHAR(40)  | x          |             |
+| project_id    | VARCHAR(256) |            | `NOT NULL`  |
+| file_size     | BIGINT       |            | `NOT NULL`  |
+| onsen_address | VARCHAR(256) |            | `NOT NULL`  |
+| created_at    | VARCHAR(64)  |            | `NOT NULL`  |

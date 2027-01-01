@@ -17,6 +17,14 @@ pub struct StoragePathQuery {
     pub path: String,
 }
 
+/// Files of the object store, which are deleted from an onsen together.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct ObjectFilesDeleteReq {
+    /// UUIDs of the files, under which the onsen stores them
+    #[validate(length(min = 1, max = 1000))]
+    pub file_uuids: Vec<Uuid>,
+}
+
 /// Entry of a directory within the storage-location.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
 pub struct StorageDirectoryEntry {

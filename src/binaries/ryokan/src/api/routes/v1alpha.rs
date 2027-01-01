@@ -9,6 +9,7 @@ use ainari_api_structs::backup_structs::MAX_BACKUP_FILE_MESSAGE_SIZE;
 
 use crate::api::http_endpoints::backup::*;
 use crate::api::http_endpoints::image::*;
+use crate::api::http_endpoints::object::*;
 use crate::api::http_endpoints::onsen_host::*;
 use crate::api::http_endpoints::project::*;
 use crate::api::http_endpoints::volume::*;
@@ -49,6 +50,34 @@ pub fn v1alpha_routes() -> Scope {
                         .route(post().to(create_image_v1_0::upload_binary)),
                 ),
         )
+        .service(
+            scope("/object")
+                .service(
+                    resource("")
+                        .route(get().to(get_object_v1_0::get_object))
+                        .route(delete().to(delete_object_v1_0::delete_object)),
+                )
+                .service(resource("/move").route(post().to(move_object_v1_0::move_object)))
+                .service(
+                    resource("/public")
+                        .route(put().to(set_object_public_v1_0::set_object_public)),
+                )
+                .service(resource("/directory").route(
+                    post().to(create_object_directory_v1_0::create_object_directory),
+                ))
+                .service(
+                    resource("/file")
+                        .route(post().to(upload_object_file_v1_0::upload_object))
+                        .route(get().to(download_object_file_v1_0::download_object)),
+                )
+                .service(
+                    resource("/usage").route(get().to(get_object_usage_v1_0::get_object_usage)),
+                ),
+        )
+        .service(scope("/public").service(
+            resource("/{project_id}/{path:.*}")
+                .route(get().to(get_public_object_v1_0::get_public_object)),
+        ))
         .service(
             scope("/volume")
                 .service(

@@ -15,6 +15,7 @@ pub mod network;
 pub mod network_crypto;
 pub mod network_filter;
 pub mod network_interface;
+pub mod object_storage;
 pub mod project;
 pub mod proxy;
 pub mod public_key;

@@ -21,6 +21,8 @@ var (
 	maxFloatingIp     int
 	maxVolume         int
 	maxVolumeSize     int
+	maxObject         int
+	maxObjectSize     int
 )
 
 var setQuotaCmd = &cobra.Command{
@@ -35,7 +37,7 @@ var setQuotaCmd = &cobra.Command{
 		}
 		projectId := args[0]
 
-		content, err := ainari_sdk.SetQuota(context, projectId, maxVirtualMachine, maxImage, maxSecret, maxNetwork, maxFloatingIp, maxVolume, maxVolumeSize)
+		content, err := ainari_sdk.SetQuota(context, projectId, maxVirtualMachine, maxImage, maxSecret, maxNetwork, maxFloatingIp, maxVolume, maxVolumeSize, maxObject, maxObjectSize)
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -117,6 +119,8 @@ func Init_Quota_Commands(rootCmd *cobra.Command) {
 	setQuotaCmd.Flags().IntVar(&maxFloatingIp, "max_floating_ip", 0, "Set quota as admin")
 	setQuotaCmd.Flags().IntVar(&maxVolume, "max_volume", 0, "Set quota as admin")
 	setQuotaCmd.Flags().IntVar(&maxVolumeSize, "max_volume_size", 0, "Set quota of the size of all volumes in GiB as admin")
+	setQuotaCmd.Flags().IntVar(&maxObject, "max_object", 0, "Set quota of the number of files and directories as admin")
+	setQuotaCmd.Flags().IntVar(&maxObjectSize, "max_object_size", 0, "Set quota of the size of all files in GiB as admin")
 
 	quotaCmd.AddCommand(getQuotaCmd)
 

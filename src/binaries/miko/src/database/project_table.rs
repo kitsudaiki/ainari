@@ -92,6 +92,8 @@ const DEFAULT_QUOTA: QuotaExport = QuotaExport {
     max_floating_ip: 10,
     max_volume: 10,
     max_volume_size: 100,
+    max_object: 10000,
+    max_object_size: 10,
 };
 
 /// Adds a new project together with the given quota to the database.

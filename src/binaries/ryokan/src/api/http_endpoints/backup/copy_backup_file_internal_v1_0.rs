@@ -8,7 +8,9 @@ use uuid::Uuid;
 use validator::Validate;
 
 use crate::config;
+use crate::core::object_path::onsen_file_path;
 use crate::database::image_table;
+use crate::database::object_table;
 use crate::onsen_functions::select_onsen;
 
 use ainari_api::error_mapping::*;
@@ -27,12 +29,13 @@ use ainari_common::error::AinariError;
 The file is streamed chunk by chunk from the source-onsen to the target-onsen, without storing it in
 ryokan. If the copy fails, the incomplete copy is deleted again.
 
-- `INTO_BACKUP`: the file of the `READY` image `image_uuid` is copied unchanged into the package
-  under `path`. The package must be in the state `CREATING`.
+- `INTO_BACKUP`: the file of the `READY` image `resource_uuid` (resource `IMAGE`) or of the
+  object store with the `file_uuid` `resource_uuid` (resource `OBJECT`) is copied unchanged into
+  the package under `path`. The package must be in the state `CREATING`.
 - `OUT_OF_BACKUP`: the file `path` of the package is copied to a normal onsen under
-  `images/<image_uuid>`, where it can be registered as image with this UUID afterwards. The UUID
-  must not be used by any image yet and the package must be in the state `READY`, so it stays
-  untouched.
+  `images/<resource_uuid>` (resource `IMAGE`) or `objects/<xx>/<resource_uuid>` (resource
+  `OBJECT`), where it can be imported afterwards. The UUID must not be used by any image or file
+  of the object store yet and the package must be in the state `READY`, so it stays untouched.
 
 This is an internal call, which is protected by the internal api-key."###,
     error_code = 400,
@@ -63,39 +66,19 @@ pub async fn copy_backup_file_internal(
         BackupCopyDirection::IntoBackup => {
             super::check_backup_status(&backup, BackupStatus::Creating, "copying a file into it")?;
 
-            let image = image_table::get_image(&body.image_uuid, &context).map_err(|e| {
-                map_db_uuid_get_delete_error("image", &body.image_uuid, e, Some(&context))
-            })?;
-            if image.image_status != ImageStatus::Ready.as_str() {
-                return Err(ErrorResponse::Conflict(format!(
-                    "Image with UUID '{}' is not ready.",
-                    body.image_uuid
-                )));
-            }
-            (
-                image.onsen_address,
-                image.file_path,
-                backup_host.address,
-                package_file,
-            )
+            let (address, path) = source_of(&body, &context)?;
+            (address, path, backup_host.address, package_file)
         }
         BackupCopyDirection::OutOfBackup => {
             super::check_backup_status(&backup, BackupStatus::Ready, "copying a file out of it")?;
 
-            let is_taken = image_table::is_uuid_taken(&body.image_uuid)
-                .map_err(|e| map_db_list_error("images", e, Some(&context)))?;
-            if is_taken {
-                return Err(ErrorResponse::Conflict(format!(
-                    "Image with UUID '{}' already exists.",
-                    body.image_uuid
-                )));
-            }
-            let image_host = select_onsen(&context)?;
+            let target_path = target_path_of(&body, &context)?;
+            let target_host = select_onsen(&context)?;
             (
                 backup_host.address,
                 package_file,
-                image_host.address,
-                format!("images/{}", body.image_uuid),
+                target_host.address,
+                target_path,
             )
         }
     };
@@ -122,4 +105,71 @@ pub async fn copy_backup_file_internal(
         file_path: target_path,
         size,
     }))
+}
+
+/// Returns the location of the file, which is copied into the package.
+///
+/// # Arguments
+///
+/// * `body` - The request of the copy
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// The address of the onsen and the path of the file of the `READY` image or of the file of the
+/// object store, or `404`/`409`, if it doesn't exist or is not ready
+fn source_of(
+    body: &BackupCopyReq,
+    context: &UserContext,
+) -> Result<(String, String), ErrorResponse> {
+    let uuid = &body.resource_uuid;
+    match body.resource {
+        BackupResource::Image => {
+            let image = image_table::get_image(uuid, context)
+                .map_err(|e| map_db_uuid_get_delete_error("image", uuid, e, Some(context)))?;
+            if image.image_status != ImageStatus::Ready.as_str() {
+                return Err(ErrorResponse::Conflict(format!(
+                    "Image with UUID '{uuid}' is not ready."
+                )));
+            }
+            Ok((image.onsen_address, image.file_path))
+        }
+        BackupResource::Object => {
+            let object = object_table::find_object_by_file_uuid(uuid, context)
+                .map_err(|e| map_db_uuid_get_delete_error("object-file", uuid, e, Some(context)))?;
+            Ok((object.onsen_address, onsen_file_path(&object.file_uuid)))
+        }
+    }
+}
+
+/// Returns the path on the normal onsen, where a file of the package is copied to.
+///
+/// # Arguments
+///
+/// * `body` - The request of the copy
+/// * `context` - User-context of the request
+///
+/// # Returns
+///
+/// The path of the new image or file of the object store, or `409`, if its UUID is already used
+fn target_path_of(body: &BackupCopyReq, context: &UserContext) -> Result<String, ErrorResponse> {
+    let uuid = &body.resource_uuid;
+    let (is_taken, path) = match body.resource {
+        BackupResource::Image => (
+            image_table::is_uuid_taken(uuid)
+                .map_err(|e| map_db_list_error("images", e, Some(context)))?,
+            format!("images/{uuid}"),
+        ),
+        BackupResource::Object => (
+            object_table::is_file_uuid_taken(uuid)
+                .map_err(|e| map_db_list_error("objects", e, Some(context)))?,
+            onsen_file_path(uuid),
+        ),
+    };
+    if is_taken {
+        return Err(ErrorResponse::Conflict(format!(
+            "The UUID '{uuid}' is already used."
+        )));
+    }
+    Ok(path)
 }

@@ -77,6 +77,19 @@ pub async fn load_metadata(
     {
         referenced.extend(ryokan.images.iter().map(|image| image_path(&image.uuid)));
     }
+    if let Some(ryokan) = metadata
+        .ryokan
+        .as_ref()
+        .filter(|ryokan| ryokan.objects_included)
+    {
+        referenced.extend(
+            ryokan
+                .objects
+                .iter()
+                .filter(|object| !object.is_directory)
+                .map(|object| object_path(&object.file_uuid)),
+        );
+    }
     for path in referenced {
         if manifest.file(&path).is_none() {
             return Err(AinariError::InvalidInput(format!(

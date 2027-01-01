@@ -6,16 +6,16 @@
 //! anything is changed, so it can be shown by a dry-run and the quota is checked before the
 //! restore starts.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
 use ainari_api_structs::backup_structs::{
     BackupKind, IdMapEntryResp, PlannedResource, QuotaUsageResp, RestorePlanResp,
 };
 use ainari_api_structs::exports::{
-    HanamiProjectExport, ImageExport, OmamoriProjectExport, QuotaExport, SecretExport,
+    HanamiProjectExport, ImageExport, ObjectExport, OmamoriProjectExport, QuotaExport, SecretExport,
 };
-use ainari_api_structs::secret_structs::SECRET_OWNER_BACKUP;
+use ainari_api_structs::secret_structs::{SECRET_OWNER_BACKUP, SECRET_OWNER_OBJECT_STORE};
 use ainari_clients::exports::export_project;
 use ainari_clients::exports::export_project_images;
 use ainari_clients::exports::export_project_networks;
@@ -33,6 +33,10 @@ pub const NETWORK: &str = "network";
 pub const VIRTUAL_MACHINE: &str = "virtual_machine";
 pub const FLOATING_IP: &str = "floating_ip";
 pub const NETWORK_FILTER: &str = "network_filter";
+/// Files and directories of the object store, which are not listed one by one in the plan
+pub const OBJECT: &str = "object";
+/// Size of all files of the object store in bytes
+pub const OBJECT_SIZE: &str = "object_size";
 
 /// Kind of owner of the secrets, which encrypt the files of images
 pub const SECRET_OWNER_IMAGE: &str = "image";
@@ -60,6 +64,8 @@ pub struct TargetState {
     pub quota: Option<QuotaExport>,
     pub hanami: HanamiProjectExport,
     pub images: Vec<ImageExport>,
+    /// files and directories of the object store
+    pub objects: Vec<ObjectExport>,
     pub omamori: OmamoriProjectExport,
 }
 
@@ -188,20 +194,125 @@ pub fn images_restored(metadata: &BackupMetadata) -> bool {
         .is_some_and(|ryokan| ryokan.files_included)
 }
 
+/// True, if the object store with its files is part of the backup, so it is restored.
+pub fn objects_restored(metadata: &BackupMetadata) -> bool {
+    metadata
+        .ryokan
+        .as_ref()
+        .is_some_and(|ryokan| ryokan.objects_included)
+}
+
 /// Secrets of the backup, which are imported by a restore of a project.
 ///
 /// The secrets of the disks belong to the backup itself and are never imported. The secrets of the
-/// images are only imported, if the images are restored.
+/// images are only imported, if the images are restored, and the secrets of the object store only,
+/// if the object store is restored.
 pub fn restored_secrets(metadata: &BackupMetadata) -> Vec<SecretExport> {
     let with_images = images_restored(metadata);
+    let with_objects = objects_restored(metadata);
     metadata
         .omamori
         .secrets
         .iter()
         .filter(|secret| secret.owned_by != SECRET_OWNER_BACKUP)
         .filter(|secret| with_images || secret.owned_by != SECRET_OWNER_IMAGE)
+        .filter(|secret| with_objects || secret.owned_by != SECRET_OWNER_OBJECT_STORE)
         .cloned()
         .collect()
+}
+
+/// Calculates the paths of the entries of an object store.
+///
+/// # Arguments
+///
+/// * `objects` - The entries of the object store
+///
+/// # Returns
+///
+/// The entries by their paths. Entries, whose parent is missing, are left out.
+fn object_paths(objects: &[ObjectExport]) -> BTreeMap<String, &ObjectExport> {
+    let by_uuid: BTreeMap<Uuid, &ObjectExport> = objects.iter().map(|o| (o.uuid, o)).collect();
+    let mut paths = BTreeMap::new();
+    'entries: for object in objects {
+        let mut segments = vec![object.name.as_str()];
+        let mut parent = object.parent_uuid;
+        while !parent.is_nil() {
+            // a missing parent or a cycle is rejected by ryokan anyway
+            match by_uuid.get(&parent) {
+                Some(entry) if segments.len() <= objects.len() => {
+                    segments.push(entry.name.as_str());
+                    parent = entry.parent_uuid;
+                }
+                _ => continue 'entries,
+            }
+        }
+        segments.reverse();
+        paths.insert(format!("/{}", segments.join("/")), object);
+    }
+    paths
+}
+
+/// Expected change of the object store of the project by a restore, which is compared by the
+/// paths of the entries like the import of ryokan does.
+#[derive(Debug, Default, PartialEq)]
+struct ObjectChanges {
+    /// entries of the backup, whose path exists in the project and which aren't merged
+    /// directories: they are skipped without `force` and replace the existing entry with it
+    colliding: usize,
+    /// entries of the project, which are not part of the backup and deleted by `prune`
+    pruned: usize,
+    /// number of entries after the restore
+    count_after: usize,
+    /// size of all files after the restore in bytes
+    size_after: u64,
+}
+
+/// Calculates the expected change of the object store of the project by a restore.
+///
+/// The content of skipped or replaced directories is not taken into account, so the numbers are
+/// an estimate in this case.
+fn object_changes(
+    metadata: &BackupMetadata,
+    target: &TargetState,
+    options: &PlanOptions,
+) -> ObjectChanges {
+    let backup = object_paths(
+        metadata
+            .ryokan
+            .as_ref()
+            .map(|ryokan| ryokan.objects.as_slice())
+            .unwrap_or_default(),
+    );
+    let existing = object_paths(&target.objects);
+
+    let mut changes = ObjectChanges::default();
+    let mut after: BTreeMap<&str, u64> = BTreeMap::new();
+    for (path, object) in &backup {
+        match existing.get(path) {
+            Some(entry) if entry.is_directory && object.is_directory => {}
+            Some(entry) => {
+                changes.colliding += 1;
+                let kept = if options.force { object } else { entry };
+                after.insert(path, kept.file_size);
+                continue;
+            }
+            None => {}
+        }
+        after.insert(path, object.file_size);
+    }
+    for (path, entry) in &existing {
+        if backup.contains_key(path) {
+            continue;
+        }
+        if options.prune {
+            changes.pruned += 1;
+        } else {
+            after.insert(path, entry.file_size);
+        }
+    }
+    changes.count_after = after.len();
+    changes.size_after = after.values().sum();
+    changes
 }
 
 /// Calculates the plan of a restore.
@@ -279,6 +390,31 @@ fn plan_project(
             ryokan.images.len()
         )),
         _ => {}
+    }
+
+    if objects_restored(metadata) {
+        let changes = object_changes(metadata, target, options);
+        if changes.colliding > 0 {
+            plan.warnings.push(if options.force {
+                format!(
+                    "{} entries of the object store are replaced by the entries of the backup with \
+                     the same path.",
+                    changes.colliding
+                )
+            } else {
+                format!(
+                    "{} entries of the object store of the backup are skipped, because entries with \
+                     the same path exist in the project.",
+                    changes.colliding
+                )
+            });
+        }
+        if changes.pruned > 0 {
+            plan.warnings.push(format!(
+                "{} entries of the object store, which are not part of the backup, are deleted.",
+                changes.pruned
+            ));
+        }
     }
 
     let target_networks: BTreeSet<Uuid> = target.hanami.networks.iter().map(|n| n.uuid).collect();
@@ -564,6 +700,22 @@ fn calculate_quota(
                 created(&mut restored_secrets(metadata).iter().map(|s| s.uuid)),
                 quota.max_secret,
             ));
+            if objects_restored(metadata) {
+                let changes = object_changes(metadata, target, options);
+                result.push(QuotaUsageResp {
+                    resource_type: OBJECT.to_string(),
+                    current: target.objects.len() as i64,
+                    after_restore: changes.count_after as i64,
+                    max: i64::from(quota.max_object),
+                });
+                let current_size: u64 = target.objects.iter().map(|o| o.file_size).sum();
+                result.push(QuotaUsageResp {
+                    resource_type: OBJECT_SIZE.to_string(),
+                    current: i64::try_from(current_size).unwrap_or(i64::MAX),
+                    after_restore: i64::try_from(changes.size_after).unwrap_or(i64::MAX),
+                    max: i64::from(quota.max_object_size) << 30,
+                });
+            }
         }
         BackupKind::VirtualMachine => {
             // the network is only created, if it doesn't exist anymore
@@ -653,6 +805,7 @@ pub async fn load_target_state(
         quota: Some(project.quota),
         hanami,
         images: ryokan.images,
+        objects: ryokan.objects,
         omamori,
     })
 }
@@ -705,6 +858,8 @@ mod tests {
             max_floating_ip: max,
             max_volume: max,
             max_volume_size: max,
+            max_object: max,
+            max_object_size: max,
         }
     }
 
@@ -796,6 +951,7 @@ mod tests {
             ryokan: Some(RyokanMetadata {
                 images: vec![image(ids.image, ids.image_secret)],
                 files_included,
+                ..Default::default()
             }),
             hanami: HanamiProjectExport {
                 networks: vec![network(ids.network)],
@@ -838,6 +994,7 @@ mod tests {
             quota: Some(quota(10)),
             hanami: metadata.hanami.clone(),
             images: metadata.ryokan.unwrap().images,
+            objects: Vec::new(),
             omamori: OmamoriProjectExport {
                 secrets: vec![
                     secret(ids.user_secret, "user"),
@@ -868,6 +1025,114 @@ mod tests {
             .iter()
             .find(|usage| usage.resource_type == resource_type)
             .unwrap()
+    }
+
+    fn object(
+        uuid: Uuid,
+        parent: Uuid,
+        name: &str,
+        size: u64,
+        secret: Option<Uuid>,
+    ) -> ObjectExport {
+        ObjectExport {
+            uuid,
+            parent_uuid: parent,
+            name: name.to_string(),
+            is_directory: size == 0,
+            is_public: false,
+            file_uuid: if size == 0 {
+                Uuid::nil()
+            } else {
+                Uuid::new_v4()
+            },
+            file_size: size,
+            content_type: String::new(),
+            key_type: (size > 0)
+                .then_some(ainari_api_structs::object_structs::ObjectKeyType::Project),
+            secret_uuid: secret,
+        }
+    }
+
+    #[test]
+    fn test_object_paths() {
+        let (dir, sub) = (Uuid::new_v4(), Uuid::new_v4());
+        let objects = vec![
+            object(dir, Uuid::nil(), "dir", 0, None),
+            object(sub, dir, "sub", 0, None),
+            object(Uuid::new_v4(), sub, "file", 1, None),
+            object(Uuid::new_v4(), Uuid::new_v4(), "orphan", 1, None),
+        ];
+        let paths = object_paths(&objects);
+        let paths: Vec<&str> = paths.keys().map(String::as_str).collect();
+        assert_eq!(paths, ["/dir", "/dir/sub", "/dir/sub/file"]);
+    }
+
+    #[test]
+    fn test_object_store() {
+        let ids = ids();
+        let object_secret = Uuid::new_v4();
+        let (backup_dir, target_dir) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut metadata = backup(&ids, true);
+        metadata
+            .omamori
+            .secrets
+            .push(secret(object_secret, SECRET_OWNER_OBJECT_STORE));
+        let ryokan = metadata.ryokan.as_mut().unwrap();
+        ryokan.objects = vec![
+            object(backup_dir, Uuid::nil(), "docs", 0, None),
+            object(Uuid::new_v4(), backup_dir, "a", 10, Some(object_secret)),
+            object(Uuid::new_v4(), backup_dir, "b", 5, Some(object_secret)),
+        ];
+        ryokan.object_secret_uuid = Some(object_secret);
+        ryokan.objects_included = true;
+
+        let mut target = unchanged_target(&ids);
+        target.objects = vec![
+            object(target_dir, Uuid::nil(), "docs", 0, None),
+            object(Uuid::new_v4(), target_dir, "a", 3, None),
+            object(Uuid::new_v4(), Uuid::nil(), "old", 7, None),
+        ];
+
+        // the secret of the object store is restored together with the objects
+        let secrets = |metadata: &BackupMetadata| -> Vec<Uuid> {
+            restored_secrets(metadata).iter().map(|s| s.uuid).collect()
+        };
+        assert!(secrets(&metadata).contains(&object_secret));
+
+        // without force the existing file is kept, the directory is merged
+        let plan = calculate_plan(&metadata, &target, &options(false, false, true), "project");
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.starts_with("1 entries") && w.contains("skipped"))
+        );
+        assert_eq!(usage(&plan, OBJECT).current, 3);
+        assert_eq!(usage(&plan, OBJECT).after_restore, 4);
+        assert_eq!(usage(&plan, OBJECT_SIZE).current, 10);
+        assert_eq!(usage(&plan, OBJECT_SIZE).after_restore, 15);
+        assert_eq!(usage(&plan, OBJECT_SIZE).max, 10 << 30);
+
+        // with force the file is replaced, with prune the other file is deleted
+        let plan = calculate_plan(&metadata, &target, &options(true, true, true), "project");
+        assert!(plan.warnings.iter().any(|w| w.contains("replaced")));
+        assert!(
+            plan.warnings
+                .iter()
+                .any(|w| w.starts_with("1 entries") && w.contains("deleted"))
+        );
+        assert_eq!(usage(&plan, OBJECT).after_restore, 3);
+        assert_eq!(usage(&plan, OBJECT_SIZE).after_restore, 15);
+        // the objects are pruned by ryokan and not listed one by one
+        assert!(plan.deleted_of(OBJECT).next().is_none());
+
+        // a backup without object store doesn't change it
+        let ryokan = metadata.ryokan.as_mut().unwrap();
+        ryokan.objects_included = false;
+        ryokan.objects.clear();
+        assert!(!secrets(&metadata).contains(&object_secret));
+        let plan = calculate_plan(&metadata, &target, &options(true, true, true), "project");
+        assert!(!plan.quota.iter().any(|usage| usage.resource_type == OBJECT));
+        assert!(!plan.warnings.iter().any(|w| w.contains("object store")));
     }
 
     #[test]

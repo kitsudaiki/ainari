@@ -2359,6 +2359,8 @@
           "max_floating_ip",
           "max_image",
           "max_network",
+          "max_object",
+          "max_object_size",
           "max_secret",
           "max_virtual_machine",
           "max_volume",
@@ -2375,6 +2377,16 @@
             "format": "int32"
           },
           "max_network": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object": {
+            "description": "maximum number of objects (files and directories) in the object store",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object_size": {
+            "description": "maximum size of all files of the object store together in GiB",
             "type": "integer",
             "format": "int32"
           },
@@ -2408,6 +2420,8 @@
           "max_floating_ip",
           "max_image",
           "max_network",
+          "max_object",
+          "max_object_size",
           "max_secret",
           "max_virtual_machine",
           "max_volume",
@@ -2425,6 +2439,18 @@
             "minimum": 0.0
           },
           "max_network": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0.0
+          },
+          "max_object": {
+            "description": "maximum number of objects (files and directories) in the object store",
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0.0
+          },
+          "max_object_size": {
+            "description": "maximum size of all files of the object store together in GiB",
             "type": "integer",
             "format": "int32",
             "minimum": 0.0
@@ -2476,6 +2502,8 @@
           "max_floating_ip",
           "max_image",
           "max_network",
+          "max_object",
+          "max_object_size",
           "max_secret",
           "max_virtual_machine",
           "max_volume",
@@ -2501,6 +2529,16 @@
             "format": "int32"
           },
           "max_network": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object": {
+            "description": "maximum number of objects (files and directories) in the object store",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object_size": {
+            "description": "maximum size of all files of the object store together in GiB",
             "type": "integer",
             "format": "int32"
           },
@@ -2541,6 +2579,8 @@
           "max_floating_ip",
           "max_image",
           "max_network",
+          "max_object",
+          "max_object_size",
           "max_secret",
           "max_virtual_machine",
           "max_volume",
@@ -2556,6 +2596,16 @@
             "format": "int32"
           },
           "max_network": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object": {
+            "description": "maximum number of objects (files and directories) in the object store",
+            "type": "integer",
+            "format": "int32"
+          },
+          "max_object_size": {
+            "description": "maximum size of all files of the object store together in GiB",
             "type": "integer",
             "format": "int32"
           },

@@ -19,6 +19,7 @@ use ainari_api::endpoints::get_version_v1_0::GIT_VERSION;
 use crate::config;
 use crate::core::backend::Backend;
 
+use super::http_endpoints::object::is_object_download_request;
 use super::routes::v1alpha::v1alpha_routes;
 
 /// Starts the http-server of the onsen.
@@ -27,7 +28,8 @@ use super::routes::v1alpha::v1alpha_routes;
 /// are internal and only reachable over the internal address, so the public address only provides
 /// the version and the ready-status. Like for all other components, every request needs the token
 /// of a user, which is verified with the keys of miko, and the internal endpoints also the internal
-/// API-key.
+/// API-key. Only the download of the files of the object store needs no token (see
+/// `create_server`).
 ///
 /// # Arguments
 ///
@@ -89,6 +91,10 @@ pub fn create_server(
     backend: Backend,
 ) -> std::io::Result<Server> {
     let backend = web::Data::new(backend);
+    // ryokan downloads the encrypted files of the object store for the public access without the
+    // token of a user, the internal API-key and the internal port are still required
+    let api_validation_config =
+        api_validation_config.allow_without_token(is_object_download_request);
 
     // init server with openapi-docu-generator
     let server = HttpServer::new(move || {
@@ -139,6 +145,7 @@ mod tests {
     use crate::core::backend::local::LocalBackend;
     use ainari_api::testing::FakeMiko;
     use ainari_api_structs::storage_structs::{StorageBackendType, VolumeConnection, VolumeState};
+    use ainari_clients::object_storage::*;
     use ainari_clients::storage::*;
     use ainari_clients::volume::*;
     use ainari_common::config::{Api, MikoEndpoint};
@@ -608,6 +615,8 @@ mod tests {
                 vec!["get"],
             ),
             ("/v1alpha/backend/internal", vec!["get"]),
+            ("/v1alpha/object/{file_uuid}/internal", vec!["put", "get"]),
+            ("/v1alpha/object/delete/internal", vec!["post"]),
         ] {
             for method in methods {
                 assert!(
@@ -621,6 +630,120 @@ mod tests {
                 .get("application/octet-stream")
                 .is_some()
         );
+    }
+
+    #[actix_rt::test]
+    async fn test_object_files() {
+        let onsen = start_onsen().await;
+        let token = onsen.token.clone();
+        let key = Secret::from(API_KEY);
+        let address = onsen.address.as_str();
+
+        let local_dir = onsen.storage.join("local");
+        std::fs::create_dir_all(&local_dir).unwrap();
+        let source = local_dir.join("source.bin");
+        let target = local_dir.join("target.bin");
+        let content: Vec<u8> = (0..CHUNK_SIZE * 2 + 123).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&source, &content).unwrap();
+
+        // the onsen stores the files under the path, which it computes from the UUID
+        let first = Uuid::new_v4();
+        let second = Uuid::new_v4();
+        for uuid in [first, second] {
+            upload_object_file(
+                address,
+                &token,
+                &key,
+                &uuid,
+                source.to_str().unwrap(),
+                false,
+            )
+            .await
+            .unwrap();
+        }
+        let first_path = onsen
+            .storage
+            .join(format!("objects/{}/{first}", &first.to_string()[..2]));
+        assert_eq!(std::fs::read(&first_path).unwrap(), content);
+
+        // the download needs no token of a user
+        download_object_file(address, &key, &first, target.to_str().unwrap(), false)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), content);
+
+        // missing files are no error for the delete
+        delete_object_files(
+            address,
+            &token,
+            &key,
+            &[first, second, Uuid::new_v4()],
+            false,
+        )
+        .await
+        .unwrap();
+        assert!(!first_path.exists());
+        for uuid in [first, second] {
+            assert!(matches!(
+                download_object_file(address, &key, &uuid, target.to_str().unwrap(), false).await,
+                Err(AinariError::NotFound(_))
+            ));
+        }
+        assert!(matches!(
+            delete_object_files(address, &token, &key, &[], false).await,
+            Err(AinariError::InvalidInput(_))
+        ));
+    }
+
+    #[actix_rt::test]
+    async fn test_object_files_are_protected() {
+        let onsen = start_onsen().await;
+        let token = onsen.token.clone();
+        let key = Secret::from(API_KEY);
+        let wrong_key = Secret::from("wrong");
+        let local = onsen.storage.join("local.bin");
+        std::fs::write(&local, b"encrypted").unwrap();
+        let local = local.to_str().unwrap();
+        let uuid = Uuid::new_v4();
+        upload_object_file(&onsen.address, &token, &key, &uuid, local, false)
+            .await
+            .unwrap();
+
+        // the download without token still needs the internal API-key and the internal port
+        assert!(matches!(
+            download_object_file(&onsen.address, &wrong_key, &uuid, local, false).await,
+            Err(AinariError::Unauthorized(_))
+        ));
+        assert!(matches!(
+            download_object_file(&onsen.public_address, &key, &uuid, local, false).await,
+            Err(AinariError::Forbidden(_))
+        ));
+
+        // upload and delete need the token of a user
+        let other = Uuid::new_v4();
+        assert!(matches!(
+            upload_object_file(&onsen.address, "", &key, &other, local, false).await,
+            Err(AinariError::Unauthorized(_))
+        ));
+        assert!(matches!(
+            delete_object_files(&onsen.address, "", &key, &[uuid], false).await,
+            Err(AinariError::Unauthorized(_))
+        ));
+        assert!(matches!(
+            upload_object_file(&onsen.address, &token, &wrong_key, &other, local, false).await,
+            Err(AinariError::Unauthorized(_))
+        ));
+        assert!(
+            !onsen
+                .storage
+                .join("objects")
+                .join(&other.to_string()[..2])
+                .join(other.to_string())
+                .exists()
+        );
+        download_object_file(&onsen.address, &key, &uuid, local, false)
+            .await
+            .unwrap();
     }
 
     #[actix_rt::test]

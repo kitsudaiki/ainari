@@ -151,6 +151,8 @@ mod tests {
                 max_floating_ip: limit + 4,
                 max_volume: limit + 5,
                 max_volume_size: limit + 6,
+                max_object: limit + 7,
+                max_object_size: limit + 8,
             },
         }
     }

@@ -7,6 +7,7 @@ use std::fs;
 
 mod api;
 mod config;
+mod core;
 mod database;
 mod onsen_functions;
 
@@ -38,6 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.skip_tls_verification,
     )
     .init();
+
+    // an invalid key for the public files is detected before anything is served
+    if let Err(e) = config::check_object_store(&config.object_store) {
+        log::error!("Invalid config: {e}");
+        return Err(e.into());
+    }
 
     // create directories if they not exist
     let tempfile_dir = config::CONFIG.storage.tempfile_location.clone();

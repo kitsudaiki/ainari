@@ -66,6 +66,9 @@ All images and snapshots are already encrypted, before they are sent to the Onse
 An Onsen can also store volumes, the network-disks of the virtual machines, in its storage-backend
 (local files, which the Sakura-hosts mount over NFS). It only stores their cipher-text.
 
+The files of the object store are stored flat under their UUID. Only their download is possible
+with the internal API-key alone, without the token of a user, so Ryokan can serve the public files.
+
 ### Ryokan
 
 Ryokan manage the Onsen-hosts. Images for new virtual machines
@@ -74,6 +77,13 @@ placed in the Onsen.
 
 Ryokan also manages the volumes: which Onsen stores a volume, its secret in Omamori and to which
 virtual machine it is attached, so a volume is used by at most one virtual machine.
+
+Ryokan also provides the object store, a directory tree of files of a project:
+
+- The tree is stored in the database of Ryokan, the files encrypted on the Onsen-hosts.
+- Private files are encrypted with a secret of the project in Omamori, public files with a key
+  of the config of Ryokan.
+- Public files and directories are served by Ryokan without token.
 
 ### Omikuji
 
