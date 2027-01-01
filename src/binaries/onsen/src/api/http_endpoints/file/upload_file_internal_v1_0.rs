@@ -38,7 +38,7 @@ fn binary_file_schema(_: &mut SchemaGenerator) -> Schema {
 
 /// Raw body of the upload, which documents the content as binary file in the openapi-
 /// specification.
-pub struct FilePayload(Payload);
+pub struct FilePayload(pub(crate) Payload);
 
 impl FromRequest for FilePayload {
     type Error = actix_web::Error;

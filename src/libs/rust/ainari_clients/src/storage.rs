@@ -30,7 +30,7 @@ use crate::{handle_empty_response, handle_response, prepare_client};
 /// Timeout of the requests, which transfer or hash a whole file. The timeout of a request covers
 /// the time until the response arrives, which is only sent after an upload is complete or a file
 /// was hashed completely, so it has to be long enough for large disk-images.
-const TRANSFER_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
+pub(crate) const TRANSFER_TIMEOUT: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Maximum size of the body of an error-response, which is read into the error-message.
 const MAX_ERROR_BODY_SIZE: usize = 64 * 1024;
@@ -93,6 +93,7 @@ fn status_to_error(action: &str, status: StatusCode, body: &[u8]) -> AinariError
         StatusCode::NOT_FOUND => AinariError::NotFound(msg),
         StatusCode::BAD_REQUEST => AinariError::InvalidInput(msg),
         StatusCode::UNAUTHORIZED => AinariError::Unauthorized(msg),
+        StatusCode::FORBIDDEN => AinariError::Forbidden(msg),
         _ => AinariError::internal(msg),
     }
 }
@@ -107,7 +108,7 @@ fn status_to_error(action: &str, status: StatusCode, body: &[u8]) -> AinariError
 /// # Returns
 ///
 /// The response with the status `200 OK`, whose body can be streamed, or the matching error.
-async fn successful_response(
+pub(crate) async fn successful_response(
     response: Result<ClientResponse<Decompress<Payload>>, SendRequestError>,
     action: &str,
 ) -> Result<ClientResponse<Decompress<Payload>>, AinariError> {
@@ -143,7 +144,9 @@ fn content_length(
 }
 
 /// Reads a local file chunk by chunk as stream.
-fn file_stream(file: File) -> impl Stream<Item = Result<Bytes, std::io::Error>> + 'static {
+pub(crate) fn file_stream(
+    file: File,
+) -> impl Stream<Item = Result<Bytes, std::io::Error>> + 'static {
     stream::try_unfold(file, |mut file| async move {
         let mut buf = BytesMut::zeroed(CHUNK_SIZE);
         let n = file.read(&mut buf).await?;
@@ -240,8 +243,26 @@ pub async fn download_file(
         internal_api_key,
         remote_file_path,
     )?;
-    let mut response = successful_response(request.send().await, "download file").await?;
+    let response = successful_response(request.send().await, "download file").await?;
+    write_response_to_file(response, remote_file_path, local_file_path).await
+}
 
+/// Streams the content of a successful download into a local file.
+///
+/// # Arguments
+///
+/// * `response` - The response of the download with the status `200 OK`
+/// * `remote_file_path` - Name of the downloaded file for the error-messages
+/// * `local_file_path` - The path, where the downloaded file is stored locally
+///
+/// # Returns
+///
+/// * `Result<(), AinariError>` - Ok if the whole content was written, otherwise an AinariError.
+pub(crate) async fn write_response_to_file(
+    mut response: ClientResponse<Decompress<Payload>>,
+    remote_file_path: &str,
+    local_file_path: &str,
+) -> Result<(), AinariError> {
     let mut fh = OpenOptions::new()
         .create(true)
         .write(true)

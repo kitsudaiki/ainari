@@ -8,6 +8,7 @@ use ainari_api::endpoints::*;
 use crate::api::http_endpoints::backend::*;
 use crate::api::http_endpoints::directory::*;
 use crate::api::http_endpoints::file::*;
+use crate::api::http_endpoints::object::*;
 use crate::api::http_endpoints::volume::*;
 
 /// Builds the `/v1alpha`-scope with all endpoints of the onsen.
@@ -38,6 +39,24 @@ pub fn v1alpha_routes() -> Scope {
                 .service(
                     resource("/info/internal")
                         .route(get().to(get_file_info_internal_v1_0::get_file_info_internal)),
+                ),
+        )
+        .service(
+            scope("/object")
+                // the fixed path has to be registered before the one with `{file_uuid}`
+                .service(resource("/delete/internal").route(
+                    post().to(delete_object_files_internal_v1_0::delete_object_files_internal),
+                ))
+                .service(
+                    resource("/{file_uuid}/internal")
+                        .route(
+                            put().to(upload_object_file_internal_v1_0::upload_object_file_internal),
+                        )
+                        .route(
+                            get().to(
+                                download_object_file_internal_v1_0::download_object_file_internal,
+                            ),
+                        ),
                 ),
         )
         .service(

@@ -4,6 +4,7 @@
 pub mod backend;
 pub mod directory;
 pub mod file;
+pub mod object;
 pub mod volume;
 
 use validator::Validate;

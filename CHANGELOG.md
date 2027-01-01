@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       `10`), also in the CLI, the SDKs and the quota-dialog of the dashboard
     - `allow_without_token` of the auth-middleware of `ainari_api`: a service can allow single
       requests without the token of a user, internal endpoints still need the internal API-key
+    - internal endpoints of onsen for the files of the object store, which are stored under
+      `objects/<xx>/<file_uuid>`: upload, download without token of a user and batch-delete
+      (`/v1alpha/object/...`), with the matching client functions in `ainari_clients`
 
 ## v0.25.0
 

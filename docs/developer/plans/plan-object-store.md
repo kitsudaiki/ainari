@@ -61,7 +61,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 
 - [x] Step 1: quota of the object store in miko
 - [x] Step 2: token-less exceptions in `ainari_api`
-- [ ] Step 3: object-endpoints of onsen
+- [x] Step 3: object-endpoints of onsen
 - [ ] Step 4: ryokan: tree, upload, download and listing
 - [ ] Step 5: ryokan: move and delete
 - [ ] Step 6: ryokan: public access
@@ -384,14 +384,15 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
 ### onsen
 
 New endpoint group `api/http_endpoints/object/`, the path in the onsen is computed by the onsen
-from the UUID (`objects/<first 2 hex>/<uuid>`), so no caller can reach other files:
+from the `file_uuid` (`objects/<first 2 hex>/<file_uuid>`), so no caller can reach other files:
 
-- `PUT /v1alpha/object/{object_uuid}/internal`: upload (like `upload_file_internal`), with token.
-- `GET /v1alpha/object/{object_uuid}/internal`: download, **without token**, only internal API-key
+- `PUT /v1alpha/object/{file_uuid}/internal`: upload (like `upload_file_internal`), with token.
+- `GET /v1alpha/object/{file_uuid}/internal`: download, **without token**, only internal API-key
   and internal port (`allow_without_token` for `GET` on `/v1alpha/object/<uuid>/internal`).
-- `POST /v1alpha/object/delete/internal`: `{ uuids: [...] }`, deletes many files, missing files are
-  no error, with token.
-- Client functions in a new `src/libs/rust/ainari_clients/src/object_storage.rs`.
+- `POST /v1alpha/object/delete/internal`: `{ file_uuids: [...] }` (1 to 1000), deletes many
+  files, missing files are no error, with token.
+- Client functions in `src/libs/rust/ainari_clients/src/object_storage.rs`:
+  `upload_object_file`, `download_object_file` (without token), `delete_object_files`.
 - Tests in `api/http_server.rs` (`TestOnsen`), including the request without token, a request
   without API-key and one over the public port.
 
