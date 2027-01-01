@@ -113,6 +113,8 @@ mod tests {
                     max_floating_ip: 1,
                     max_volume: 1,
                     max_volume_size: 1,
+                    max_object: 1,
+                    max_object_size: 1,
                 },
             },
             force: false,

@@ -40,6 +40,8 @@ pub async fn list_quota_admin(context: UserContext) -> Result<Json<QuotaListResp
             max_floating_ip: quota.max_floating_ip,
             max_volume: quota.max_volume,
             max_volume_size: quota.max_volume_size,
+            max_object: quota.max_object,
+            max_object_size: quota.max_object_size,
         };
 
         resp.quotas.push(obj);

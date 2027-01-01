@@ -34,6 +34,8 @@ pub async fn get_quota(context: UserContext) -> Result<Json<QuotaResp>, ErrorRes
         max_floating_ip: quota.max_floating_ip,
         max_volume: quota.max_volume,
         max_volume_size: quota.max_volume_size,
+        max_object: quota.max_object,
+        max_object_size: quota.max_object_size,
         created_by: quota.created_by,
         created_at: quota.created_at,
         updated_by: quota.updated_by,

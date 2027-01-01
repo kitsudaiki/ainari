@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### BREAKING-CHANGES
 
+- Object store (#1285):
+    - the quota of a project has the new limits `max_object` and `max_object_size`, which are
+      required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
+      backup, so older backups can't be restored anymore. `SetQuota` of the Go-SDK has two new
+      parameters.
 - shared volumes in onsen (#1194):
     - the quota of a project has the new limits `max_volume` and `max_volume_size`, which are
       required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
@@ -40,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Object store (#1285):
+    - quota of the object store of a project in miko: `max_object` (number of files and
+      directories, default `10000`) and `max_object_size` (size of all files in GiB, default
+      `10`), also in the CLI, the SDKs and the quota-dialog of the dashboard
 - shared volumes in onsen (#1194):
     - volumes of the local storage-backend of onsen: sparse files in `<location>/volumes`, which
       the deployer exports over NFS to the sakura-hosts (`nfs_server` and `nfs_export` in

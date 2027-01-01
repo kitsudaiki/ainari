@@ -193,6 +193,10 @@ export interface QuotaSetReq {
     max_volume: number;
     /** maximum size of all volumes together in GiB */
     max_volume_size: number;
+    /** maximum number of objects (files and directories) in the object store */
+    max_object: number;
+    /** maximum size of all files of the object store together in GiB */
+    max_object_size: number;
 }
 
 /** Mirror of `quota_structs::QuotaBasicResp`. */

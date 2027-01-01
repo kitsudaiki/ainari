@@ -75,6 +75,8 @@ const fields: { key: keyof QuotaSetReq; label: string }[] = [
     { key: "max_floating_ip", label: "Maximum Floating IPs" },
     { key: "max_volume", label: "Maximum Volumes" },
     { key: "max_volume_size", label: "Maximum Size of all Volumes (GiB)" },
+    { key: "max_object", label: "Maximum Files and Directories" },
+    { key: "max_object_size", label: "Maximum Size of all Files (GiB)" },
 ];
 
 // the values are edited on a copy, so that a cancel leaves the table untouched
@@ -86,6 +88,8 @@ const values = reactive<QuotaSetReq>({
     max_floating_ip: props.quota?.max_floating_ip ?? 0,
     max_volume: props.quota?.max_volume ?? 0,
     max_volume_size: props.quota?.max_volume_size ?? 0,
+    max_object: props.quota?.max_object ?? 0,
+    max_object_size: props.quota?.max_object_size ?? 0,
 });
 
 const errors = reactive<Record<keyof QuotaSetReq, boolean>>({
@@ -96,6 +100,8 @@ const errors = reactive<Record<keyof QuotaSetReq, boolean>>({
     max_floating_ip: false,
     max_volume: false,
     max_volume_size: false,
+    max_object: false,
+    max_object_size: false,
 });
 
 async function handleAccept() {

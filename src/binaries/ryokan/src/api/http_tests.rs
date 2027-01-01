@@ -140,8 +140,8 @@ async fn quota(state: Shared) -> HttpResponse {
     HttpResponse::Ok().json(json!({
         "project_id": "project", "max_virtual_machine": 10, "max_image": 10, "max_secret": 100,
         "max_network": 10, "max_floating_ip": 10, "max_volume": state.max_volume,
-        "max_volume_size": state.max_volume_size, "created_at": Utc::now(), "created_by": "admin",
-        "updated_at": Utc::now(), "updated_by": "admin",
+        "max_volume_size": state.max_volume_size, "max_object": 10000, "max_object_size": 10,
+        "created_at": Utc::now(), "created_by": "admin", "updated_at": Utc::now(), "updated_by": "admin",
     }))
 }
 

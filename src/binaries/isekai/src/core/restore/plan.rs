@@ -705,6 +705,8 @@ mod tests {
             max_floating_ip: max,
             max_volume: max,
             max_volume_size: max,
+            max_object: max,
+            max_object_size: max,
         }
     }
 

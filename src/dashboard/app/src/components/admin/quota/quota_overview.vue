@@ -16,6 +16,8 @@
                         <th>Max Floating IPs</th>
                         <th>Max Volumes</th>
                         <th>Max Volume Size (GiB)</th>
+                        <th>Max Objects</th>
+                        <th>Max Object Size (GiB)</th>
                         <th>Actions</th>
                     </tr>
                 </thead>
@@ -29,6 +31,8 @@
                         <td>{{ quota.max_floating_ip }}</td>
                         <td>{{ quota.max_volume }}</td>
                         <td>{{ quota.max_volume_size }}</td>
+                        <td>{{ quota.max_object }}</td>
+                        <td>{{ quota.max_object_size }}</td>
                         <td>
                             <!-- Dropdown menu -->
                             <div

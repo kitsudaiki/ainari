@@ -32,6 +32,12 @@ pub struct QuotaExport {
     /// maximum size of all volumes together in GiB
     #[validate(range(min = 0))]
     pub max_volume_size: i32,
+    /// maximum number of objects (files and directories) in the object store
+    #[validate(range(min = 0))]
+    pub max_object: i32,
+    /// maximum size of all files of the object store together in GiB
+    #[validate(range(min = 0))]
+    pub max_object_size: i32,
 }
 
 /// Project with its quota, like it is exported from miko into a backup. Users and their

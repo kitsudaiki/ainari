@@ -18,6 +18,10 @@ pub struct QuotaResp {
     pub max_volume: i32,
     /// maximum size of all volumes together in GiB
     pub max_volume_size: i32,
+    /// maximum number of objects (files and directories) in the object store
+    pub max_object: i32,
+    /// maximum size of all files of the object store together in GiB
+    pub max_object_size: i32,
     pub created_at: DateTime<Utc>,
     pub created_by: String,
     pub updated_at: DateTime<Utc>,
@@ -35,6 +39,10 @@ pub struct QuotaSetReq {
     pub max_volume: i32,
     /// maximum size of all volumes together in GiB
     pub max_volume_size: i32,
+    /// maximum number of objects (files and directories) in the object store
+    pub max_object: i32,
+    /// maximum size of all files of the object store together in GiB
+    pub max_object_size: i32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
@@ -49,6 +57,10 @@ pub struct QuotaBasicResp {
     pub max_volume: i32,
     /// maximum size of all volumes together in GiB
     pub max_volume_size: i32,
+    /// maximum number of objects (files and directories) in the object store
+    pub max_object: i32,
+    /// maximum size of all files of the object store together in GiB
+    pub max_object_size: i32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]

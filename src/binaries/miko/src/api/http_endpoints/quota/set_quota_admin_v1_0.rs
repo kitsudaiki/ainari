@@ -59,6 +59,12 @@ pub async fn set_quota_admin(
     if body.max_volume_size != 0 {
         current_quota.max_volume_size = body.max_volume_size;
     }
+    if body.max_object != 0 {
+        current_quota.max_object = body.max_object;
+    }
+    if body.max_object_size != 0 {
+        current_quota.max_object_size = body.max_object_size;
+    }
 
     // update values in database
     quota_table::set_quota(&project_id, &current_quota.limits(), &context)
@@ -77,6 +83,8 @@ pub async fn set_quota_admin(
         max_floating_ip: quota.max_floating_ip,
         max_volume: quota.max_volume,
         max_volume_size: quota.max_volume_size,
+        max_object: quota.max_object,
+        max_object_size: quota.max_object_size,
         created_by: quota.created_by,
         created_at: quota.created_at,
         updated_by: quota.updated_by,

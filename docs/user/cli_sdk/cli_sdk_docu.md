@@ -1941,7 +1941,9 @@ restore, they are rejected with `409`. A locked project can't be deleted.
 
 Maximum number of resources per project. The resources of all users of a project count against the
 same quota. Every project gets a quota with a limit of 10 for each resource, when it is created,
-and a limit of 100 GiB for the size of all its volumes together (`max_volume_size`).
+and a limit of 100 GiB for the size of all its volumes together (`max_volume_size`). The object
+store allows 10000 files and directories (`max_object`) and 10 GiB for all files together
+(`max_object_size`).
 Every user can see the quota of the project of the current login, only admins can see and set the
 quotas of other projects.
 
@@ -1957,7 +1959,8 @@ quotas of other projects.
     ainarictl quota set <PROJECT_ID> \
         --max_virtual_machine <N> --max_image <N> --max_secret <N> \
         --max_network <N> --max_floating_ip <N> \
-        --max_volume <N> --max_volume_size <GIB>
+        --max_volume <N> --max_volume_size <GIB> \
+        --max_object <N> --max_object_size <GIB>
     ```
 
     example:
@@ -1990,5 +1993,7 @@ quotas of other projects.
                     2,    # max_network
                     2,    # max_floating_ip
                     max_volume=5,
-                    max_volume_size=200)
+                    max_volume_size=200,
+                    max_object=20000,
+                    max_object_size=50)
     ```
