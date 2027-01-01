@@ -97,7 +97,8 @@ the config of ryokan (`400`). Every file and every new directory counts to the q
 the size of the files to `max_object_size` of the project (`409`, if the quota is exceeded).
 
 The content-type of the file is taken from the multipart-field `file`. The file is stored encrypted
-on an onsen."###,
+on an onsen, with the key of the public files, if it is uploaded into a public directory or replaces
+a public file. If the public access changes during the upload, the response is `409`."###,
     error_code = 400,
     error_code = 401,
     error_code = 403,
@@ -136,6 +137,8 @@ pub async fn upload_object(
             ));
         }
 
+        // a file in a public directory is encrypted with the public key directly
+        let key_type = super::key_type_of_new_file(&form.req.path, &context)?;
         let limits = super::get_object_limits(&context).await?;
         let onsen = select_onsen(&context)?;
         let upload = ObjectUploadEntry {
@@ -149,10 +152,8 @@ pub async fn upload_object(
             .map_err(|e| super::map_object_db_error("register upload", e, &context))?;
 
         let stored = async {
-            // there are no public directories yet, so every file is encrypted with the secret of
-            // the project
-            let (secret_uuid, secret) = super::get_project_key(&context).await?;
-            encrypt_file(&source_path, &encrypted_path, &secret)
+            let (key, secret_uuid) = super::new_file_key(key_type, &context).await?;
+            encrypt_file(&source_path, &encrypted_path, &key)
                 .await
                 .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
             upload_object_file(
@@ -171,8 +172,8 @@ pub async fn upload_object(
                 onsen_address: onsen.address.clone(),
                 file_size: form.file_size as i64,
                 content_type: form.content_type.clone(),
-                key_type: ObjectKeyType::Project,
-                secret_uuid: Some(secret_uuid),
+                key_type,
+                secret_uuid,
             };
             object_table::finish_upload(&segments, form.req.overwrite, &file, &limits, &context)
                 .map_err(|e| super::map_object_db_error("add file", e, &context))
@@ -207,11 +208,9 @@ pub async fn upload_object(
     });
 
     let (entry, segments) = result?;
-    Ok(CreatedJson(super::object_resp(
-        Some(&entry),
-        &join_path(&segments),
-        &context,
-    )?))
+    Ok(CreatedJson(
+        super::object_resp(Some(&entry), &join_path(&segments), &context).await?,
+    ))
 }
 
 /// Returns the content-type of an uploaded file.

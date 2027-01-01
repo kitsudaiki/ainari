@@ -32,16 +32,14 @@ pub async fn get_object(
         .map_err(|e| ErrorResponse::BadRequest(format!("Invalid input: {e}")))?;
     let segments = parse_path(&query.path)?;
     if segments.is_empty() {
-        return Ok(Json(super::object_resp(None, "/", &context)?));
+        return Ok(Json(super::object_resp(None, "/", &context).await?));
     }
 
     let entry = object_table::get_object_by_path(&segments, &context)
         .map_err(|e| super::map_object_read_error(e, &context))?
         .ok_or_else(|| ErrorResponse::NotFound(format!("'{}' not found", query.path)))?;
 
-    Ok(Json(super::object_resp(
-        Some(&entry),
-        &join_path(&segments),
-        &context,
-    )?))
+    Ok(Json(
+        super::object_resp(Some(&entry), &join_path(&segments), &context).await?,
+    ))
 }

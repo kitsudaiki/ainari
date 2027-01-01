@@ -91,6 +91,16 @@ pub struct ObjectDeleteQuery {
     pub recursive: bool,
 }
 
+/// New state of the public access of a file or directory of the object store.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct ObjectPublicReq {
+    /// Absolute path of the entry, the root can't be public
+    #[validate(length(min = 1, max = "MAX_OBJECT_PATH_LENGTH"))]
+    pub path: String,
+    /// Enables or disables the public access. A public directory makes its whole content public.
+    pub is_public: bool,
+}
+
 /// Fields of the multipart-form, which are uploaded together with a file of the object store.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, JsonSchema, ApiComponent, Validate)]
 pub struct ObjectUploadReq {
@@ -112,6 +122,9 @@ pub struct ObjectBasicResp {
     pub is_directory: bool,
     /// True, if the public access of this entry itself is enabled
     pub is_public: bool,
+    /// Address of the public access without an account, if this entry or one of its parents is
+    /// public
+    pub public_url: Option<String>,
     /// Unencrypted size of a file in bytes, 0 for directories
     pub file_size: u64,
     /// Content-type of a file, empty for directories
@@ -131,6 +144,9 @@ pub struct ObjectResp {
     pub is_directory: bool,
     /// True, if the public access of this entry itself is enabled
     pub is_public: bool,
+    /// Address of the public access without an account, if this entry or one of its parents is
+    /// public
+    pub public_url: Option<String>,
     /// Unencrypted size of a file in bytes, 0 for directories
     pub file_size: u64,
     /// Content-type of a file, empty for directories
@@ -150,6 +166,29 @@ pub struct ObjectUsageResp {
     pub number_of_objects: u64,
     /// Unencrypted size of all files in bytes, including the running uploads
     pub used_bytes: u64,
+}
+
+/// Entry of a public directory, like it is shown to users without account.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct PublicObjectEntry {
+    pub name: String,
+    pub is_directory: bool,
+    /// Unencrypted size of a file in bytes, 0 for directories
+    pub file_size: u64,
+    /// Content-type of a file, empty for directories
+    pub content_type: String,
+    /// Public address of the entry
+    pub public_url: String,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// Public directory, like it is shown to users without account.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema, ApiComponent)]
+pub struct PublicDirectoryResp {
+    /// Absolute path of the directory within the object store
+    pub path: String,
+    /// Direct entries, directories first and then sorted by name
+    pub entries: Vec<PublicObjectEntry>,
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ use ainari_api::endpoints::get_version_v1_0::GIT_VERSION;
 
 use crate::config;
 
+use super::http_endpoints::object::get_public_object_v1_0::is_public_request;
 use super::routes::v1alpha::v1alpha_routes;
 
 #[actix_web::main]
@@ -77,6 +78,9 @@ pub fn create_server(
     internal: TcpListener,
     api_validation_config: ApiValidationConfig,
 ) -> std::io::Result<Server> {
+    // the public files of the object store are read by users without account
+    let api_validation_config = api_validation_config.allow_without_token(is_public_request);
+
     // init server with openapi-docu-generator
     let server = HttpServer::new(move || {
         let spec = Spec {

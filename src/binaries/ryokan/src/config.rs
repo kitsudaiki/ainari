@@ -199,6 +199,41 @@ pub fn set_miko_endpoint(endpoint: Option<ainari_config::MikoEndpoint>) {
     *MIKO_OVERRIDE.lock().unwrap_or_else(|e| e.into_inner()) = endpoint;
 }
 
+/// Key of the public files, which is replaced in the http-tests. The outer `Option` is the
+/// override itself, the inner one the key.
+#[cfg(test)]
+static PUBLIC_FILE_KEY_OVERRIDE: std::sync::Mutex<Option<Option<Secret>>> =
+    std::sync::Mutex::new(None);
+
+/// Returns the key, with which the public files of the object store are encrypted.
+///
+/// # Returns
+///
+/// The key of the config, or None, if the public access is disabled.
+pub fn public_file_key() -> Option<Secret> {
+    #[cfg(test)]
+    if let Some(key) = PUBLIC_FILE_KEY_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+    {
+        return key;
+    }
+    CONFIG.object_store.public_file_key.clone()
+}
+
+/// Replaces the key of the public files in a http-test.
+///
+/// # Arguments
+///
+/// * `key` - None for the key of the config, `Some(None)` to disable the public access
+#[cfg(test)]
+pub fn set_public_file_key(key: Option<Option<Secret>>) {
+    *PUBLIC_FILE_KEY_OVERRIDE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = key;
+}
+
 /// Global singleton for internal API key.
 /// Loads the key from the "INTERNAL_API_KEY" environment variable.
 ///

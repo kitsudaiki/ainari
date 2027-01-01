@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - config-section `[object_store]` of ryokan with `max_file_size` and `public_file_key`
     - move, rename and delete (also recursive) of files and directories of the object store. The
       secret of the project is deleted with its last private file.
+    - public access of files and directories of the object store (`PUT /v1alpha/object/public`):
+      public entries are reachable without token over `GET /v1alpha/public/{project_id}/{path}`
+      (json- or html-listing for directories) and their `public_url`. Public files are
+      re-encrypted with `object_store.public_file_key` of the config, also on moves into or out
+      of a public directory.
 
 ## v0.25.0
 

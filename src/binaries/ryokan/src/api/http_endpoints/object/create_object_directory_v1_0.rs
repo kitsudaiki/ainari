@@ -38,16 +38,14 @@ pub async fn create_object_directory(
     }
     let segments = parse_path(&body.path)?;
     if segments.is_empty() {
-        return Ok(CreatedJson(super::object_resp(None, "/", &context)?));
+        return Ok(CreatedJson(super::object_resp(None, "/", &context).await?));
     }
 
     let limits = super::get_object_limits(&context).await?;
     let directory = object_table::create_directories(&segments, &limits, &context)
         .map_err(|e| super::map_object_db_error("create directory", e, &context))?;
 
-    Ok(CreatedJson(super::object_resp(
-        Some(&directory),
-        &join_path(&segments),
-        &context,
-    )?))
+    Ok(CreatedJson(
+        super::object_resp(Some(&directory), &join_path(&segments), &context).await?,
+    ))
 }

@@ -64,7 +64,7 @@ checks it, `git log --oneline` and `git status` first, to find out where to cont
 - [x] Step 3: object-endpoints of onsen
 - [x] Step 4: ryokan: tree, upload, download and listing
 - [x] Step 5: ryokan: move and delete
-- [ ] Step 6: ryokan: public access
+- [x] Step 6: ryokan: public access
 - [ ] Step 7: isekai: backup and restore of the objects
 - [ ] Step 8: dashboard
 - [ ] Step 9: Go SDK and ainarictl
@@ -346,7 +346,8 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
   `allow_without_token(predicate: fn(&Method, &str) -> bool)`. The middleware skips the token check
   (and with it the project lock) for matching requests; the internal API-key is still checked for
   internal endpoints. This replaces nothing of the existing fixed exceptions.
-- ryokan allows `GET`/`HEAD` on paths starting with `/v1alpha/public/`.
+- ryokan allows `GET` on paths starting with `/v1alpha/public/` (`HEAD` was left out, the
+  route only has `GET`).
 - **Key**: `object_store.public_file_key` of the ryokan config, a base64-encoded 256-bit key
   (`openssl rand -base64 32`), read and validated at startup. Without it the public access is
   disabled: `PUT /object/public` with `is_public = true` returns `409`, the public endpoint `404`.
@@ -385,7 +386,8 @@ Write-endpoints reject read-only contexts (`context.is_read_only()`), like the i
       `attachment`, other types `inline`.
 - `public_url` is built from the public address of ryokan out of `get_endpoints` of miko, with
   the project id and every path-segment percent-encoded.
-- Check, that `send_audit_log` handles requests without token (empty user) and document it.
+- `send_audit_log` handles requests without token (empty user and project, checked in step 6),
+  documented in the description of the public endpoint.
 
 ### onsen
 

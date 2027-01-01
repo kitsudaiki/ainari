@@ -58,6 +58,10 @@ pub fn v1alpha_routes() -> Scope {
                         .route(delete().to(delete_object_v1_0::delete_object)),
                 )
                 .service(resource("/move").route(post().to(move_object_v1_0::move_object)))
+                .service(
+                    resource("/public")
+                        .route(put().to(set_object_public_v1_0::set_object_public)),
+                )
                 .service(resource("/directory").route(
                     post().to(create_object_directory_v1_0::create_object_directory),
                 ))
@@ -70,6 +74,10 @@ pub fn v1alpha_routes() -> Scope {
                     resource("/usage").route(get().to(get_object_usage_v1_0::get_object_usage)),
                 ),
         )
+        .service(scope("/public").service(
+            resource("/{project_id}/{path:.*}")
+                .route(get().to(get_public_object_v1_0::get_public_object)),
+        ))
         .service(
             scope("/volume")
                 .service(

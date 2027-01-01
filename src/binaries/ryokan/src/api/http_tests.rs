@@ -80,6 +80,7 @@ struct TestRyokan {
 impl Drop for TestRyokan {
     fn drop(&mut self) {
         config::set_miko_endpoint(None);
+        config::set_public_file_key(None);
         let _ = host_table::remove_test_host(&self.host_uuid);
         let _ = volume_table::remove_volumes_of_project(&self.project);
         object_table::remove_object_store_of_project(&self.project);
@@ -87,6 +88,9 @@ impl Drop for TestRyokan {
 }
 
 const API_KEY: &str = "local-internal-api-key";
+
+/// Public address of ryokan, which the fake miko returns
+const PUBLIC_ADDRESS: &str = "http://ryokan.public";
 
 /// Starts the fake components on a free local port.
 ///
@@ -163,8 +167,9 @@ fn start_fake_components() -> (String, Arc<Mutex<FakeState>>) {
 async fn endpoints(address: web::Data<String>) -> HttpResponse {
     let field = json!({"public_address": "", "internal_address": address.as_str()});
     let empty = json!({"public_address": "", "internal_address": ""});
+    let ryokan = json!({"public_address": PUBLIC_ADDRESS, "internal_address": ""});
     HttpResponse::Ok().json(json!({
-        "hanami": empty, "ryokan": empty, "torii": empty, "omamori": field,
+        "hanami": empty, "ryokan": ryokan, "torii": empty, "omamori": field,
     }))
 }
 
@@ -398,6 +403,22 @@ impl TestRyokan {
     ///
     /// The status and the json-body of the response
     async fn upload(&self, path: &str, content: &[u8], overwrite: bool) -> (StatusCode, Value) {
+        self.upload_with_type(path, content, overwrite, "text/plain")
+            .await
+    }
+
+    /// Uploads a file with the given content-type into the object store.
+    ///
+    /// # Returns
+    ///
+    /// The status and the json-body of the response
+    async fn upload_with_type(
+        &self,
+        path: &str,
+        content: &[u8],
+        overwrite: bool,
+        content_type: &str,
+    ) -> (StatusCode, Value) {
         let boundary = "http-test-boundary";
         let mut body = Vec::new();
         for (name, value) in [("path", path), ("overwrite", &overwrite.to_string())] {
@@ -412,7 +433,7 @@ impl TestRyokan {
         body.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
-                 filename=\"file\"\r\nContent-Type: text/plain\r\n\r\n"
+                 filename=\"file\"\r\nContent-Type: {content_type}\r\n\r\n"
             )
             .as_bytes(),
         );
@@ -495,6 +516,60 @@ impl TestRyokan {
         self.request("DELETE", &format!("object?{query}"), None)
             .await
             .0
+    }
+
+    /// Enables or disables the public access of a file or directory.
+    async fn set_public(&self, path: &str, is_public: bool) -> (StatusCode, Value) {
+        self.request(
+            "PUT",
+            "object/public",
+            Some(json!({"path": path, "is_public": is_public})),
+        )
+        .await
+    }
+
+    /// Reads a public address without token.
+    ///
+    /// # Returns
+    ///
+    /// The status, the headers and the content of the response
+    async fn public_get(
+        &self,
+        url: &str,
+        accept: &str,
+    ) -> (StatusCode, awc::http::header::HeaderMap, Vec<u8>) {
+        // the public address of the fake miko is replaced by the real address of ryokan
+        let url = url.replace(PUBLIC_ADDRESS, &self.address);
+        let mut response = awc::Client::default()
+            .get(url)
+            .insert_header(("Accept", accept))
+            .send()
+            .await
+            .unwrap();
+        let headers = response.headers().clone();
+        let content = response.body().limit(1 << 20).await.unwrap().to_vec();
+        (response.status(), headers, content)
+    }
+
+    /// Public address of an entry
+    fn public_url(&self, path: &str) -> String {
+        format!("{PUBLIC_ADDRESS}/v1alpha/public/{}{path}", self.project)
+    }
+
+    /// Key-type and file-UUID of a file in the database
+    fn stored_key(&self, path: &str) -> (String, Uuid) {
+        let context = ainari_api_structs::user_context::UserContext {
+            token: String::new(),
+            user_id: "test-user".to_string(),
+            project_id: self.project.clone(),
+            is_admin: false.to_string(),
+            project_role: ainari_common::enums::ProjectRole::Member.to_string(),
+        };
+        let segments = crate::core::object_path::parse_path(path).unwrap();
+        let entry = object_table::get_object_by_path(&segments, &context)
+            .unwrap()
+            .unwrap();
+        (entry.key_type, entry.file_uuid)
     }
 
     /// Number of objects of the usage of the object store
@@ -964,4 +1039,256 @@ async fn test_failed_first_upload_removes_the_secret() {
         StatusCode::INTERNAL_SERVER_ERROR
     );
     assert_eq!(ryokan.stored().0, 0);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_public_file() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/docs/a.txt", b"hello", false).await;
+    let (_, private_file_uuid) = ryokan.stored_key("/docs/a.txt");
+    let url = ryokan.public_url("/docs/a.txt");
+
+    // a private file is not found without token
+    assert_eq!(
+        ryokan.public_get(&url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    let (status, file) = ryokan.set_public("/docs/a.txt", true).await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    assert_eq!(file["is_public"], true);
+    assert_eq!(file["public_url"], url);
+
+    // the file was re-encrypted with the public key into a new file on the onsen, the secret of
+    // the project isn't used anymore
+    let (key_type, public_file_uuid) = ryokan.stored_key("/docs/a.txt");
+    assert_eq!(key_type, "PUBLIC");
+    {
+        let state = ryokan.state.lock().unwrap();
+        assert_eq!(state.objects.len(), 1);
+        assert!(state.objects.contains_key(&public_file_uuid));
+        assert!(!state.objects.contains_key(&private_file_uuid));
+        assert!(state.secrets.is_empty());
+    }
+
+    let (status, headers, content) = ryokan.public_get(&url, "*/*").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(content, b"hello");
+    assert_eq!(headers.get("X-Content-Type-Options").unwrap(), "nosniff");
+    assert_eq!(headers.get("Content-Security-Policy").unwrap(), "sandbox");
+    assert!(
+        headers
+            .get("Content-Disposition")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("inline")
+    );
+    // the directory itself is not public
+    let directory_url = ryokan.public_url("/docs");
+    assert_eq!(
+        ryokan.public_get(&directory_url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // revoked files are re-encrypted with the secret of the project again
+    let (status, file) = ryokan.set_public("/docs/a.txt", false).await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    assert!(file["public_url"].is_null());
+    assert_eq!(ryokan.stored_key("/docs/a.txt").0, "PROJECT");
+    assert_eq!(
+        ryokan.public_get(&url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(ryokan.stored().0, 1);
+    assert_eq!(ryokan.download("/docs/a.txt").await.2, b"hello");
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_public_directory() {
+    let ryokan = start_ryokan().await;
+    ryokan
+        .upload_with_type("/pub/page.html", b"<script></script>", false, "text/html")
+        .await;
+    ryokan
+        .upload("/pub/sub/a b%+\u{fc}.txt", b"nested", false)
+        .await;
+    ryokan.upload("/private/file", b"secret", false).await;
+
+    let (status, directory) = ryokan.set_public("/pub", true).await;
+    assert_eq!(status, StatusCode::OK, "{directory}");
+    assert_eq!(ryokan.stored_key("/pub/page.html").0, "PUBLIC");
+    assert_eq!(ryokan.stored_key("/pub/sub/a b%+\u{fc}.txt").0, "PUBLIC");
+    assert_eq!(ryokan.stored_key("/private/file").0, "PROJECT");
+
+    // the entries inherit the public access of their directory
+    let (_, sub) = ryokan.get_object("/pub/sub").await;
+    assert_eq!(sub["is_public"], false);
+    let nested_url = sub["entries"][0]["public_url"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        nested_url,
+        ryokan.public_url("/pub/sub/a%20b%25%2B%C3%BC.txt")
+    );
+    assert_eq!(ryokan.public_get(&nested_url, "*/*").await.2, b"nested");
+
+    // the listing as json and as html-page
+    let (status, _, content) = ryokan.public_get(&ryokan.public_url("/pub"), "*/*").await;
+    assert_eq!(status, StatusCode::OK);
+    let listing: Value = serde_json::from_slice(&content).unwrap();
+    assert_eq!(listing["path"], "/pub");
+    assert_eq!(listing["entries"][0]["name"], "sub");
+    assert_eq!(listing["entries"][1]["name"], "page.html");
+    assert!(listing["entries"][0].get("uuid").is_none());
+    let (status, headers, content) = ryokan
+        .public_get(&ryokan.public_url("/pub"), "text/html,*/*")
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers
+            .get("Content-Type")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    let page = String::from_utf8(content).unwrap();
+    assert!(page.contains(&format!("href=\"{}\"", ryokan.public_url("/pub/page.html"))));
+
+    // active content is only sent as attachment
+    let (_, headers, _) = ryokan
+        .public_get(&ryokan.public_url("/pub/page.html"), "*/*")
+        .await;
+    assert!(
+        headers
+            .get("Content-Disposition")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .starts_with("attachment")
+    );
+
+    // a new file in a public directory is encrypted with the public key directly
+    ryokan.upload("/pub/new", b"new", false).await;
+    assert_eq!(ryokan.stored_key("/pub/new").0, "PUBLIC");
+    assert_eq!(
+        ryokan
+            .public_get(&ryokan.public_url("/pub/new"), "*/*")
+            .await
+            .2,
+        b"new"
+    );
+
+    // private, missing and invalid paths and the root are not found
+    for path in [
+        "/private/file",
+        "/private",
+        "/pub/missing",
+        "/",
+        "/pub/..",
+        "/pub//new",
+    ] {
+        assert_eq!(
+            ryokan.public_get(&ryokan.public_url(path), "*/*").await.0,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    let other_project = format!("{PUBLIC_ADDRESS}/v1alpha/public/other/pub/new");
+    assert_eq!(
+        ryokan.public_get(&other_project, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        ryokan.set_public("/", true).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        ryokan.set_public("/missing", true).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_move_changes_encryption() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/private/file", b"content", false).await;
+    ryokan
+        .request("POST", "object/directory", Some(json!({"path": "/pub"})))
+        .await;
+    ryokan.set_public("/pub", true).await;
+
+    // into a public directory
+    let (status, moved) = ryokan.move_object("/private/file", "/pub/file").await;
+    assert_eq!(status, StatusCode::OK, "{moved}");
+    assert_eq!(moved["public_url"], ryokan.public_url("/pub/file"));
+    assert_eq!(ryokan.stored_key("/pub/file").0, "PUBLIC");
+    let url = ryokan.public_url("/pub/file");
+    assert_eq!(ryokan.public_get(&url, "*/*").await.2, b"content");
+
+    // and out of it again
+    ryokan.move_object("/pub/file", "/private/file").await;
+    assert_eq!(ryokan.stored_key("/private/file").0, "PROJECT");
+    assert_eq!(
+        ryokan.public_get(&url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(ryokan.download("/private/file").await.2, b"content");
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_failed_reencryption_can_be_repeated() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/file", b"content", false).await;
+    let before = ryokan.stored_key("/file");
+    ryokan.state.lock().unwrap().fail_object_upload = true;
+
+    // the file stays unchanged and is not served, until it is re-encrypted
+    assert_eq!(
+        ryokan.set_public("/file", true).await.0,
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(ryokan.stored_key("/file"), before);
+    let url = ryokan.public_url("/file");
+    assert_eq!(
+        ryokan.public_get(&url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(ryokan.state.lock().unwrap().objects.len(), 1);
+    assert_eq!(ryokan.number_of_objects().await, 1);
+
+    // the repeated request re-encrypts the file
+    ryokan.state.lock().unwrap().fail_object_upload = false;
+    assert_eq!(ryokan.set_public("/file", true).await.0, StatusCode::OK);
+    assert_eq!(ryokan.stored_key("/file").0, "PUBLIC");
+    assert_eq!(ryokan.public_get(&url, "*/*").await.2, b"content");
+}
+
+#[actix_rt::test]
+#[serial]
+async fn test_public_access_disabled_without_key() {
+    let ryokan = start_ryokan().await;
+    ryokan.upload("/pub/file", b"content", false).await;
+    ryokan.set_public("/pub", true).await;
+    let url = ryokan.public_url("/pub/file");
+    assert_eq!(ryokan.public_get(&url, "*/*").await.0, StatusCode::OK);
+
+    // without the key of the config nothing is public anymore and nothing can become public
+    config::set_public_file_key(Some(None));
+    assert_eq!(
+        ryokan.public_get(&url, "*/*").await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        ryokan.set_public("/pub/file", true).await.0,
+        StatusCode::CONFLICT
+    );
 }

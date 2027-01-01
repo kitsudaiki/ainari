@@ -364,11 +364,25 @@ pub fn get_object_by_path(
 /// # Returns
 /// * `QueryResult<Vec<ObjectEntry>>` - The entries, directories first and then sorted by name
 pub fn list_entries(directory: &Uuid, context: &UserContext) -> QueryResult<Vec<ObjectEntry>> {
+    list_entries_of_project(&context.project_id, directory)
+}
+
+/// Lists the direct entries of a directory of the object store of a project.
+///
+/// It is used by the public access, which has no user.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+/// * `directory` - The UUID of the directory, the nil-UUID for the root
+///
+/// # Returns
+/// * `QueryResult<Vec<ObjectEntry>>` - The entries, directories first and then sorted by name
+pub fn list_entries_of_project(project: &str, directory: &Uuid) -> QueryResult<Vec<ObjectEntry>> {
     let mut conn = db_handle::DB_CONN.lock();
     use self::objects::dsl::*;
 
     let mut entries = objects
-        .filter(project_id.eq(&context.project_id))
+        .filter(project_id.eq(project))
         .filter(parent_uuid.eq(directory.to_string()))
         .select(ObjectEntry::as_select())
         .load::<ObjectEntry>(&mut *conn)?;
@@ -673,7 +687,21 @@ pub fn finish_upload(
         let key = file.key_type.to_string();
         let secret = file.secret_uuid.unwrap_or_else(Uuid::nil).to_string();
 
-        let result = match find_entry(conn, project, &parent, file_name)? {
+        let existing = find_entry(conn, project, &parent, file_name)?;
+
+        // the key was selected before the upload, so the public access of the directory or of
+        // the replaced file must not have changed in the meantime
+        let is_public = has_public_ancestor(conn, project, &parent)?
+            || existing
+                .as_ref()
+                .is_some_and(|e| e.is_public && !e.is_directory);
+        if is_public != (file.key_type == ObjectKeyType::Public) {
+            return Err(ObjectDbError::Conflict(
+                "The public access changed during the upload, please try again.".to_string(),
+            ));
+        }
+
+        let result = match existing {
             Some(existing) if existing.is_directory => {
                 return Err(ObjectDbError::Conflict(format!(
                     "'{}' is a directory.",
@@ -760,6 +788,265 @@ pub fn stored_file_of(entry: &ObjectEntry) -> Option<StoredFile> {
         key_type,
         secret_uuid: (key_type == ObjectKeyType::Project).then_some(entry.secret_uuid),
     })
+}
+
+/// Checks if a directory or one of its parents is public.
+///
+/// # Arguments
+/// * `conn` - The locked database-connection
+/// * `project` - The ID of the project
+/// * `directory` - The UUID of the directory, the nil-UUID for the root, which is never public
+///
+/// # Returns
+/// * `QueryResult<bool>` - True, if the public access of the directory or a parent is enabled
+fn has_public_ancestor(
+    conn: &mut DbConnection,
+    project: &str,
+    directory: &Uuid,
+) -> QueryResult<bool> {
+    let mut current = get_entry(conn, project, directory)?;
+    while let Some(entry) = current {
+        if entry.is_public {
+            return Ok(true);
+        }
+        current = get_entry(conn, project, &entry.parent_uuid)?;
+    }
+    Ok(false)
+}
+
+/// Checks if an entry of the object store of the project of the user is in a public directory.
+///
+/// # Arguments
+/// * `entry` - The entry
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<bool>` - True, if the public access of a parent of the entry is enabled
+pub fn is_in_public_directory(entry: &ObjectEntry, context: &UserContext) -> QueryResult<bool> {
+    let mut conn = db_handle::DB_CONN.lock();
+    has_public_ancestor(&mut conn, &context.project_id, &entry.parent_uuid)
+}
+
+/// Checks if a new file under the given path becomes public, because one of its existing parents
+/// is public or it replaces a public file.
+///
+/// # Arguments
+/// * `segments` - The segments of the path of the file
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<bool>` - True, if the file has to be encrypted with the public key
+pub fn is_public_target(segments: &[String], context: &UserContext) -> QueryResult<bool> {
+    let mut conn = db_handle::DB_CONN.lock();
+    let mut parent = Uuid::nil();
+    for (index, segment) in segments.iter().enumerate() {
+        let Some(entry) = find_entry(&mut conn, &context.project_id, &parent, segment)? else {
+            return Ok(false);
+        };
+        let is_target = index + 1 == segments.len();
+        if entry.is_public && (entry.is_directory || is_target) {
+            return Ok(true);
+        }
+        if !entry.is_directory {
+            return Ok(false);
+        }
+        parent = entry.uuid;
+    }
+    Ok(false)
+}
+
+/// Enables or disables the public access of a file or directory of the object store of the
+/// project of the user.
+///
+/// # Arguments
+/// * `segments` - The segments of the path of the entry, which must not be empty
+/// * `public` - The new state of the public access
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<ObjectEntry, ObjectDbError>` - The changed entry, or `NotFound`
+pub fn set_public(
+    segments: &[String],
+    public: bool,
+    context: &UserContext,
+) -> Result<ObjectEntry, ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+
+    let project = &context.project_id;
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let entry = resolve(conn, project, segments)?.ok_or_else(|| {
+            ObjectDbError::NotFound(format!("'{}' not found.", join_path(segments)))
+        })?;
+
+        use self::objects::dsl::*;
+        diesel::update(objects.filter(uuid.eq(entry.uuid.to_string())))
+            .set((
+                is_public.eq(public),
+                updated_at.eq(Utc::now().to_rfc3339()),
+                updated_by.eq(&context.user_id),
+            ))
+            .execute(conn)?;
+        Ok(ObjectEntry {
+            is_public: public,
+            ..entry
+        })
+    })
+}
+
+/// Lists the files of an entry and below it, whose encryption doesn't match their public access:
+/// a file is encrypted with the public key exactly, when it or one of its parents is public.
+///
+/// # Arguments
+/// * `entry_uuid` - The UUID of the entry
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<Vec<(ObjectEntry, ObjectKeyType)>>` - The files together with the key, with
+///   which they have to be encrypted
+pub fn files_with_wrong_key(
+    entry_uuid: &Uuid,
+    context: &UserContext,
+) -> QueryResult<Vec<(ObjectEntry, ObjectKeyType)>> {
+    let project = &context.project_id;
+    let mut conn = db_handle::DB_CONN.lock();
+    let Some(entry) = get_entry(&mut conn, project, entry_uuid)? else {
+        return Ok(Vec::new());
+    };
+    let parent_public = has_public_ancestor(&mut conn, project, &entry.parent_uuid)?;
+
+    // breadth-first, every entry inherits the public access of its directory
+    let mut result = Vec::new();
+    let mut level = vec![(entry, parent_public)];
+    while !level.is_empty() {
+        let mut next = Vec::new();
+        for (entry, parent_public) in level {
+            let public = parent_public || entry.is_public;
+            if entry.is_directory {
+                use self::objects::dsl::*;
+                let children = objects
+                    .filter(project_id.eq(project))
+                    .filter(parent_uuid.eq(entry.uuid.to_string()))
+                    .select(ObjectEntry::as_select())
+                    .load::<ObjectEntry>(&mut *conn)?;
+                next.extend(children.into_iter().map(|child| (child, public)));
+                continue;
+            }
+            let wanted = if public {
+                ObjectKeyType::Public
+            } else {
+                ObjectKeyType::Project
+            };
+            if entry.key_type != wanted.as_str() {
+                result.push((entry, wanted));
+            }
+        }
+        level = next;
+    }
+    Ok(result)
+}
+
+/// Registers the new file of a re-encryption. It doesn't count to the quota, because the file
+/// only gets a new encryption, so it is added without a check.
+///
+/// # Arguments
+/// * `upload` - The new file
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `QueryResult<usize>` - The number of added rows
+pub fn add_reencryption(upload: ObjectUploadEntry, context: &UserContext) -> QueryResult<usize> {
+    if context.is_read_only() {
+        return Err(enums::permission_denied_error());
+    }
+    let mut conn = db_handle::DB_CONN.lock();
+    diesel::insert_into(object_uploads::table)
+        .values(upload)
+        .execute(&mut *conn)
+}
+
+/// Switches a file to its re-encrypted content and removes the registration of the new file.
+///
+/// # Arguments
+/// * `object_uuid` - The UUID of the file
+/// * `old_file_uuid` - The `file_uuid` of the content, which was re-encrypted
+/// * `file` - The re-encrypted file on the onsen
+/// * `context` - The user context containing authentication information
+///
+/// # Returns
+/// * `Result<(), ObjectDbError>` - Ok, or a `Conflict`, if the file was deleted or got another
+///   content in the meantime
+pub fn switch_file(
+    object_uuid: &Uuid,
+    old_file_uuid: &Uuid,
+    file: &StoredFile,
+    context: &UserContext,
+) -> Result<(), ObjectDbError> {
+    if context.is_read_only() {
+        return Err(ObjectDbError::Db(enums::permission_denied_error()));
+    }
+
+    let mut conn = db_handle::DB_CONN.lock();
+    conn.transaction(|conn| {
+        let changed = {
+            use self::objects::dsl::*;
+            diesel::update(
+                objects
+                    .filter(project_id.eq(&context.project_id))
+                    .filter(uuid.eq(object_uuid.to_string()))
+                    .filter(file_uuid.eq(old_file_uuid.to_string())),
+            )
+            .set((
+                file_uuid.eq(file.file_uuid.to_string()),
+                onsen_address.eq(&file.onsen_address),
+                key_type.eq(file.key_type.as_str()),
+                secret_uuid.eq(file.secret_uuid.unwrap_or_else(Uuid::nil).to_string()),
+            ))
+            .execute(conn)?
+        };
+        if changed == 0 {
+            return Err(ObjectDbError::Conflict(
+                "The file changed during the re-encryption, please try again.".to_string(),
+            ));
+        }
+
+        use self::object_uploads::dsl::*;
+        diesel::delete(object_uploads.filter(uuid.eq(file.file_uuid.to_string()))).execute(conn)?;
+        Ok(())
+    })
+}
+
+/// Resolves a path of the public access.
+///
+/// # Arguments
+/// * `project` - The ID of the project
+/// * `segments` - The segments of the path, which must not be empty
+///
+/// # Returns
+/// * `QueryResult<Option<ObjectEntry>>` - The entry, or None, if it doesn't exist or neither it
+///   nor one of its parents is public
+pub fn get_public_entry(project: &str, segments: &[String]) -> QueryResult<Option<ObjectEntry>> {
+    let mut conn = db_handle::DB_CONN.lock();
+    let mut parent = Uuid::nil();
+    let mut public = false;
+    let mut entry = None;
+    for segment in segments {
+        if entry
+            .as_ref()
+            .is_some_and(|e: &ObjectEntry| !e.is_directory)
+        {
+            return Ok(None);
+        }
+        let Some(found) = find_entry(&mut conn, project, &parent, segment)? else {
+            return Ok(None);
+        };
+        public |= found.is_public;
+        parent = found.uuid;
+        entry = Some(found);
+    }
+    Ok(entry.filter(|_| public))
 }
 
 /// Maximum number of UUIDs within one `IN`-clause, which is below the limit of the variables of
@@ -1560,6 +1847,83 @@ mod tests {
         );
         assert!(get_object_store(&context.project_id).unwrap().is_none());
         assert_eq!(remove_unused_project_key(&context).unwrap(), None);
+
+        remove_object_store_of_project(&context.project_id);
+    }
+
+    #[test]
+    #[serial]
+    fn test_public_access() {
+        let context = new_project();
+        let project = context.project_id.clone();
+        let (file, _) = add_file(&context, "/pub/sub/file", 1, false).unwrap();
+        add_file(&context, "/private", 1, false).unwrap();
+
+        assert!(
+            get_public_entry(&project, &segments("/pub/sub/file"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(!is_public_target(&segments("/pub/sub/new"), &context).unwrap());
+
+        let directory = set_public(&segments("/pub"), true, &context).unwrap();
+        assert!(directory.is_public);
+        assert!(
+            get_public_entry(&project, &segments("/pub/sub/file"))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            get_public_entry(&project, &segments("/private"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            get_public_entry("other", &segments("/pub"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(is_public_target(&segments("/pub/sub/new"), &context).unwrap());
+        assert!(is_public_target(&segments("/pub/new/deeper"), &context).unwrap());
+        assert!(!is_public_target(&segments("/private/x"), &context).unwrap());
+        assert!(is_in_public_directory(&file, &context).unwrap());
+
+        // the file in the public directory has the wrong key
+        let wrong = files_with_wrong_key(&directory.uuid, &context).unwrap();
+        assert_eq!(wrong.len(), 1);
+        assert_eq!(wrong[0].0.uuid, file.uuid);
+        assert_eq!(wrong[0].1, ObjectKeyType::Public);
+
+        // an upload with the wrong key for its directory is rejected
+        assert!(matches!(
+            add_file(&context, "/pub/new", 1, false),
+            Err(ObjectDbError::Conflict(_))
+        ));
+
+        // the switch only applies to the expected old content
+        let mut new_file = stored_file(Uuid::new_v4(), 1);
+        new_file.key_type = ObjectKeyType::Public;
+        new_file.secret_uuid = None;
+        assert!(matches!(
+            switch_file(&file.uuid, &Uuid::new_v4(), &new_file, &context),
+            Err(ObjectDbError::Conflict(_))
+        ));
+        switch_file(&file.uuid, &file.file_uuid, &new_file, &context).unwrap();
+        assert!(
+            files_with_wrong_key(&directory.uuid, &context)
+                .unwrap()
+                .is_empty()
+        );
+        let switched = get_object_by_path(&segments("/pub/sub/file"), &context)
+            .unwrap()
+            .unwrap();
+        assert_eq!(switched.file_uuid, new_file.file_uuid);
+        assert_eq!(switched.secret_uuid, Uuid::nil());
+
+        // after the revoke it has the wrong key again
+        set_public(&segments("/pub"), false, &context).unwrap();
+        let wrong = files_with_wrong_key(&directory.uuid, &context).unwrap();
+        assert_eq!(wrong[0].1, ObjectKeyType::Project);
 
         remove_object_store_of_project(&context.project_id);
     }

@@ -22,7 +22,10 @@ content.
 
 The parent-directory of the target must exist (`404`). The response is `409`, if the target already
 exists, its parent is a file or a directory is moved into itself or one of its subdirectories. The
-root can't be moved (`400`)."###,
+root can't be moved (`400`).
+
+If the entry is moved into or out of a public directory, its files are re-encrypted afterwards. If
+this fails, the response is `500` and `PUT /v1alpha/object/public` with the path repeats it."###,
     error_code = 400,
     error_code = 401,
     error_code = 403,
@@ -49,10 +52,10 @@ pub async fn move_object(
 
     let entry = object_table::move_object(&source, &target, &context)
         .map_err(|e| super::map_object_db_error("move object", e, &context))?;
+    // a move into or out of a public directory changes the public access of the files
+    super::sync_encryption(&entry.uuid, &context).await?;
 
-    Ok(Json(super::object_resp(
-        Some(&entry),
-        &join_path(&target),
-        &context,
-    )?))
+    Ok(Json(
+        super::object_resp(Some(&entry), &join_path(&target), &context).await?,
+    ))
 }
