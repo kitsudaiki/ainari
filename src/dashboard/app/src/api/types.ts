@@ -525,6 +525,41 @@ export interface VolumeResizeReq {
     size: number;
 }
 
+/** Mirror of `object_structs::ObjectBasicResp`: direct entry of a directory of the object store. */
+export interface ObjectBasicResp {
+    uuid: string;
+    name: string;
+    /** absolute path of the entry */
+    path: string;
+    is_directory: boolean;
+    /** True, if the public access of this entry itself is enabled. */
+    is_public: boolean;
+    /** public address, if this entry or one of its parents is public */
+    public_url: string | null;
+    /** unencrypted size of a file in bytes, 0 for directories */
+    file_size: number;
+    /** content-type of a file, empty for directories */
+    content_type: string;
+    updated_at: string;
+}
+
+/** Mirror of `object_structs::ObjectResp`: file or directory of the object store. */
+export interface ObjectResp extends ObjectBasicResp {
+    /** direct entries of a directory, directories first, empty for files */
+    entries: ObjectBasicResp[];
+    created_at: string;
+    created_by: string;
+    updated_by: string;
+}
+
+/** Mirror of `object_structs::ObjectUsageResp`. */
+export interface ObjectUsageResp {
+    /** number of files and directories, including the running uploads */
+    number_of_objects: number;
+    /** unencrypted size of all files in bytes, including the running uploads */
+    used_bytes: number;
+}
+
 /** Mirror of `image_structs::ImageResp`. */
 export interface ImageResp {
     uuid: string;
@@ -780,6 +815,8 @@ export interface ProjectBackupCreateReq {
     stop_vms: boolean;
     /** copy the images and snapshots of the project into the backup */
     include_images: boolean;
+    /** save the files and directories of the object store in the backup */
+    include_objects: boolean;
     /** project, which is saved, if not the one of the login. Only for admins. */
     project_id?: string;
 }

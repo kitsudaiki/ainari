@@ -11,6 +11,8 @@ import type {
     ImageBasicResp,
     ImageResp,
     ImageType,
+    ObjectResp,
+    ObjectUsageResp,
     VolumeBasicResp,
     VolumeCreateReq,
     VolumeResizeReq,
@@ -175,4 +177,92 @@ export async function setOnsenHostBackupTarget(
 /** `DELETE /v1alpha/host/{host_uuid}/admin` */
 export async function deleteOnsenHost(uuid: string): Promise<void> {
     await ryokanClient().delete(`/v1alpha/host/${uuid}/admin`);
+}
+
+//=============================================================================
+// object store
+//=============================================================================
+
+/** `GET /v1alpha/object?path=`: file or directory with its direct entries. */
+export async function getObject(path: string): Promise<ObjectResp> {
+    const resp = await ryokanClient().get("/v1alpha/object", { params: { path } });
+    return resp.data;
+}
+
+/** `POST /v1alpha/object/directory`: creates a directory together with its missing parents. */
+export async function createObjectDirectory(path: string): Promise<ObjectResp> {
+    const resp = await ryokanClient().post("/v1alpha/object/directory", { path });
+    return resp.data;
+}
+
+/**
+ * `POST /v1alpha/object/file`
+ *
+ * Uploads a file into the object store as multipart-form. Missing parent-directories are
+ * created.
+ *
+ * @param path - Absolute path of the new file
+ * @param file - Content of the file
+ * @param overwrite - Replaces an existing file, otherwise an existing file is a conflict
+ * @param options - Optional callback for the upload-progress and signal to abort the upload
+ */
+export async function uploadObjectFile(
+    path: string,
+    file: Blob,
+    overwrite: boolean,
+    options: UploadOptions = {},
+): Promise<ObjectResp> {
+    const formData = new FormData();
+    formData.append("path", path);
+    formData.append("overwrite", overwrite ? "true" : "false");
+    formData.append("file", file);
+
+    const resp = await ryokanClient().post("/v1alpha/object/file", formData, {
+        headers: { "Content-Type": "multipart/form-data" },
+        signal: options.signal,
+        onUploadProgress: (event) => {
+            if (options.onProgress && event.total) {
+                options.onProgress(event.loaded, event.total);
+            }
+        },
+    });
+    return resp.data;
+}
+
+/** `GET /v1alpha/object/file?path=`: content of a file as blob. */
+export async function downloadObjectFile(path: string): Promise<Blob> {
+    const resp = await ryokanClient().get("/v1alpha/object/file", {
+        params: { path },
+        responseType: "blob",
+    });
+    return resp.data;
+}
+
+/** `POST /v1alpha/object/move`: moves and/or renames a file or directory. */
+export async function moveObject(sourcePath: string, targetPath: string): Promise<ObjectResp> {
+    const resp = await ryokanClient().post("/v1alpha/object/move", {
+        source_path: sourcePath,
+        target_path: targetPath,
+    });
+    return resp.data;
+}
+
+/** `DELETE /v1alpha/object?path=&recursive=`: deletes a file or a directory. */
+export async function deleteObject(path: string, recursive: boolean): Promise<void> {
+    await ryokanClient().delete("/v1alpha/object", { params: { path, recursive } });
+}
+
+/** `PUT /v1alpha/object/public`: enables or disables the public access of an entry. */
+export async function setObjectPublic(path: string, isPublic: boolean): Promise<ObjectResp> {
+    const resp = await ryokanClient().put("/v1alpha/object/public", {
+        path,
+        is_public: isPublic,
+    });
+    return resp.data;
+}
+
+/** `GET /v1alpha/object/usage`: usage of the object store, which counts to the quota. */
+export async function getObjectUsage(): Promise<ObjectUsageResp> {
+    const resp = await ryokanClient().get("/v1alpha/object/usage");
+    return resp.data;
 }

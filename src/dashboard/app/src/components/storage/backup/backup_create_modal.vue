@@ -81,6 +81,10 @@
                     <input type="checkbox" v-model="form.includeImages" />
                     Include the images and snapshots of the project
                 </label>
+                <label v-if="!virtualMachine" class="checkbox-label">
+                    <input type="checkbox" v-model="form.includeObjects" />
+                    Include the files and directories of the project
+                </label>
             </div>
 
             <div class="modal-bottombar">
@@ -134,6 +138,7 @@ const form = reactive({
     confirmPassphrase: "",
     stopVms: false,
     includeImages: true,
+    includeObjects: true,
 });
 const nameError = ref(false);
 const passphraseError = ref(false);
@@ -163,6 +168,7 @@ async function handleAccept() {
                   passphrase: form.passphrase,
                   stop_vms: form.stopVms,
                   include_images: form.includeImages,
+                  include_objects: form.includeObjects,
                   // an admin can save another project than the one of the login
                   project_id: props.projectId ?? undefined,
               });

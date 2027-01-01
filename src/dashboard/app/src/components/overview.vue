@@ -35,6 +35,20 @@
             />
         </div>
         <div class="card gauge-chart-card">
+            <div class="card-label">Files and directories</div>
+            <GaugeChart
+                :value="quotaMetrics.objects.used"
+                :max="quotaMetrics.objects.max"
+            />
+        </div>
+        <div class="card gauge-chart-card">
+            <div class="card-label">File-size (GiB)</div>
+            <GaugeChart
+                :value="quotaMetrics.objectSize.used"
+                :max="quotaMetrics.objectSize.max"
+            />
+        </div>
+        <div class="card gauge-chart-card">
             <div class="card-label">Secrets</div>
             <GaugeChart
                 :value="quotaMetrics.secrets.used"
@@ -117,6 +131,8 @@ const quotaMetrics = reactive({
     images: { used: 0, max: 1 },
     volumes: { used: 0, max: 1 },
     volumeSize: { used: 0, max: 1 },
+    objects: { used: 0, max: 1 },
+    objectSize: { used: 0, max: 1 },
     secrets: { used: 0, max: 1 },
     networks: { used: 0, max: 1 },
     floatingIps: { used: 0, max: 1 },
@@ -147,6 +163,8 @@ async function fetchQuotas() {
         quotaMetrics.images.max = quota.max_image;
         quotaMetrics.volumes.max = quota.max_volume;
         quotaMetrics.volumeSize.max = quota.max_volume_size;
+        quotaMetrics.objects.max = quota.max_object;
+        quotaMetrics.objectSize.max = quota.max_object_size;
         quotaMetrics.secrets.max = quota.max_secret;
         quotaMetrics.networks.max = quota.max_network;
         quotaMetrics.floatingIps.max = quota.max_floating_ip;
@@ -192,6 +210,15 @@ async function fetchUsage() {
         quotaMetrics.volumeSize.used = volumes.reduce((sum, volume) => sum + volume.size, 0);
     } catch (err) {
         errorPopupMsg.value = handleAxiosError(err, "Failed to load volumes");
+    }
+
+    try {
+        // the size of the files is shown in GiB like the quota, rounded to one decimal
+        const usage = await ryokan.getObjectUsage();
+        quotaMetrics.objects.used = usage.number_of_objects;
+        quotaMetrics.objectSize.used = Math.round((usage.used_bytes / 2 ** 30) * 10) / 10;
+    } catch (err) {
+        errorPopupMsg.value = handleAxiosError(err, "Failed to load usage of the files");
     }
 
     try {
