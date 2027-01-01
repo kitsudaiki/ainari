@@ -7,14 +7,15 @@ All suites of the local setup in the order, in which they run. A new suite is a 
 """
 
 from . import (auth, backups, cleanup, floating_ips, host_isolation, hosts, migration,
-               network_filters, networking, power, projects, proxies, resources, snapshots, ssh,
-               tasks, users, virtual_machines, volumes)
+               network_filters, networking, objects, power, projects, proxies, resources, snapshots,
+               ssh, tasks, users, virtual_machines, volumes)
 
 ALL_SUITES = [
     auth.suite,
     hosts.suite,
     resources.suite,
     volumes.suite,
+    objects.suite,
     host_isolation.suite,
     virtual_machines.suite,
     proxies.suite,
