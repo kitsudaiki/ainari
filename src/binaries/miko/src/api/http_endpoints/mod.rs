@@ -3,6 +3,7 @@
 
 pub mod auth;
 pub mod endpoints;
+pub mod mfa;
 pub mod project;
 pub mod quota;
 pub mod user;

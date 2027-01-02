@@ -14,6 +14,7 @@ pub mod host_structs;
 pub mod image_structs;
 pub mod imports;
 pub mod log_structs;
+pub mod mfa_structs;
 pub mod migration_structs;
 pub mod mls_structs;
 pub mod network_crypto_structs;

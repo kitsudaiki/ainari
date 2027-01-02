@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### BREAKING-CHANGES
 
+- MFA with OTP (#1283):
+    - `POST /v1alpha/token` of miko returns the untagged `CreateTokenResp`: the tokens like before,
+      or an `MfaChallengeResp` with `mfa_token`, if the user needs a second factor. Clients
+      distinguish both by `mfa_token`.
 - Object store (#1285):
     - the quota of a project has the new limits `max_object` and `max_object_size`, which are
       required by `PUT /v1alpha/quota/{project_id}/admin` of miko and are part of the quota in a
@@ -20,6 +24,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- MFA with OTP (#1283):
+    - tables `mfa_methods`, `mfa_recovery_codes` and `mfa_challenges` in miko for the
+      multi-factor authentication with TOTP (RFC 6238) and one-time recovery-codes
+    - options `mfa_required` (`none`, `admins` or `all`), `mfa_issuer`, `mfa_challenge_lifetime`,
+      `mfa_max_failed_attempts` and `mfa_lockout_time` in `[auth]` of miko
+    - self-service endpoints of miko under `/v1alpha/mfa`: status, enrollment with secret,
+      `otpauth://`-URI and QR-code, confirmation with the first code, disable and new
+      recovery-codes
+    - `DELETE /v1alpha/user/{user_id}/mfa/admin` of miko to reset the MFA of a user
+    - `mfa_enabled` in the user-responses of miko
+    - two-step login: the grants `mfa_otp` and `mfa_recovery_code` of `POST /v1alpha/token`
+      complete a login with the `mfa_token`. Wrong codes are limited per login and lock the
+      method, a code and a recovery-code can only be used once.
+    - enforced enrollment at the login with `POST /v1alpha/token/mfa/{kind}` and
+      `POST /v1alpha/token/mfa/{kind}/confirm`, which are authenticated by the `mfa_token`
 - Object store (#1285):
     - quota of the object store of a project in miko: `max_object` (number of files and
       directories, default `10000`) and `max_object_size` (size of all files in GiB, default

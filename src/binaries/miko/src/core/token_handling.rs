@@ -13,6 +13,7 @@ use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config;
+use crate::core::mfa_handling;
 use crate::database::auth_tombstone_table::{self, TombstoneKind};
 use crate::database::project_table;
 use crate::database::session_table::{self, SessionEntry};
@@ -119,13 +120,14 @@ pub fn check_token_against_database(claims: &TokenClaims) -> Result<(), String> 
     Ok(())
 }
 
-/// Deletes the sessions, whose maximal lifetime has passed, and the tombstones of deleted users
-/// and projects, which are not needed anymore, because all tokens, which were created before the
-/// deletion, are expired. Errors are only logged.
+/// Deletes the sessions and the MFA-challenges, whose lifetime has passed, and the tombstones of
+/// deleted users and projects, which are not needed anymore, because all tokens, which were
+/// created before the deletion, are expired. Errors are only logged.
 pub fn cleanup_expired_entries() {
     if session_table::delete_expired_sessions().is_err() {
         log::warn!("Failed to delete the expired sessions");
     }
+    mfa_handling::cleanup_expired_challenges();
     let max_age = config::CONFIG.auth.access_token_expire_time + LEEWAY;
     if auth_tombstone_table::prune_tombstones(max_age).is_err() {
         log::warn!("Failed to delete the old tombstones of deleted users and projects");

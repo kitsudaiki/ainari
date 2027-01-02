@@ -59,6 +59,36 @@ pub struct Auth {
     /// Seconds between two requests of the revocation-state by the other components
     #[serde(default = "default_revocation_sync_interval")]
     pub revocation_sync_interval: u64,
+    /// Users, for which the multi-factor authentication is mandatory
+    #[serde(default)]
+    pub mfa_required: MfaRequired,
+    /// Name of the service in the authenticator apps of the users
+    #[serde(default = "default_mfa_issuer")]
+    pub mfa_issuer: String,
+    /// Lifetime of an mfa-token of the second step of a login in seconds
+    #[serde(default = "default_mfa_challenge_lifetime")]
+    pub mfa_challenge_lifetime: u64,
+    /// Number of wrong codes per challenge and per method, before the challenge is deleted and
+    /// the method is locked
+    #[serde(default = "default_mfa_max_failed_attempts")]
+    pub mfa_max_failed_attempts: u32,
+    /// Seconds, which a method stays locked after too many wrong codes
+    #[serde(default = "default_mfa_lockout_time")]
+    pub mfa_lockout_time: u64,
+}
+
+/// Users, for which the multi-factor authentication is mandatory. Users without a confirmed
+/// method have to enroll at their next login.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum MfaRequired {
+    /// Optional for all users
+    #[default]
+    None,
+    /// Mandatory for the global admins
+    Admins,
+    /// Mandatory for all users
+    All,
 }
 
 fn default_access_token_expire_time() -> u64 {
@@ -71,6 +101,22 @@ fn default_max_session_lifetime() -> u64 {
 
 fn default_revocation_sync_interval() -> u64 {
     5
+}
+
+fn default_mfa_issuer() -> String {
+    "ainari".to_string()
+}
+
+fn default_mfa_challenge_lifetime() -> u64 {
+    300
+}
+
+fn default_mfa_max_failed_attempts() -> u32 {
+    5
+}
+
+fn default_mfa_lockout_time() -> u64 {
+    300
 }
 
 /// Public key, which is accepted for the verification of tokens, but not used for signing.

@@ -20,6 +20,12 @@ file_path = "/etc/ainari/miko_db"
 [auth]
 signing_key_path = "/etc/ainari/token_signing_key.pem"
 access_token_expire_time = 300
+# multi-factor authentication: "none", "admins" or "all" for the users, for which it is mandatory
+mfa_required = "none"
+mfa_issuer = "ainari"
+mfa_challenge_lifetime = 300
+mfa_max_failed_attempts = 5
+mfa_lockout_time = 300
 
 [endpoints.hanami]
 public_address = "http://127.0.0.1:11418"

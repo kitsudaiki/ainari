@@ -23,6 +23,57 @@ pub struct UserTokenResp {
     pub session_expires: u64,
 }
 
+/// Response of `POST /v1alpha/token`: the tokens of a new session, or the challenge of the second
+/// step of a login with multi-factor authentication. Clients distinguish both by `mfa_token`.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+#[serde(untagged)]
+pub enum CreateTokenResp {
+    Tokens(UserTokenResp),
+    MfaChallenge(MfaChallengeResp),
+}
+
+/// Second step of a login of a user with multi-factor authentication, which is returned instead
+/// of the tokens, after the passphrase was verified.
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct MfaChallengeResp {
+    /// Token for the second step, which is only valid for this login
+    pub mfa_token: Secret,
+    /// Accepted second factors: the kind of the method, like `totp`, and `recovery_code`. Empty,
+    /// if an enrollment is required.
+    pub mfa_methods: Vec<String>,
+    /// true, if the user has no method yet, but the multi-factor authentication is required, so
+    /// the enrollment has to be done with `/v1alpha/token/mfa/{kind}` first
+    pub mfa_enrollment_required: bool,
+    /// Lifetime of the mfa-token in seconds
+    pub expires: u64,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct MfaLoginEnrollReq {
+    /// mfa-token of the login, which requires the enrollment
+    #[validate(length(min = 1, max = 512))]
+    pub mfa_token: Secret,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
+pub struct MfaLoginConfirmReq {
+    /// mfa-token of the login, which requires the enrollment
+    #[validate(length(min = 1, max = 512))]
+    pub mfa_token: Secret,
+    /// First one-time-password of the authenticator app
+    #[validate(length(min = 6, max = 10))]
+    pub otp: Secret,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]
+pub struct MfaLoginEnrollResp {
+    /// Recovery-codes, which are only shown once and each of them can be used once instead of a
+    /// one-time-password
+    pub recovery_codes: Vec<Secret>,
+    /// Tokens of the new session of the login
+    pub tokens: UserTokenResp,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent, Validate)]
 pub struct JobSessionReq {
     /// Project of the job. If not set, the project of the token of the request is used.
@@ -43,7 +94,8 @@ pub struct TokenRevokeReq {
 #[derive(Debug, Deserialize, Validate)]
 pub struct OAuth2Request {
     pub token_format: String,
-    /// `client_credentials` for a login, `refresh_token` for a refresh
+    /// `client_credentials` for a login, `refresh_token` for a refresh, `mfa_otp` and
+    /// `mfa_recovery_code` for the second step of a login with multi-factor authentication
     pub grant_type: String,
     /// ID of the user, only for a login
     #[validate(length(min = 4, max = 127))]
@@ -58,6 +110,15 @@ pub struct OAuth2Request {
     /// used for a login and the current project of the session for a refresh.
     #[validate(length(min = 4, max = 127))]
     pub project_id: Option<String>,
+    /// mfa-token of the first step of the login, only for `mfa_otp` and `mfa_recovery_code`
+    #[validate(length(min = 1, max = 512))]
+    pub mfa_token: Option<String>,
+    /// One-time-password of the authenticator app, only for `mfa_otp`
+    #[validate(length(min = 6, max = 10))]
+    pub otp: Option<String>,
+    /// One of the unused recovery-codes, only for `mfa_recovery_code`
+    #[validate(length(min = 1, max = 64))]
+    pub recovery_code: Option<String>,
     // pub username: Option<String>,
     // pub password: Option<String>,
     // pub scope: Option<String>,

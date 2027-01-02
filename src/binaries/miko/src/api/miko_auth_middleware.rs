@@ -51,6 +51,8 @@ pub async fn authorization_middleware(
     // expired access-token
     skip_check |= path == "/v1alpha/token" && *req.method() == Method::DELETE;
     skip_check |= path == "/v1alpha/token/keys" && *req.method() == Method::GET;
+    // the enrollment at the login is authenticated by the mfa-token in the body
+    skip_check |= path.starts_with("/v1alpha/token/mfa/") && *req.method() == Method::POST;
     skip_check |= path == "/openapi.json" && *req.method() == Method::GET;
     skip_check |= path == "/v1alpha/endpoints" && *req.method() == Method::GET;
     skip_check |= *req.method() == Method::OPTIONS;

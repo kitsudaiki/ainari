@@ -26,6 +26,8 @@ pub struct UserResp {
     pub id: String,
     pub name: String,
     pub is_admin: String,
+    /// true, if the user has a confirmed method of the multi-factor authentication
+    pub mfa_enabled: bool,
     pub created_at: DateTime<Utc>,
     pub created_by: String,
     pub updated_at: DateTime<Utc>,
@@ -37,6 +39,8 @@ pub struct UserBasicResp {
     pub id: String,
     pub name: String,
     pub is_admin: String,
+    /// true, if the user has a confirmed method of the multi-factor authentication
+    pub mfa_enabled: bool,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, JsonSchema, ApiComponent)]

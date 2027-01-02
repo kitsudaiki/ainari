@@ -3,6 +3,7 @@
 
 pub mod change_passphrase_admin_v1_0;
 pub mod change_passphrase_v1_0;
+pub mod confirm_mfa_login_enrollment_v1_0;
 pub mod create_job_token_internal_v1_0;
 pub mod create_token_v1_0;
 pub mod get_token_keys_v1_0;
@@ -10,13 +11,16 @@ pub mod get_token_state_internal_v1_0;
 pub mod revoke_all_tokens_v1_0;
 pub mod revoke_token_v1_0;
 pub(crate) mod sessions;
+pub mod start_mfa_login_enrollment_v1_0;
 pub mod validate_token_v1_0;
 
+use crate::database::mfa_challenge_table::MfaChallengeEntry;
 use crate::database::project_table;
 use crate::database::user_project_mapping_table;
-use crate::database::user_table::UserEntry;
+use crate::database::user_table::{self, UserEntry};
 
 use ainari_api::errors::ErrorResponse;
+use ainari_api_structs::auth_structs::UserTokenResp;
 use ainari_common::enums::{DbError, ProjectRole};
 
 /// Gets the role of a user within a project, for which a new token is created.
@@ -113,6 +117,31 @@ pub(crate) fn get_admin_role_for_token(
         Err(DbError::NotFound) => Ok(ProjectRole::Admin),
         Err(e) => Err(map_error(e)),
     }
+}
+
+/// Starts the session of a login after its completed second step.
+///
+/// The user and the role are read again, so changes between both steps are applied.
+///
+/// # Arguments
+///
+/// * `challenge` - The completed challenge of the login
+///
+/// # Returns
+///
+/// The response with the tokens of the new session, or `Unauthorized`, if the user doesn't exist
+/// anymore or has no access to the project.
+pub(crate) fn start_session_of_challenge(
+    challenge: &MfaChallengeEntry,
+) -> Result<UserTokenResp, ErrorResponse> {
+    let user = user_table::get_auth_user(&challenge.user_id)
+        .map_err(|_| ErrorResponse::Unauthorized("Invalid MFA-token or code".to_string()))?;
+    let project_id = challenge
+        .project_id
+        .clone()
+        .unwrap_or_else(|| project_table::default_project_id(&user.id));
+    let project_role = get_project_role_for_token(&user.id, &project_id)?;
+    sessions::start_user_session(&user, &project_id, project_role)
 }
 
 #[cfg(test)]

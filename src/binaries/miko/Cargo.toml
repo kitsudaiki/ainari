@@ -35,6 +35,11 @@ base64 = "0.23"
 argon2 = "0.6"
 # constant-time comparison of the legacy passphrase-hashes
 subtle = "2.6"
+# one-time passwords of the multi-factor authentication (RFC 6238), without the
+# qr-feature of totp-rs, because it pulls in the `image`-crate
+totp-rs = { version = "6", features = ["otpauth", "gen_secret"] }
+# qr-code of the enrollment as svg, without the `image`-crate
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
 # config-file
 toml = "1.1"
 # singleton (like used for the config-variable)

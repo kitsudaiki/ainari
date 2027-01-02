@@ -6,6 +6,7 @@ use apistos::actix::CreatedJson;
 use apistos::api_operation;
 use validator::Validate;
 
+use crate::core::mfa_handling;
 use crate::database::user_table;
 
 use ainari_api::common_functions::*;
@@ -63,10 +64,12 @@ pub async fn create_user_admin(
     let user = user_table::get_user(user_id, &context)
         .map_err(|e| map_db_id_get_after_add_error("user", user_id, e, Some(&context)))?;
 
+    let mfa_enabled = mfa_handling::has_confirmed_method(&user.id)?;
     let resp = UserResp {
         id: user.id,
         name: user.name,
         is_admin: user.is_admin,
+        mfa_enabled,
         created_by: user.created_by,
         created_at: user.created_at,
         updated_by: user.updated_by,

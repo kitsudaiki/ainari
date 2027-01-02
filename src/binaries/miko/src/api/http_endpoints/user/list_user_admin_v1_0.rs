@@ -4,6 +4,7 @@
 use actix_web::web::Json;
 use apistos::api_operation;
 
+use crate::core::mfa_handling;
 use crate::database::user_table;
 
 use ainari_api::common_functions::*;
@@ -28,12 +29,16 @@ pub async fn list_user_admin(context: UserContext) -> Result<Json<UserListResp>,
     let users = user_table::list_users(&context)
         .map_err(|e| map_db_list_error("users", e, Some(&context)))?;
 
+    let user_ids: Vec<String> = users.iter().map(|user| user.id.clone()).collect();
+    let with_mfa = mfa_handling::users_with_confirmed_method(&user_ids)?;
+
     let mut resp = UserListResp { users: Vec::new() };
 
     for user in users {
         let obj = UserBasicResp {
             id: user.id.clone(),
             name: user.name.clone(),
+            mfa_enabled: with_mfa.contains(&user.id),
             is_admin: user.is_admin,
         };
 

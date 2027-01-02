@@ -7,6 +7,7 @@ use ainari_api::endpoints::*;
 
 use crate::api::http_endpoints::auth::*;
 use crate::api::http_endpoints::endpoints::*;
+use crate::api::http_endpoints::mfa::*;
 use crate::api::http_endpoints::project::*;
 use crate::api::http_endpoints::quota::*;
 use crate::api::http_endpoints::user::*;
@@ -43,6 +44,14 @@ pub fn v1alpha_routes() -> Scope {
                 )
                 .service(resource("/keys").route(get().to(get_token_keys_v1_0::get_token_keys)))
                 .service(
+                    resource("/mfa/{kind}").route(
+                        post().to(start_mfa_login_enrollment_v1_0::start_mfa_login_enrollment),
+                    ),
+                )
+                .service(resource("/mfa/{kind}/confirm").route(
+                    post().to(confirm_mfa_login_enrollment_v1_0::confirm_mfa_login_enrollment),
+                ))
+                .service(
                     resource("/state/internal")
                         .route(get().to(get_token_state_internal_v1_0::get_token_state_internal)),
                 ),
@@ -53,6 +62,28 @@ pub fn v1alpha_routes() -> Scope {
                 .service(
                     resource("/admin")
                         .route(put().to(change_passphrase_admin_v1_0::change_passphrase_admin)),
+                ),
+        )
+        .service(
+            scope("/mfa")
+                .service(
+                    resource("")
+                        .route(get().to(get_mfa_status_v1_0::get_mfa_status))
+                        .route(delete().to(disable_mfa_v1_0::disable_mfa)),
+                )
+                // registered before `/{kind}`, so it is not handled as a kind
+                .service(
+                    resource("/recovery_codes").route(
+                        post().to(regenerate_recovery_codes_v1_0::regenerate_recovery_codes),
+                    ),
+                )
+                .service(
+                    resource("/{kind}")
+                        .route(post().to(start_mfa_enrollment_v1_0::start_mfa_enrollment)),
+                )
+                .service(
+                    resource("/{kind}/confirm")
+                        .route(post().to(confirm_mfa_enrollment_v1_0::confirm_mfa_enrollment)),
                 ),
         )
         .service(
@@ -123,6 +154,10 @@ pub fn v1alpha_routes() -> Scope {
                     resource("/{user_id}/tokens/admin").route(
                         delete().to(revoke_user_tokens_admin_v1_0::revoke_user_tokens_admin),
                     ),
+                )
+                .service(
+                    resource("/{user_id}/mfa/admin")
+                        .route(delete().to(reset_user_mfa_admin_v1_0::reset_user_mfa_admin)),
                 )
                 .service(
                     resource("/{user_id}/set_project_role/admin")

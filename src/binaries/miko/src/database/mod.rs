@@ -3,6 +3,9 @@
 
 pub mod auth_tombstone_table;
 pub mod db_handle;
+pub mod mfa_challenge_table;
+pub mod mfa_method_table;
+pub mod mfa_recovery_code_table;
 pub mod project_table;
 pub mod quota_table;
 pub mod session_table;

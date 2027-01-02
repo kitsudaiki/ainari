@@ -155,6 +155,87 @@ when all tokens, which were created before the deletion, are expired.
 | id         | VARCHAR(256) | x          | NOT NULL    |
 | deleted_at | BIGINT       |            | NOT NULL    |
 
+## mfa_methods
+
+One-time-password methods of the multi-factor authentication of the users. The timestamps are
+unix-timestamps in seconds. The rows of a user are deleted with the user, when the MFA is disabled
+or when an admin resets it.
+
+- `kind` is `totp` (RFC 6238), the only supported method for now.
+- `secret` is the secret of the method in base32. It is stored in plain text.
+- `last_used` is the last accepted time-step (unix-time / 30) of TOTP, so a code can't be used
+  twice. For HOTP it would be the counter.
+- `failed_attempts` counts the wrong codes. At `auth.mfa_max_failed_attempts` the method is locked
+  until `locked_until` (`auth.mfa_lockout_time`) and the counter starts again. A valid code resets
+  it.
+- `confirmed_at` is NULL, while the enrollment is not confirmed with the first code. Only a
+  confirmed method is required at the login. A user has at most one method.
+
+| field           | type         | is primary | constraints         |
+| --------------- | ------------ | ---------- | ------------------- |
+| id              | VARCHAR(40)  | x          | NOT NULL            |
+| user_id         | VARCHAR(256) |            | NOT NULL            |
+| kind            | VARCHAR(16)  |            | NOT NULL            |
+| secret          | VARCHAR(256) |            | NOT NULL            |
+| last_used       | BIGINT       |            | NOT NULL, default 0 |
+| failed_attempts | INTEGER      |            | NOT NULL, default 0 |
+| locked_until    | BIGINT       |            |                     |
+| confirmed_at    | BIGINT       |            |                     |
+| created_at      | BIGINT       |            | NOT NULL            |
+
+Indexes:
+
+- `mfa_methods_user_id_kind`: `(user_id, kind)`, unique
+
+## mfa_recovery_codes
+
+One-time recovery-codes of the users, which can be used instead of a one-time-password. Every
+confirmation of a method and every request of new codes replaces all codes of the user.
+
+- `code_hash` is the sha256-hash of the normalized code (lowercase, without `-` and whitespace).
+  The codes themselves are only shown once.
+- `used_at` is the unix-timestamp in seconds of the usage of the code, NULL while it is unused.
+
+| field      | type         | is primary | constraints |
+| ---------- | ------------ | ---------- | ----------- |
+| id         | VARCHAR(40)  | x          | NOT NULL    |
+| user_id    | VARCHAR(256) |            | NOT NULL    |
+| code_hash  | VARCHAR(64)  |            | NOT NULL    |
+| used_at    | BIGINT       |            |             |
+| created_at | BIGINT       |            | NOT NULL    |
+
+Indexes:
+
+- `mfa_recovery_codes_user_id`: `(user_id)`
+
+## mfa_challenges
+
+Pending second steps of logins with multi-factor authentication. They are stored in the database
+and not in memory, because multiple replicas of miko can share it. The timestamps are
+unix-timestamps in seconds.
+
+- `id` is the sha256-hash of the `mfa_token`, which is only returned to the client.
+- `project_id` is the requested project of the login, NULL for the default-project of the user.
+- `purpose` is `login` for the second factor, or `enroll` for the enrollment at the login, which
+  `auth.mfa_required` enforces for users without a method.
+- `attempts` counts the wrong codes. At `auth.mfa_max_failed_attempts` the challenge is deleted.
+- `expires_at` is the end of the challenge (`auth.mfa_challenge_lifetime`). Expired challenges are
+  deleted at the next login, used ones directly.
+
+| field      | type         | is primary | constraints         |
+| ---------- | ------------ | ---------- | ------------------- |
+| id         | VARCHAR(64)  | x          | NOT NULL            |
+| user_id    | VARCHAR(256) |            | NOT NULL            |
+| project_id | VARCHAR(256) |            |                     |
+| purpose    | VARCHAR(16)  |            | NOT NULL            |
+| attempts   | INTEGER      |            | NOT NULL, default 0 |
+| created_at | BIGINT       |            | NOT NULL            |
+| expires_at | BIGINT       |            | NOT NULL            |
+
+Indexes:
+
+- `mfa_challenges_user_id`: `(user_id)`
+
 ## quotas
 
 Maximum number of resources per project. `id` is the ID of the project. `max_volume` counts all

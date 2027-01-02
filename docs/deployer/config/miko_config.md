@@ -54,6 +54,11 @@ read from the env-variable `AINARI_MYSQL_PASSWORD`.
 | `max_session_lifetime`     | integer        | `21600`    | Maximal lifetime of a session in seconds, after which a new login is required.                                                                                  |
 | `max_job_session_lifetime` | integer        | `21600`    | Maximal lifetime of the session of a job (e.g. a backup) in seconds. Longer jobs fail, when their tokens expire.                                                |
 | `revocation_sync_interval` | integer        | `5`        | Seconds between two requests of the revocation-state by the other components. Ended sessions and changed roles are rejected by all components within this time. |
+| `mfa_required`             | string         | `none`     | Users, for which the multi-factor authentication is mandatory: `none`, `admins` or `all`. Users without a method have to enroll one at their next login.          |
+| `mfa_issuer`               | string         | `ainari`   | Name of the service in the authenticator apps of the users.                                                                                                     |
+| `mfa_challenge_lifetime`   | integer        | `300`      | Seconds, until the `mfa_token` of the first step of a login with multi-factor authentication expires.                                                           |
+| `mfa_max_failed_attempts`  | integer        | `5`        | Wrong codes per login and per method, before the login has to be started again and the method is locked.                                                        |
+| `mfa_lockout_time`         | integer        | `300`      | Seconds, which a method stays locked after too many wrong codes.                                                                                                |
 
 Each entry of `verification_keys` has the parameters:
 
