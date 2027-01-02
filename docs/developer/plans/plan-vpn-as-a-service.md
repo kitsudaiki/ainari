@@ -49,7 +49,7 @@ described here or referenced by its path in this repository.
 Update this list at the end of every step (the human commits it with the step). A new session
 checks it, `git log --oneline` and `git status` first, to find out where to continue.
 
-- [ ] Step 1: WireGuard public keys in omamori
+- [x] Step 1: WireGuard public keys in omamori
 - [ ] Step 2: quota `max_vpn_server` in miko
 - [ ] Step 3: system images in ryokan and omamori
 - [ ] Step 4: build script of the VPN image

@@ -111,6 +111,24 @@ pub fn create_ssh_key_fingerprint(public_key: &str) -> Option<String> {
     ))
 }
 
+/// Checks if the given input is a valid WireGuard-public-key.
+///
+/// A WireGuard-public-key is a Curve25519-key with 32 bytes, in its base64-representation with
+/// padding, like it is printed by `wg pubkey`.
+///
+/// # Arguments
+///
+/// * `public_key` - The base64-encoded WireGuard-public-key
+///
+/// # Returns
+///
+/// True, if the input is a valid WireGuard-public-key, else false.
+pub fn is_valid_wireguard_public_key(public_key: &str) -> bool {
+    general_purpose::STANDARD
+        .decode(public_key)
+        .is_ok_and(|key| key.len() == 32)
+}
+
 /// Extracts the token part from a Bearer token string.
 ///
 /// This function splits the input string by spaces and checks if the first part is "Bearer".
@@ -253,5 +271,34 @@ mod tests {
         );
 
         assert_eq!(create_ssh_key_fingerprint("invalid"), None);
+    }
+
+    #[test]
+    fn test_is_valid_wireguard_public_key() {
+        // a key in the format of `wg pubkey`
+        assert!(is_valid_wireguard_public_key(
+            "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
+        ));
+
+        // too short and too long keys
+        assert!(!is_valid_wireguard_public_key(
+            &general_purpose::STANDARD.encode([0u8; 31])
+        ));
+        assert!(!is_valid_wireguard_public_key(
+            &general_purpose::STANDARD.encode([0u8; 33])
+        ));
+
+        // whitespace, missing padding, broken and empty input
+        assert!(!is_valid_wireguard_public_key(
+            " xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
+        ));
+        assert!(!is_valid_wireguard_public_key(
+            "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg"
+        ));
+        assert!(!is_valid_wireguard_public_key("not-base64!"));
+        assert!(!is_valid_wireguard_public_key(""));
+
+        // an ssh-key is no WireGuard-key
+        assert!(!is_valid_wireguard_public_key(ED25519_KEY));
     }
 }

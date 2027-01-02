@@ -31,9 +31,11 @@ pub async fn get_public_key_internal(
             map_db_uuid_get_delete_error("public_key", &public_key_uuid, e, Some(&context))
         })?;
 
+    let key_type = super::key_type_of(&public_key_data, &context)?;
     let resp = PublicKeyInternalResp {
         uuid: public_key_data.uuid,
         name: public_key_data.name,
+        key_type,
         public_key: public_key_data.public_key,
         fingerprint: public_key_data.fingerprint,
         created_by: public_key_data.created_by,

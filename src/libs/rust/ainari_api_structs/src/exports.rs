@@ -13,6 +13,7 @@ use validator::Validate;
 
 use crate::network_filter_structs::{FilterDirection, IpRangeRule, PortRangeRule};
 use crate::object_structs::ObjectKeyType;
+use crate::public_key_structs::PublicKeyType;
 use ainari_common::secret::Secret;
 
 /// Quota of a project, like it is stored in a backup.
@@ -205,7 +206,11 @@ pub struct PublicKeyExport {
     pub uuid: Uuid,
     #[validate(length(min = 1, max = 255))]
     pub name: String,
-    /// the ssh-public-key in its one-line openssh-representation
+    /// kind of the key, `SSH` if not given
+    #[serde(default)]
+    pub key_type: PublicKeyType,
+    /// the key itself: an ssh-public-key in its one-line openssh-representation, or a
+    /// WireGuard-public-key in its base64-representation
     #[validate(length(min = 8, max = 4096))]
     pub public_key: String,
 }

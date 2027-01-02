@@ -48,17 +48,24 @@ Encrypted content of the secrets, encrypted with `simple_crypto.key_b64` of the 
 
 ## public_keys
 
-Public SSH-keys, which are injected into virtual machines.
+Public keys of the users: SSH-keys, which are injected into virtual machines, and WireGuard-keys,
+which are the peers of VPN servers.
 
-| field       | type         | is primary | constraints |
-| ----------- | ------------ | ---------- | ----------- |
-| uuid        | VARCHAR(40)  | x          |             |
-| name        | VARCHAR(256) |            |             |
-| public_key  | TEXT         |            |             |
-| fingerprint | VARCHAR(256) |            |             |
-| owner_id    | VARCHAR(256) |            |             |
-| project_id  | VARCHAR(256) |            |             |
-| created_at  | VARCHAR(64)  |            |             |
-| created_by  | VARCHAR(256) |            |             |
-| updated_at  | VARCHAR(64)  |            |             |
-| updated_by  | VARCHAR(256) |            |             |
+| key_type    | meaning                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------- |
+| `SSH`       | ssh-public-key in its one-line openssh-representation, fingerprint of `ssh-keygen -l`        |
+| `WIREGUARD` | base64 of a key with 32 bytes, like `wg pubkey` prints it; the fingerprint is the key itself |
+
+| field       | type         | is primary | constraints              |
+| ----------- | ------------ | ---------- | ------------------------ |
+| uuid        | VARCHAR(40)  | x          |                          |
+| name        | VARCHAR(256) |            |                          |
+| public_key  | TEXT         |            |                          |
+| fingerprint | VARCHAR(256) |            |                          |
+| owner_id    | VARCHAR(256) |            |                          |
+| project_id  | VARCHAR(256) |            |                          |
+| created_at  | VARCHAR(64)  |            |                          |
+| created_by  | VARCHAR(256) |            |                          |
+| updated_at  | VARCHAR(64)  |            |                          |
+| updated_by  | VARCHAR(256) |            |                          |
+| key_type    | VARCHAR(16)  |            | `NOT NULL DEFAULT 'SSH'` |

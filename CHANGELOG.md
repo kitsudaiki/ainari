@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       and backup and restore of the object store
     - the uploads of the Go- and Python-SDK send the content-type of the file by its extension
       instead of `application/octet-stream`
+- VPN-as-a-service (#1286):
+    - WireGuard-public-keys in omamori: `key_type` (`SSH` or `WIREGUARD`, default `SSH`) in the
+      upload, the responses and the project-export of the public-keys, and the query-parameter
+      `key_type` of the list. The fingerprint of a WireGuard-key is the key itself.
+    - the creation of a virtual_machine in sakura rejects a WireGuard-key with `400`
 
 ## v0.25.0
 

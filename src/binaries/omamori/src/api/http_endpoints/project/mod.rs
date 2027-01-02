@@ -20,12 +20,14 @@ pub(crate) mod test_utils {
     use crate::database::public_key_table::{self, PublicKeyEntry};
     use crate::database::secret_table::{self, SecretEntry};
 
+    use ainari_api_structs::public_key_structs::PublicKeyType;
     use ainari_api_structs::user_context::UserContext;
     use ainari_common::enums::ProjectRole;
     use ainari_common::secret::Secret;
 
     /// A valid ssh-public-key, from which a fingerprint can be created
     pub const PUBLIC_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKjMONeVqsXz3KbidQwmPCY9pwZYiS/HutS6+DLhv1Cd test@ainari";
+    pub const WIREGUARD_KEY: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
 
     /// Returns a base64-encoded wrap-key, which consists only of the given byte.
     pub fn wrap_key(byte: u8) -> Secret {
@@ -74,13 +76,18 @@ pub(crate) mod test_utils {
         uuid
     }
 
-    /// Adds a public-key to a project.
+    /// Adds an ssh-public-key to a project.
     pub fn add_public_key(project: &str) -> Uuid {
+        add_public_key_of_type(project, PublicKeyType::Ssh, PUBLIC_KEY)
+    }
+
+    /// Adds a public-key of the given kind to a project.
+    pub fn add_public_key_of_type(project: &str, key_type: PublicKeyType, key: &str) -> Uuid {
         let uuid = Uuid::new_v4();
         public_key_table::add_public_key(PublicKeyEntry {
             uuid,
             name: "public-key".to_string(),
-            public_key: PUBLIC_KEY.to_string(),
+            public_key: key.to_string(),
             fingerprint: "fingerprint".to_string(),
             owner_id: "test-user".to_string(),
             project_id: project.to_string(),
@@ -88,6 +95,7 @@ pub(crate) mod test_utils {
             created_by: "test-user".to_string(),
             updated_at: Utc::now(),
             updated_by: "test-user".to_string(),
+            key_type: key_type.to_string(),
         })
         .unwrap();
         uuid

@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::database::db_handle;
 
+use ainari_api_structs::public_key_structs::PublicKeyType;
 use ainari_api_structs::user_context::UserContext;
 use ainari_common::enums;
 use ainari_common::objects::*;
@@ -25,6 +26,7 @@ table! {
         created_by -> Varchar,
         updated_at -> Varchar,
         updated_by -> Varchar,
+        key_type -> Varchar,
     }
 }
 
@@ -46,6 +48,18 @@ pub struct PublicKeyEntry {
     #[diesel(serialize_as = DbDateTime, deserialize_as = DbDateTime)]
     pub updated_at: DateTime<Utc>,
     pub updated_by: String,
+    pub key_type: String,
+}
+
+impl PublicKeyEntry {
+    /// Returns the kind of the public-key.
+    ///
+    /// # Returns
+    /// * `Ok(PublicKeyType)` - The kind of the public-key
+    /// * `Err(String)` - The database contains an unknown value
+    pub fn key_type(&self) -> Result<PublicKeyType, String> {
+        self.key_type.parse()
+    }
 }
 
 /// Adds a new public-key to the database.
@@ -56,6 +70,7 @@ pub struct PublicKeyEntry {
 /// # Arguments
 /// * `public_key_uuid` - The unique identifier for the public-key
 /// * `name` - The human-readable name for the public-key
+/// * `key_type` - The kind of the public-key
 /// * `public_key` - The public-key itself
 /// * `fingerprint` - The fingerprint of the public-key
 /// * `context` - The user context containing information about the user and project
@@ -65,6 +80,7 @@ pub struct PublicKeyEntry {
 pub fn add_new_public_key(
     public_key_uuid: &Uuid,
     name: &str,
+    key_type: PublicKeyType,
     public_key: &str,
     fingerprint: &str,
     context: &UserContext,
@@ -85,6 +101,7 @@ pub fn add_new_public_key(
         created_by: context.user_id.clone(),
         updated_at: Utc::now(),
         updated_by: context.user_id.clone(),
+        key_type: key_type.to_string(),
     };
 
     add_public_key(new_public_key)
@@ -154,14 +171,22 @@ pub fn get_public_key(
 ///
 /// # Arguments
 /// * `context` - The user context containing information about the user and their permissions
+/// * `filter_key_type` - Kind of the public-keys to list, or None to list the keys of all kinds
 ///
 /// # Returns
 /// A QueryResult containing a vector of PublicKeyEntry objects
-pub fn list_public_keys(context: &UserContext) -> QueryResult<Vec<PublicKeyEntry>> {
+pub fn list_public_keys(
+    context: &UserContext,
+    filter_key_type: Option<PublicKeyType>,
+) -> QueryResult<Vec<PublicKeyEntry>> {
     let mut conn = db_handle::DB_CONN.lock();
     use self::public_keys::dsl::*;
 
     let mut query = public_keys.into_boxed();
+
+    if let Some(filter_key_type) = filter_key_type {
+        query = query.filter(key_type.eq(filter_key_type.to_string()));
+    }
 
     // Apply permission-based filtering
     if context.is_admin != true.to_string() {
@@ -373,6 +398,7 @@ mod tests {
 
     const PUBLIC_KEY: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKeyForUnitTests test-key";
     const FINGERPRINT: &str = "SHA256:tYq0AoG5KGT1p8wLk3zXn4Rd2vB7mCsEiQxHfJuNaOw";
+    const WIREGUARD_KEY: &str = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=";
 
     fn hard_delete_public_key(public_key_uuid: &Uuid) {
         use self::public_keys::dsl::*;
@@ -398,6 +424,7 @@ mod tests {
             created_by: "admin".to_string(),
             updated_at: Utc::now(),
             updated_by: "admin".to_string(),
+            key_type: PublicKeyType::Ssh.to_string(),
         }
     }
 
@@ -454,6 +481,7 @@ mod tests {
         assert_eq!(retrieved.created_by, entry.created_by);
         assert_eq!(retrieved.updated_at, entry.updated_at);
         assert_eq!(retrieved.updated_by, entry.updated_by);
+        assert_eq!(retrieved.key_type().unwrap(), PublicKeyType::Ssh);
 
         hard_delete_public_key(&uuid1);
     }
@@ -487,11 +515,49 @@ mod tests {
         assert!(force_delete_public_key(&uuid2).is_ok());
 
         // only the remaining entry is listed
-        let entries = list_public_keys(&context).unwrap();
+        let entries = list_public_keys(&context, None).unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].uuid, uuid1);
         assert_eq!(entries[0].public_key, PUBLIC_KEY);
         assert_eq!(entries[0].fingerprint, FINGERPRINT);
+
+        hard_delete_public_key(&uuid1);
+        hard_delete_public_key(&uuid2);
+    }
+
+    #[test]
+    #[serial]
+    fn test_list_public_keys_by_key_type() {
+        let uuid1 = Uuid::new_v4();
+        let uuid2 = Uuid::new_v4();
+        let context = new_context("test-user", "test-key-type", false, ProjectRole::Member);
+
+        let entry1 = new_entry(&uuid1, "test-user", "test-key-type");
+        let mut entry2 = new_entry(&uuid2, "test-user", "test-key-type");
+        entry2.key_type = PublicKeyType::Wireguard.to_string();
+        entry2.public_key = WIREGUARD_KEY.to_string();
+        entry2.fingerprint = WIREGUARD_KEY.to_string();
+
+        hard_delete_public_key(&uuid1);
+        hard_delete_public_key(&uuid2);
+
+        add_public_key(entry1).unwrap();
+        add_public_key(entry2).unwrap();
+
+        // without filter, the keys of all kinds are listed
+        assert_eq!(list_public_keys(&context, None).unwrap().len(), 2);
+
+        let ssh_keys = list_public_keys(&context, Some(PublicKeyType::Ssh)).unwrap();
+        assert_eq!(ssh_keys.len(), 1);
+        assert_eq!(ssh_keys[0].uuid, uuid1);
+
+        let wireguard_keys = list_public_keys(&context, Some(PublicKeyType::Wireguard)).unwrap();
+        assert_eq!(wireguard_keys.len(), 1);
+        assert_eq!(wireguard_keys[0].uuid, uuid2);
+        assert_eq!(
+            wireguard_keys[0].key_type().unwrap(),
+            PublicKeyType::Wireguard
+        );
 
         hard_delete_public_key(&uuid1);
         hard_delete_public_key(&uuid2);
@@ -552,7 +618,7 @@ mod tests {
 
         assert!(delete_all_public_key().is_ok());
 
-        assert_eq!(list_public_keys(&context).unwrap().len(), 0);
+        assert_eq!(list_public_keys(&context, None).unwrap().len(), 0);
 
         hard_delete_public_key(&uuid1);
         hard_delete_public_key(&uuid2);
@@ -613,7 +679,7 @@ mod tests {
             ProjectRole::Member,
         );
         // members see all entries of their project, also the ones of other users
-        assert_eq!(list_public_keys(&context).unwrap().len(), 2);
+        assert_eq!(list_public_keys(&context, None).unwrap().len(), 2);
 
         // list-test project-admin
         let context = new_context(
@@ -622,7 +688,7 @@ mod tests {
             false,
             ProjectRole::Admin,
         );
-        assert_eq!(list_public_keys(&context).unwrap().len(), 2);
+        assert_eq!(list_public_keys(&context, None).unwrap().len(), 2);
 
         // list-test admin
         let context = new_context(
@@ -631,7 +697,7 @@ mod tests {
             true,
             ProjectRole::Member,
         );
-        assert_eq!(list_public_keys(&context).unwrap().len(), 3);
+        assert_eq!(list_public_keys(&context, None).unwrap().len(), 3);
 
         // get-test normal user
         let context = new_context(
@@ -696,7 +762,14 @@ mod tests {
         hard_delete_public_key(&uuid2);
 
         // an observer can neither add nor delete, but still read
-        let result = add_new_public_key(&uuid1, "key", PUBLIC_KEY, FINGERPRINT, &observer);
+        let result = add_new_public_key(
+            &uuid1,
+            "key",
+            PublicKeyType::Ssh,
+            PUBLIC_KEY,
+            FINGERPRINT,
+            &observer,
+        );
         assert!(matches!(result, Err(e) if enums::is_permission_denied(&e)));
         assert_not_found(get_public_key(&uuid1, &observer));
         add_public_key(new_entry(&uuid2, "test-user", "test-project")).unwrap();

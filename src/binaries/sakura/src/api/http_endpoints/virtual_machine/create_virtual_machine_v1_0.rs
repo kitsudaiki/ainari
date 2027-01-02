@@ -17,12 +17,14 @@ use crate::database::virtual_machine_table::VirtualMachineState;
 
 use ainari_api::error_mapping::*;
 use ainari_api::errors::ErrorResponse;
+use ainari_api_structs::public_key_structs::{PublicKeyInternalResp, PublicKeyType};
 use ainari_api_structs::task_structs::*;
 use ainari_api_structs::user_context::UserContext;
 use ainari_api_structs::virtual_machine_structs::DiskType;
 use ainari_api_structs::volume_structs::{VolumeInternalResp, VolumeStatus};
 use ainari_clients::endpoints::get_endpoints;
 use ainari_clients::image::get_image;
+use ainari_clients::public_key::get_public_key;
 use ainari_clients::volume_attachment::get_volume_internal;
 
 #[api_operation(
@@ -32,7 +34,8 @@ use ainari_clients::volume_attachment::get_volume_internal;
 
 The image and the public-key of the request are stored on the reserved
 virtual_machine, before the task is queued. The image must have the status `READY`, so an image,
-which is still uploaded or encrypted, is rejected.
+which is still uploaded or encrypted, is rejected. The public-key must be an ssh-key, a
+WireGuard-key is rejected with `400`.
 
 The request has to match the disk-type of the reservation (`400` otherwise):
 
@@ -90,6 +93,18 @@ pub async fn create_virtual_machine(
         _ => None,
     };
     check_root_disk(disk_type, &body, volume.as_ref())?;
+
+    // only an ssh-key can be injected into the virtual_machine
+    let public_key_resp = get_public_key(
+        &endpoints.omamori,
+        &context.token,
+        &config::INTERNAL_API_KEY,
+        &body.public_key_uuid,
+        config::CONFIG.skip_tls_verification,
+    )
+    .await
+    .map_err(|e| map_ainari_error_to_api_response(e, Some(&context)))?;
+    reject_non_ssh_key(&public_key_resp)?;
 
     // check if the image exist and is ready, so an image, which is still uploaded or encrypted,
     // is rejected before the task is queued
@@ -186,6 +201,27 @@ pub async fn create_virtual_machine(
     Ok(CreatedJson(resp))
 }
 
+/// Rejects a public-key, which is no ssh-key and can't be injected into a virtual_machine.
+///
+/// # Arguments
+/// * `public_key_resp` - The public-key of the request
+///
+/// # Returns
+/// * `Ok(())` - The public-key is an ssh-key
+/// * `Err(ErrorResponse::BadRequest)` - The public-key has another type
+fn reject_non_ssh_key(public_key_resp: &PublicKeyInternalResp) -> Result<(), ErrorResponse> {
+    if public_key_resp.key_type != PublicKeyType::Ssh {
+        return Err(ErrorResponse::BadRequest(format!(
+            "Invalid input: public-key '{}' has the type '{}', but only '{}' can be used for a \
+             virtual_machine.",
+            public_key_resp.uuid,
+            public_key_resp.key_type,
+            PublicKeyType::Ssh
+        )));
+    }
+    Ok(())
+}
+
 /// Checks the root-disk of the request against the disk-type of the reservation.
 ///
 /// # Arguments
@@ -278,12 +314,34 @@ mod tests {
         }
     }
 
+    fn public_key(key_type: PublicKeyType) -> PublicKeyInternalResp {
+        PublicKeyInternalResp {
+            uuid: Uuid::new_v4(),
+            name: "key".to_string(),
+            key_type,
+            public_key: "key".to_string(),
+            fingerprint: "fingerprint".to_string(),
+            created_at: chrono::Utc::now(),
+            created_by: "user".to_string(),
+            updated_at: chrono::Utc::now(),
+            updated_by: "user".to_string(),
+        }
+    }
+
     fn is_bad_request(result: Result<(), ErrorResponse>) -> bool {
         matches!(result, Err(ErrorResponse::BadRequest(_)))
     }
 
     fn is_conflict(result: Result<(), ErrorResponse>) -> bool {
         matches!(result, Err(ErrorResponse::Conflict(_)))
+    }
+
+    #[test]
+    fn test_reject_non_ssh_key() {
+        assert!(reject_non_ssh_key(&public_key(PublicKeyType::Ssh)).is_ok());
+        assert!(is_bad_request(reject_non_ssh_key(&public_key(
+            PublicKeyType::Wireguard
+        ))));
     }
 
     #[test]

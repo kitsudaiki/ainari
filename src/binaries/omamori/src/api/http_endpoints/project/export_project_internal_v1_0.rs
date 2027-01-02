@@ -74,14 +74,23 @@ pub async fn export_project_internal(
 
     let public_keys = public_key_table::list_public_keys_of_project(&project_id)
         .map_err(|e| map_db_list_error("public-keys", e, Some(&context)))?;
-    let exported_public_keys = public_keys
-        .into_iter()
-        .map(|public_key| PublicKeyExport {
+    let mut exported_public_keys = Vec::new();
+    for public_key in public_keys {
+        let key_type = public_key.key_type().map_err(|e| {
+            ainari_api::report_internal_error!(
+                Some(&context),
+                "Invalid key-type of public-key with UUID '{}' in database: {e}",
+                public_key.uuid
+            );
+            ErrorResponse::InternalError("Internal Error".to_string())
+        })?;
+        exported_public_keys.push(PublicKeyExport {
             uuid: public_key.uuid,
             name: public_key.name,
+            key_type,
             public_key: public_key.public_key,
-        })
-        .collect();
+        });
+    }
 
     Ok(Json(OmamoriProjectExport {
         secrets: exported_secrets,
@@ -94,6 +103,7 @@ mod tests {
     use super::*;
     use crate::api::http_endpoints::project::test_utils::*;
     use crate::core::key_wrapping::unwrap_payload;
+    use ainari_api_structs::public_key_structs::PublicKeyType;
     use ainari_common::enums::ProjectRole;
     use ainari_common::secret::Secret;
     use serial_test::serial;
@@ -145,6 +155,7 @@ mod tests {
         assert_eq!(exported.public_keys.len(), 1);
         assert_eq!(exported.public_keys[0].uuid, public_key);
         assert_eq!(exported.public_keys[0].public_key, PUBLIC_KEY);
+        assert_eq!(exported.public_keys[0].key_type, PublicKeyType::Ssh);
 
         // no plain payload leaves the omamori, but all can be unwrapped with the wrap-key
         let json = serde_json::to_string(&exported).unwrap();

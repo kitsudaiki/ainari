@@ -8,6 +8,7 @@ use chrono::Utc;
 use uuid::Uuid;
 use validator::Validate;
 
+use crate::api::http_endpoints::public_key::create_public_key_fingerprint;
 use crate::core::crypto_trait::CryptoModule;
 use crate::core::key_wrapping::{WrapKey, unwrap_payload};
 use crate::core::simple_crypto::SimpleCrypto;
@@ -21,7 +22,6 @@ use ainari_api_structs::imports::{
     ImportedResource, OmamoriProjectImportReq, OmamoriProjectImportResp,
 };
 use ainari_api_structs::user_context::UserContext;
-use ainari_common::functions::{create_ssh_key_fingerprint, is_valid_ssh_public_key};
 
 #[api_operation(
     tag = "project",
@@ -70,18 +70,15 @@ pub async fn import_project_internal(
     }
     let mut fingerprints = Vec::new();
     for public_key in &body.public_keys {
-        if !is_valid_ssh_public_key(&public_key.public_key) {
-            return Err(ErrorResponse::BadRequest(format!(
-                "Public-key '{}' is no valid ssh-public-key.",
-                public_key.uuid
-            )));
-        }
-        let fingerprint = create_ssh_key_fingerprint(&public_key.public_key).ok_or_else(|| {
-            ErrorResponse::BadRequest(format!(
-                "Failed to create the fingerprint of public-key '{}'.",
-                public_key.uuid
-            ))
-        })?;
+        let fingerprint =
+            create_public_key_fingerprint(public_key.key_type, &public_key.public_key).ok_or_else(
+                || {
+                    ErrorResponse::BadRequest(format!(
+                        "Public-key '{}' is no valid public-key of the type '{}'.",
+                        public_key.uuid, public_key.key_type
+                    ))
+                },
+            )?;
         fingerprints.push(fingerprint);
     }
 
@@ -174,6 +171,7 @@ pub async fn import_project_internal(
             created_by: context.user_id.clone(),
             updated_at: Utc::now(),
             updated_by: context.user_id.clone(),
+            key_type: public_key.key_type.to_string(),
         })
         .map_err(|e| {
             map_db_write_error(
@@ -203,7 +201,9 @@ mod tests {
     use crate::api::http_endpoints::project::export_project_internal_v1_0::export_project_internal;
     use crate::api::http_endpoints::project::test_utils::*;
     use ainari_api_structs::exports::{OmamoriProjectExport, OmamoriProjectExportReq};
+    use ainari_api_structs::public_key_structs::PublicKeyType;
     use ainari_common::enums::ProjectRole;
+    use ainari_common::functions::create_ssh_key_fingerprint;
     use serial_test::serial;
     use std::collections::BTreeMap;
 
@@ -294,6 +294,52 @@ mod tests {
             create_ssh_key_fingerprint(PUBLIC_KEY)
         );
 
+        delete_project_entries(&target);
+    }
+
+    #[actix_rt::test]
+    #[serial]
+    async fn test_round_trip_of_wireguard_key() {
+        let source = new_project();
+        let public_key = add_public_key_of_type(&source, PublicKeyType::Wireguard, WIREGUARD_KEY);
+        let mut exported = export(&source).await;
+        assert_eq!(exported.public_keys[0].key_type, PublicKeyType::Wireguard);
+        delete_project_entries(&source);
+
+        // the key-type and the fingerprint, which is the key itself, are restored
+        let target = new_project();
+        import(
+            &target,
+            &exported,
+            1,
+            false,
+            BTreeMap::new(),
+            &admin(&target),
+        )
+        .await
+        .unwrap();
+        let restored_key = public_key_table::find_public_key(&public_key)
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored_key.key_type().unwrap(), PublicKeyType::Wireguard);
+        assert_eq!(restored_key.fingerprint, WIREGUARD_KEY);
+        delete_project_entries(&target);
+
+        // a key, which doesn't match its key-type, is rejected
+        exported.public_keys[0].key_type = PublicKeyType::Ssh;
+        let target = new_project();
+        assert!(matches!(
+            import(
+                &target,
+                &exported,
+                1,
+                false,
+                BTreeMap::new(),
+                &admin(&target)
+            )
+            .await,
+            Err(ErrorResponse::BadRequest(_))
+        ));
         delete_project_entries(&target);
     }
 

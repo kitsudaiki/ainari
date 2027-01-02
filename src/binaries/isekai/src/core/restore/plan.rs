@@ -821,6 +821,7 @@ mod tests {
         NetworkFilterExport, PublicKeyExport, SakuraVirtualMachineExport,
     };
     use ainari_api_structs::network_filter_structs::FilterDirection;
+    use ainari_api_structs::public_key_structs::PublicKeyType;
     use ainari_api_structs::virtual_machine_structs::DiskType;
     use std::net::Ipv4Addr;
 
@@ -877,6 +878,7 @@ mod tests {
         PublicKeyExport {
             uuid,
             name: "key".to_string(),
+            key_type: PublicKeyType::Ssh,
             public_key: "ssh-ed25519 AAAA test".to_string(),
         }
     }
